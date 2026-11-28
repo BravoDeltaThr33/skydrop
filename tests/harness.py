@@ -41,6 +41,20 @@ SHAPES = {
 BRAILLE = ((0x01, 0x08), (0x02, 0x10), (0x04, 0x20), (0x40, 0x80))
 
 
+def _sextant_shapes():
+    """Every sextant (U+1FB00-1FB3B), as the rectangles of its lit sixths of the cell."""
+    from skydrop.gfx import SEXTANTS
+    out = {}
+    for bits, ch in enumerate(SEXTANTS):
+        if 0x1FB00 <= ord(ch) <= 0x1FB3B:
+            out[ch] = [((k % 2) / 2, (k // 2) / 3, (k % 2 + 1) / 2, (k // 2 + 1) / 3) for k in range(6) if bits >> k & 1]
+    return out
+
+
+for _ch, _rects in _sextant_shapes().items():      # pictures in sextants (Settings: Block art)
+    SHAPES.setdefault(_ch, _rects)
+
+
 def color(c, default):
     if c in (None, "default"):
         return default

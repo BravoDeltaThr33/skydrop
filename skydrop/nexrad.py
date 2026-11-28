@@ -9,7 +9,7 @@ skydrop map.
 
 Sources (both free, no key):
   * NOAA Open Data on AWS, bucket unidata-nexrad-level3: every product with
-    history, so loops work.  Keys look like LZK_N0B_2026_10_31_00_19_34.
+    history, so loops work.  Keys look like FWS_N0B_2026_10_31_00_19_34.
   * NWS tgftp (tgftp.nws.noaa.gov): the latest copy of each product; used for
     the storm overlays (hail and TVS aren't in the bucket) and as a backup.
 """

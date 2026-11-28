@@ -4,6 +4,7 @@ import math
 import time
 
 from . import gfx, ui
+from .canvas import PIXEL_MODES
 from .columns import bar_chart
 from .fmt import wind_text
 from .model import build_station_history
@@ -234,7 +235,7 @@ def render_radar(m, v, W, H, printing=False):
                 cells += [(ch, sty) for ch in text]
             cells = (cells + [(" ", "text")] * gw)[:gw]
             grid[gy + r][gx:gx + gw] = cells
-        if npanes > 1 and v.gmode not in ("kitty", "sixel"):
+        if npanes > 1 and v.gmode not in PIXEL_MODES:
             title = f" {nexrad.PRODUCT_BY_KEY[prods[k]].name} "
             for i, ch in enumerate(title[:gw]):
                 grid[gy][gx + i] = (ch, "tabon" if k == 0 else "tab")

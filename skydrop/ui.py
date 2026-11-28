@@ -4,6 +4,7 @@ import datetime as dt
 import time
 
 from . import charts, gfx, icons, nexrad, palettes
+from .canvas import PIXEL_MODES
 from .radar import MAP_ROLES, View as RadarView
 from .radar import summary_lines, LEGEND, color_dbz
 from .store import SOURCE_LABELS
@@ -356,16 +357,21 @@ def sun_pair(m, F, day=None):
 # ----------------------------------------------------------------------------
 
 def icon_block(v, kind, is_day, cols=13, rows=5, slot="icon", big=False, bg_role="bg"):
-    """A weather icon: pixels on kitty/sixel, line art (or half-block pixels when big) elsewhere."""
+    """A weather icon: pixels on kitty/sixel, a picture in sextants where the terminal
+    draws them, line art (or half-block pixels when big) elsewhere."""
     kind = kind or "unknown"
     day = True if is_day is None else bool(is_day)
     bg = v.theme.rgb(bg_role)
     # on a light page icons get a dark rim, like the magnets on a 1970s weather board
     outline = v.theme.rgb("ink") if v.theme.light else None
+    images = v.images
+    sextants = getattr(images, "sextants", False)
 
     def build(mode, w, h):
         if mode == "pixels" and gfx.HAVE_PIL:
             return icons.pixel_icon(kind, day, w, h, bg, outline=outline)
+        if mode == "blocks" and sextants and gfx.HAVE_PIL:
+            return icons.pixel_icon(kind, day, *images.text_px(w, h, 4), bg, outline=outline)
         if mode == "blocks" and big and gfx.HAVE_PIL:
             return icons.pixel_icon(kind, day, w, h * 2, bg, outline=outline)
         art = icons.art(kind, day, ascii_only=(mode == "ascii"))
@@ -387,11 +393,11 @@ def big_temp(v, temp_text):
 
 def big_temp_block(v, temp_text, style, rows=5, slot="nowtemp", bg_role="card_bg"):
     """The big temperature as a picture (bold numerals shaded in its color, a soft shadow
-    under them) where the terminal draws pictures: (lines, width in cells). None elsewhere,
-    for the big block digits instead."""
+    under them) where the terminal draws pictures or sextants: (lines, width in cells).
+    None elsewhere, for the big block digits instead."""
     images = getattr(v, "images", None)
-    if (images is None or not getattr(images, "pixels", False) or not gfx.HAVE_PIL or v.ascii
-            or getattr(v, "printing", False)):
+    if (images is None or not (getattr(images, "pixels", False) or getattr(images, "sextants", False))
+            or not gfx.HAVE_PIL or v.ascii or getattr(v, "printing", False)):
         return None
     bg = v.theme.rgb(bg_role)
     rgb = v.theme.spec(style)[0]
@@ -399,6 +405,8 @@ def big_temp_block(v, temp_text, style, rows=5, slot="nowtemp", bg_role="card_bg
     cols = icons.number_cols(temp_text, rows) + 1
 
     def build(mode, w, h):
+        if mode == "blocks":                    # sextants: drawn big, then cut to the cells
+            return icons.number_image(temp_text, rgb, *images.text_px(w, h, 4), bg, light=light, soft=False)
         return icons.number_image(temp_text, rgb, w, h, bg, light=light) if mode == "pixels" else None
     return (images.block(f"{slot}{cols}x{rows}", f"num:{temp_text}:{rgb}:{bg}:{light}", cols, rows, build, back=bg),
             cols)
@@ -408,10 +416,14 @@ def moon_block(v, frac, cols, rows, slot="moon", bg_role="bg"):
     bg = v.theme.rgb(bg_role)
     name = moon_name(frac)
 
+    images = v.images
+
     def build(mode, w, h):
         if mode == "pixels" and gfx.HAVE_PIL:
             return charts.moon_image(frac, w, h, bg, theme=v.theme)
         if mode == "blocks" and gfx.HAVE_PIL:
+            if getattr(images, "sextants", False):
+                return charts.moon_image(frac, *images.text_px(w, h, 4), bg, theme=v.theme)
             return charts.moon_image(frac, w, h * 2, bg, theme=v.theme)
         art = charts.ASCII_MOON.get(name, charts.ASCII_MOON["Full moon"])
         out = [[(ln.center(w)[:w], "t_mild")] for ln in art[:h]]
@@ -473,13 +485,18 @@ def radar_view(v, m, cols, rows, span=None, mini=False, lat=None, lon=None, prod
     lat = lat if lat is not None else st.get("lat") if st.get("lat") is not None and not mini else loc["lat"]
     lon = lon if lon is not None else st.get("lon") if st.get("lon") is not None and not mini else loc["lon"]
     cfg = v.cfg
-    if v.gmode in ("kitty", "sixel"):
+    if v.gmode in PIXEL_MODES:
         cw, ch = v.cell
         w, h, ys, mode = cols * cw, rows * ch, 1.0, "pixels"
         cap = 1600 if not mini else 700
         if w > cap:
             f = cap / w
             w, h = int(w * f), int(h * f)
+    elif v.gmode == "blocks" and getattr(v.images, "sextants", False):
+        # 2x3 pixels a cell; each pixel as tall as the cell's third, as wide as its half
+        cw, ch = v.cell
+        w, h, mode = cols * 2, rows * 3, "sextants"
+        ys = (ch / 3) / (cw / 2) if cw and ch else 4 / 3
     elif v.gmode == "blocks":
         w, h, ys, mode = cols, rows * 2, 1.0, "blocks"
     else:
@@ -555,7 +572,11 @@ def _grid_to_lines(grid):
 def radar_text(res, frame_img, cols, rows, mode, show_labels=True, inspect=None):
     """Blocks/ASCII rendering of a radar frame with text labels on top."""
     view = res.view
-    if mode == "blocks":
+    if mode in ("blocks", "sextants") and view.mode == "sextants":
+        lines = gfx.sextant_lines(frame_img, cols, rows)
+        grid = _lines_to_grid(lines, cols)
+        ydiv, mode = 3.0, "blocks"
+    elif mode == "blocks":
         lines = gfx.halfblock_lines(frame_img, cols, rows)
         grid = _lines_to_grid(lines, cols)
         ydiv = 2.0

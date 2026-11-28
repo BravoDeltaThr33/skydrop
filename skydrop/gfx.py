@@ -229,6 +229,21 @@ def png_bytes(img, level=1):
 
 
 # ----------------------------------------------------------------------------
+# iTerm2's inline images (OSC 1337), which WezTerm and Konsole show too
+# ----------------------------------------------------------------------------
+
+def iterm_image(img, cols, rows):
+    """A picture as an iTerm2 inline image filling `cols` x `rows` cells from the cursor:
+    a PNG, so every color it has (sixel has 255)."""
+    if img.mode not in ("RGB", "RGBA"):
+        img = img.convert("RGB")
+    png = png_bytes(img)
+    data = base64.standard_b64encode(png).decode("ascii")
+    return (f"\x1b]1337;File=inline=1;size={len(png)};width={int(cols)};height={int(rows)};"
+            f"preserveAspectRatio=0;doNotMoveCursor=1:{data}\x07")
+
+
+# ----------------------------------------------------------------------------
 # kitty graphics protocol
 # ----------------------------------------------------------------------------
 
@@ -368,6 +383,103 @@ def halfblock_lines(img, cols=None, rows=None):
                 line.append(seg)
         out.append(line)
     return out
+
+
+def _sextant(bits):
+    """The character for a cell's 2x3 pattern: bit k lit = sextant k+1 (top left, top
+    right, middle left, middle right, bottom left, bottom right)."""
+    if bits == 0:
+        return " "
+    if bits == 63:
+        return "█"
+    if bits == 21:
+        return "▌"
+    if bits == 42:
+        return "▐"
+    return chr(0x1FB00 + bits - 1 - (bits > 21) - (bits > 42))
+
+
+# every 2x3 pattern: Unicode's sextants (BLOCK SEXTANT-1 ... -23456, U+1FB00-1FB3B) and
+# the four it leaves to older characters (space, ▌, ▐, █)
+SEXTANTS = tuple(_sextant(bits) for bits in range(64))
+_POP = tuple(bin(bits).count("1") for bits in range(64))
+
+
+def sextant_lines(img, cols, rows):
+    """Picture -> lines of sextant cells: each cell a 2x3 grid of pixels in two colors,
+    three times the pixels of half blocks. The picture is cut to cols*2 x rows*3 pixels
+    first. Each cell's pixels split where their colors differ most, then once more by
+    which of the two colors each pixel is nearer to."""
+    if img.mode != "RGB":
+        img = img.convert("RGB")
+    W, H = cols * 2, rows * 3
+    if img.size != (W, H):
+        iw, ih = img.size
+        img = img.resize((W, H), BOX if (iw >= W and ih >= H and BOX is not None) else LANCZOS)
+    data = img.tobytes()
+    stride = W * 3
+    out = []
+    for r in range(rows):
+        line = []
+        top = r * 3 * stride
+        for c in range(cols):
+            o = top + c * 6
+            offs = (o, o + 3, o + stride, o + stride + 3, o + 2 * stride, o + 2 * stride + 3)
+            R = [data[k] for k in offs]
+            G = [data[k + 1] for k in offs]
+            B = [data[k + 2] for k in offs]
+            rr, gr, br = max(R) - min(R), max(G) - min(G), max(B) - min(B)
+            span = max(rr, gr, br)
+            if span < 12:                 # one color: a plain cell
+                rgb = (sum(R) // 6, sum(G) // 6, sum(B) // 6)
+                seg = (" ", ("rgb", rgb, rgb, ""))
+            else:
+                vals = R if span == rr else G if span == gr else B
+                mid = (max(vals) + min(vals)) / 2
+                bits = 0
+                for k in range(6):
+                    if vals[k] > mid:
+                        bits |= 1 << k
+                for step in range(3):     # settle: each pixel to the nearer of the two colors
+                    n_on = _POP[bits]
+                    fr = sum(R[k] for k in range(6) if bits >> k & 1) / n_on
+                    fgr = sum(G[k] for k in range(6) if bits >> k & 1) / n_on
+                    fb = sum(B[k] for k in range(6) if bits >> k & 1) / n_on
+                    br_ = sum(R[k] for k in range(6) if not bits >> k & 1) / (6 - n_on)
+                    bg_ = sum(G[k] for k in range(6) if not bits >> k & 1) / (6 - n_on)
+                    bb = sum(B[k] for k in range(6) if not bits >> k & 1) / (6 - n_on)
+                    if step == 2:
+                        break
+                    nb = 0
+                    for k in range(6):
+                        d_on = (R[k] - fr) ** 2 + (G[k] - fgr) ** 2 + (B[k] - fb) ** 2
+                        d_off = (R[k] - br_) ** 2 + (G[k] - bg_) ** 2 + (B[k] - bb) ** 2
+                        if d_on < d_off:
+                            nb |= 1 << k
+                    if nb == bits or nb in (0, 63):
+                        break
+                    bits = nb
+                fg = (int(fr + 0.5), int(fgr + 0.5), int(fb + 0.5))
+                bg = (int(br_ + 0.5), int(bg_ + 0.5), int(bb + 0.5))
+                # the lit part is the smaller one, so neighbors share a background
+                if _POP[bits] > 3:
+                    bits, fg, bg = bits ^ 63, bg, fg
+                seg = (SEXTANTS[bits], ("rgb", fg, bg, ""))
+            if line and line[-1][1] == seg[1]:
+                line[-1] = (line[-1][0] + seg[0], seg[1])
+            else:
+                line.append(seg)
+        out.append(line)
+    return out
+
+
+# block art for pictures in terminals without pixel graphics: (cell grid in pixels, lines)
+BLOCK_ART = {"halves": ((1, 2), halfblock_lines), "sextants": ((2, 3), sextant_lines)}
+
+
+def block_lines(img, cols, rows, art="halves"):
+    """Picture -> lines of block art in the look given (halves or sextants)."""
+    return BLOCK_ART.get(art, BLOCK_ART["halves"])[1](img, cols, rows)
 
 
 _ASCII_RAMP = " .:-=+*#%@"

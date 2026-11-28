@@ -1,5 +1,5 @@
-"""A pyte terminal that also understands the kitty graphics protocol and sixel,
-so screenshots show the pictures the app sends."""
+"""A pyte terminal that also understands the kitty graphics protocol, sixel and iTerm2's
+inline images, so screenshots show the pictures the app sends."""
 
 import base64
 import io
@@ -16,7 +16,7 @@ from PIL import Image  # noqa: E402
 
 from harness import FakeTerm  # noqa: E402
 
-SEQ = re.compile(r"\x1b_G[^\x1b]*\x1b\\|\x1bP[^\x1b]*\x1b\\")
+SEQ = re.compile(r"\x1b_G[^\x1b]*\x1b\\|\x1bP[^\x1b]*\x1b\\|\x1b\]1337;File=[^\x07\x1b]*\x07")
 
 
 def sixel_decode(data):
@@ -76,6 +76,7 @@ class GfxTerm(FakeTerm):
         self.ghostty = ghostty
         self.caps.kitty = mode == "kitty"
         self.caps.sixel = mode == "sixel"
+        self.caps.iterm = mode == "iterm"
         self.caps.name = f"pyte + {mode} test terminal"
         self.cell = cell
         self.k_images = {}
@@ -83,6 +84,7 @@ class GfxTerm(FakeTerm):
         self.k_place = {}
         self.k_pending = None
         self.sixels = {}          # (y, x) -> sixel body (latest)
+        self.iterms = {}          # (y, x) -> (picture, cols, rows) of an iTerm2 inline image (latest)
         self.stats = {"apc": 0, "dcs": 0, "bytes": 0, "transmits": 0, "places": 0, "deletes": 0}
         self.problems = []
         self.glock = threading.RLock()
@@ -108,6 +110,9 @@ class GfxTerm(FakeTerm):
             if seq.startswith("\x1b_G"):
                 self.stats["apc"] += 1
                 self._apc(seq[3:-2])
+            elif seq.startswith("\x1b]1337;"):
+                self.stats["osc1337"] = self.stats.get("osc1337", 0) + 1
+                self._iterm(seq[len("\x1b]1337;File="):-1])
             else:
                 self.stats["dcs"] += 1
                 self._dcs(seq[2:-2])
@@ -204,6 +209,22 @@ class GfxTerm(FakeTerm):
         else:
             self.problems.append(f"unknown kitty command {ctrl}")
 
+    def _iterm(self, body):
+        head, _, data = body.partition(":")
+        kv = dict(p.split("=", 1) for p in head.split(";") if "=" in p)
+        try:
+            raw = base64.b64decode(data)
+            if "size" in kv and int(kv["size"]) != len(raw):
+                self.problems.append(f"iTerm2 image says size {kv['size']} but has {len(raw)} bytes")
+            pic = Image.open(io.BytesIO(raw)).convert("RGB")
+        except Exception as e:
+            self.problems.append(f"bad iTerm2 image: {e}")
+            return
+        if kv.get("inline") != "1" or kv.get("doNotMoveCursor") != "1":
+            self.problems.append(f"iTerm2 image without inline=1 and doNotMoveCursor=1: {head}")
+        self.iterms[(self.screen.cursor.y, self.screen.cursor.x)] = (pic, int(kv.get("width", 0) or 0),
+                                                                      int(kv.get("height", 0) or 0))
+
     def _dcs(self, body):
         k = body.find("q")
         if k < 0:
@@ -245,14 +266,21 @@ class GfxTerm(FakeTerm):
                 else:
                     img.paste(layer.convert("RGB"), (x * cw, py))
             img = img.convert("RGB")
-        elif self.mode == "sixel":
+        elif self.mode in ("sixel", "iterm"):
             shown = getattr(getattr(self.app, "renderer", None), "sixel", None)
             for slot, (key, y, x, cols, rows, w, h, *_rest) in (shown.shown.items() if shown else []):
-                body = self.sixels.get((y, x))
-                if body is None:
-                    self.problems.append(f"no sixel drawn for {slot} at {y},{x}")
-                    continue
-                pic = sixel_decode(body)
+                if self.mode == "iterm":
+                    got = self.iterms.get((y, x))
+                    if got is None or got[1:] != (cols, rows):
+                        self.problems.append(f"no iTerm2 image drawn for {slot} at {y},{x}")
+                        continue
+                    pic = got[0]
+                else:
+                    body = self.sixels.get((y, x))
+                    if body is None:
+                        self.problems.append(f"no sixel drawn for {slot} at {y},{x}")
+                        continue
+                    pic = sixel_decode(body)
                 img.paste(pic.resize((cols * cw, rows * ch)), (x * cw, y * ch))
         img.save(path)
         return img

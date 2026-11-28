@@ -7,12 +7,15 @@ modeled on Supercell Wx, a live warnings crawl and county warnings map, a
 NOAA Weather Radio style tornado alarm for your ZIP code, a feed from every
 weather station around you, and forecasts read aloud in a natural voice.
 
-It draws real pictures in terminals that can show them (kitty and Ghostty on
-Linux and macOS, Windows Terminal, WezTerm, iTerm2, Konsole, foot and other
-sixel terminals) and a block-character version everywhere else (Tilix, GNOME
-Terminal, macOS Terminal, tmux and the rest). On Windows, **skydrop.exe**
-opens it in a window of its own that draws it exactly as Ghostty does on
-Linux, with nothing to install.
+It works out which terminal it is in, and which version, and draws the best
+that terminal can show, with kitty and Ghostty as the standard: real pictures
+in terminals that show them (kitty and Ghostty on Linux and macOS, Windows
+Terminal, WezTerm, iTerm2, Konsole, foot and other sixel terminals), pictures
+made of block characters everywhere else, three times finer in the terminals
+that draw sextants (Tilix, GNOME Terminal, Alacritty) than in the rest
+(macOS Terminal, xterm, tmux). On Windows, **skydrop.exe** opens it in a
+window of its own that draws it exactly as Ghostty does on Linux, with
+nothing to install.
 
 ![skydrop's Now screen in kitty](docs/screenshots/now.png)
 
@@ -33,6 +36,14 @@ key, you can add it in Settings as an extra source.
 * **Linux, macOS and Windows**: a .deb for Debian and Ubuntu, installers for
   any Linux, macOS and Windows 10/11, the same pictures in kitty and Ghostty
   on Linux and macOS, and in Windows Terminal (as sixel images) on Windows.
+* **Its best in every terminal**: skydrop asks the terminal what it is and
+  what it can do, and knows what each one draws, version by version. Where a
+  terminal shows no pictures, the radar, moon, warnings map, weather icons
+  and big temperature are drawn in sextants (six pixels to a character) in
+  Tilix, GNOME Terminal and Alacritty, close to the kitty and Ghostty look;
+  iTerm2 gets its own full-color pictures; Konsole and Alacritty get the LED
+  meters; redraws arrive whole, without flicker, where the terminal can hold a
+  frame back; xterm gets 24-bit color, and mlterm its page colors.
 * **A Windows app**: `skydrop.exe` is skydrop in a window of its own, drawn
   the way Ghostty draws it on Linux: Ghostty's own font (JetBrains Mono, built
   in), every picture, the CRT glass, and box lines and blocks matched to the
@@ -106,8 +117,9 @@ key, you can add it in Settings as an extra source.
 |---|---|---|---|
 | System | Ubuntu, Debian, Mint, Fedora and most others | macOS 12 or newer | Windows 10 or 11 |
 | Python | 3.8 or newer (already there on most distributions) | 3.8 or newer: Homebrew's (`brew install python`) or Apple's (`xcode-select --install`) | 3.8 or newer; the installer offers to install it |
-| Full pictures | kitty, Ghostty, WezTerm, Konsole, foot | kitty or Ghostty (the same look as on Linux); iTerm2 and WezTerm (sixel) | Windows Terminal 1.22 or newer (sixel) |
-| Block-character look | Tilix, GNOME Terminal, Xfce Terminal and the rest | Terminal | the older console window |
+| Full pictures | kitty, Ghostty, WezTerm, Konsole, foot | kitty or Ghostty (the same look as on Linux); iTerm2 (its own pictures) and WezTerm | Windows Terminal 1.22 or newer (sixel) |
+| Pictures in sextants | Tilix, GNOME Terminal, Xfce Terminal and other VTE terminals; Alacritty 0.13.2 or newer | | |
+| Pictures in half blocks | xterm and the rest | Terminal | the older console window |
 
 skydrop runs in any terminal; the table shows where it draws real pictures.
 Windows Terminal comes with Windows 11 and is in the Microsoft Store for
@@ -118,12 +130,12 @@ Windows 10. The Windows app (`skydrop.exe`) needs nothing but 64-bit Windows
 ## Install
 
 Download the file for your system from the [release](release) folder (the
-version here is 3.17.0), then:
+version here is 3.18.0), then:
 
 ### Debian, Ubuntu and Mint: the .deb package
 
 ```bash
-cd ~/Downloads && sudo apt install ./skydrop_3.17.0_all.deb && skydrop --version
+cd ~/Downloads && sudo apt install ./skydrop_3.18.0_all.deb && skydrop --version
 ```
 
 apt pulls in what skydrop needs (Python's Pillow, the DejaVu fonts, espeak-ng
@@ -136,7 +148,7 @@ instead. Upgrade by installing a newer .deb the same way; remove it with
 ### Any Linux: the installer archive
 
 ```bash
-cd ~/Downloads && tar xzf skydrop-3.17.0-linux.tar.gz && cd skydrop-3.17.0 && ./install.sh && skydrop --version
+cd ~/Downloads && tar xzf skydrop-3.18.0-linux.tar.gz && cd skydrop-3.18.0 && ./install.sh && skydrop --version
 ```
 
 Everything goes in your home folder; nothing needs root except optional
@@ -159,11 +171,11 @@ first on your PATH wins.
 
 ### macOS
 
-Download `skydrop-3.17.0-macos.zip` and double-click it if your browser
+Download `skydrop-3.18.0-macos.zip` and double-click it if your browser
 hasn't unpacked it already. Then, in Terminal:
 
 ```bash
-cd ~/Downloads/skydrop-3.17.0-macos && bash install.sh && ~/.local/bin/skydrop --version
+cd ~/Downloads/skydrop-3.18.0-macos && bash install.sh && ~/.local/bin/skydrop --version
 ```
 
 The installer works as on Linux: a private Python with Pillow and Piper in
@@ -175,12 +187,12 @@ pictures.
 
 ### Windows: the app
 
-1. Download `skydrop-3.17.0-windows.exe` and put it where you like: your
+1. Download `skydrop-3.18.0-windows.exe` and put it where you like: your
    Desktop, Documents, or a folder of its own.
 2. Double-click it. The first time, Windows SmartScreen may say it protected
    your PC, because the app isn't signed with a paid certificate: choose
    **More info**, then **Run anyway**. (`certutil -hashfile
-   skydrop-3.17.0-windows.exe SHA256` should print the number in
+   skydrop-3.18.0-windows.exe SHA256` should print the number in
    `SHA256SUMS.txt`.)
 
 skydrop opens in a window of its own, drawn the way Ghostty draws it on
@@ -198,12 +210,12 @@ copies and Ctrl+V pastes. Settings > Display has the window's font
 (JetBrains Mono or DejaVu Sans Mono) and its size.
 
 From a Command Prompt or PowerShell the one-shot flags work too, for example
-`skydrop-3.17.0-windows.exe --now`; Windows doesn't wait for a window
+`skydrop-3.18.0-windows.exe --now`; Windows doesn't wait for a window
 program, so the prompt comes back before what it prints.
 
 ### Windows: the installer (the terminal version)
 
-1. Download `skydrop-3.17.0-windows.zip`, right-click it and choose
+1. Download `skydrop-3.18.0-windows.zip`, right-click it and choose
    **Extract All**.
 2. Open the extracted folder and double-click **install.cmd**. If Windows
    SmartScreen says it protected your PC, choose **More info**, then
@@ -277,13 +289,13 @@ right-hand sidebar adds radar, stations, almanac and more.
 
 | Key | Screen | What's on it |
 |-----|--------|--------------|
-| 1 | Now | Current conditions with a big temperature (in kitty or Ghostty, in a rounded, squared display face shaded in its color) and icon; a row of tiles for wind (with an arrow showing where it blows), humidity, pressure and its trend, visibility, clouds and UV; the NWS forecast in words; the next 12 hours in one chart (the temperature, colored by how warm it is, with the humidity as a line over it, colored along the spectrum from red for the driest air to violet for the most humid, over a bar for each hour precipitation may fall, as tall as its chance and colored by what falls: rain in greens from light to heavy, storms gold, snow white, sleet pink, freezing rain magenta, a wintry mix violet, with a key under it for each); the nearest official station's report beside the model's, row by row; and a sidebar with the local radar, nearby stations, almanac, outlooks and air quality |
+| 1 | Now | Current conditions with a big temperature (in kitty or Ghostty, in a rounded, squared display face shaded in its color; in Tilix, GNOME Terminal and Alacritty the same face drawn in sextants) and icon; a row of tiles for wind (with an arrow showing where it blows), humidity, pressure and its trend, visibility, clouds and UV; the NWS forecast in words; the next 12 hours in one chart (the temperature, colored by how warm it is, with the humidity as a line over it, colored along the spectrum from red for the driest air to violet for the most humid, over a bar for each hour precipitation may fall, as tall as its chance and colored by what falls: rain in greens from light to heavy, storms gold, snow white, sleet pink, freezing rain magenta, a wintry mix violet, with a key under it for each); the nearest official station's report beside the model's, row by row; and a sidebar with the local radar, nearby stations, almanac, outlooks and air quality |
 | 2 | Hourly | A 48-hour chart (a smooth temperature line colored by how warm it is, the night hours shaded, the high and low tagged, a line every 5°, the 10s labeled) over a table of every hour, which scrolls (a scroll bar down its right edge shows where you are): temperature, feels-like, rain chance and amount, wind, gusts, humidity, dew point, clouds, UV, thunder chance, wet-bulb globe temperature, pressure, visibility; details for the selected hour, highlights, and the best times to be outside |
 | 3 | 10-Day | Icons for each day, a table with temperature range bars (in kitty or Ghostty, pills shaded through the temperatures they span, on one scale, with a dot for now on today) and NWS HeatRisk (columns with nothing to show stay out), "the outlook at a glance", a highs-and-lows chart (smooth curves with the band between them shaded in the temperatures' colors), and the selected day's full NWS text plus hour by hour |
 | 4 | Radar | Single-site NEXRAD radar with every Level 3 product and tilt (or the national mosaic), the Supercell-style toolbox, linked panes, storm tracks, warning polygons, placefiles, and a nowcast that estimates when rain will reach you |
 | 5 | Stations | Live readings from every station in and around your ZIP code: airport ASOS/AWOS, citizen CWOP stations, state road-weather sensors, co-op, river and soil networks, with a map, each station's last 24 hours (temperature, wind and pressure in solid bars, an hour each, every bar outlined) and a log of the newest reports |
 | 6 | Alerts | Each NWS watch, warning and advisory in its own card, its name in the warning's color, its text set out as What, Where, When, Impacts and What to do; a TV-style warnings map in the top right, every county in your state filled with the color of the most serious watch, warning or advisory it is under, with a key of what is in effect and how many counties each covers, the bigger cities named and your location marked (where the map can't be drawn, the regional radar with the warning outlines takes its place); storm-based warnings nearby, SPC watches and local storm reports in cards beside them (each goes under the shorter column, so more fits at once); and a sidebar with the local radar, the SPC severe and WPC excessive-rain outlooks for your exact point, the storm risk scale and the Hazardous Weather Outlook |
-| 7 | Air & UV | A screen of rounded cards, sized to fit at once in a window of about 160 x 45 or more: the US AQI now (in kitty or Ghostty, a big number in the same display face as the temperature, in its category's color), every pollutant and the AQI and UV scales; solid outlined column charts, like the Stations screen's, of the AQI and PM2.5 over the past 24 hours and the AQI over the next 24, each column colored by its category, with a scale on the left and the peak marked, and an area chart of the UV index through the day; the daily peaks, sun safety and sunburn time, and a short guide to what each pollutant is. The charts grow to fill a taller window |
+| 7 | Air & UV | A screen of rounded cards, sized to fit at once in a window of about 160 x 45 or more: the US AQI now (in kitty or Ghostty, a big number in the same display face as the temperature, in its category's color; in sextants in Tilix, GNOME Terminal and Alacritty), every pollutant and the AQI and UV scales; solid outlined column charts, like the Stations screen's, of the AQI and PM2.5 over the past 24 hours and the AQI over the next 24, each column colored by its category, with a scale on the left and the peak marked, and an area chart of the UV index through the day; the daily peaks, sun safety and sunburn time, and a short guide to what each pollutant is. The charts grow to fill a taller window |
 | 8 | Sky & Almanac | Cards for the sun (sunrise, sunset and twilight) beside the moon and its phases, the day's light and dark in one bar, normals and records from NOAA beside the week ahead, and this month's daily highs as an area chart, the normal dotted across it; a sidebar with today's moon (drawn, with its seas, craters and the earthshine on its dark side), the sun's path, the next solstice and clock change, and daylight through the year (a golden curve, today marked) |
 | 9 | NWS & Radio | The NOAA Weather Radio broadcast script, your NWS office's briefing, weather stories and headlines, the Hazardous Weather Outlook and the Area Forecast Discussion, each in a card. A wide window runs the cards down newspaper columns: a long one carries on at the top of the next column |
 | 0 | Settings | Every setting in sections that open and close (Location, Display, Tornado alarm, Radar and the rest), the data sources, connection tests and the Active errors list |
@@ -406,21 +418,37 @@ weather radio app or local sirens; use more than one way to get warnings.
 
 ## Pictures in every terminal
 
-skydrop asks the terminal what it can do when it starts and picks the best
-of four ways to draw:
+Terminals draw skydrop differently, and the same terminal can draw it
+differently from one version to the next. kitty and Ghostty are the
+standard: skydrop draws the best it can in each terminal, as close to them
+as that terminal allows. When it starts, it asks the terminal what it is
+(its name and version, which reach skydrop over ssh too), what it can show
+and whether it can hold a frame back until it is whole, and it knows from
+its own tables what each terminal draws itself. Then it picks one of five
+ways to draw:
 
 | Mode | Terminals | What you get |
 |------|-----------|--------------|
 | kitty | kitty, Ghostty (Linux, macOS), WezTerm, Konsole, skydrop's own window (`skydrop.exe`, `skydrop --window`) | true pixels: the radar map; shaded weather icons (a glowing sun, top-lit clouds with soft shadows, teardrop rain, branched snowflakes); the big temperature and AQI in a shaded display face; a TV-style county warnings map; smooth charts; the 10-Day range pills; a lifelike moon with its seas and craters |
-| sixel | Windows Terminal 1.22+, iTerm2, foot, mlterm, xterm (`xterm -ti vt340`), Contour, recent VTE builds | the same pictures, sent as sixel images (each with up to 255 colors, and without the CRT glass) |
-| blocks | Tilix, GNOME Terminal, Xfce Terminal, Terminator, macOS Terminal, the Windows console, tmux, everything else with Unicode | half-block pixel art for radar and icons, line-art weather icons, braille and block charts |
+| iterm | iTerm2 | the same pictures, sent as iTerm2's own inline images, in every color they have (WezTerm shows these too) |
+| sixel | Windows Terminal 1.22+, foot, mlterm, xterm (`xterm -ti vt340`), Contour, recent VTE builds | the same pictures, sent as sixel images (each with up to 255 colors, and without the CRT glass) |
+| blocks | Tilix, GNOME Terminal, Xfce Terminal, Terminator, Alacritty, macOS Terminal, xterm, the Windows console, tmux, everything else with Unicode | pictures made of colored block characters, and braille and block charts. In the terminals that draw Unicode's sextants themselves (the VTE terminals from VTE 0.60, Alacritty 0.13.2 and later, Konsole 23.08 and later, and kitty, Ghostty, WezTerm and foot) every character cell holds six pixels, two across and three down, so the radar, moon, warnings map, weather icons and the big temperature and AQI are pictures close to the kitty look. Everywhere else, and inside tmux, each cell holds two (half blocks), with line-art weather icons and block digits |
 | ascii | basic consoles and fonts without block characters | plain characters only |
 
-Colors use 24-bit truecolor when the terminal supports it, otherwise 256 or
-16 colors. To see what skydrop detected, run `skydrop --probe`. To force a
-mode, change Graphics and Colors in Settings, or try one for a single run:
-`skydrop --graphics blocks`. Inside tmux, pictures are switched off because
-tmux doesn't pass them through.
+Colors use 24-bit truecolor when the terminal supports it (xterm does,
+though it doesn't say so), otherwise 256 or 16 colors. Where the terminal
+can hold a frame back until it is whole (synchronized output: kitty,
+Ghostty, WezTerm, foot, Alacritty and others that say so), each redraw
+arrives at once, without flicker. In mlterm, and in terminals skydrop
+doesn't know, colors are sent in short codes, which they all read.
+
+To see what skydrop found, run `skydrop --probe`; the `?` help card and the
+Terminal panel in Settings say it too. To force a mode, change Graphics,
+Block art and Colors in Settings (Display), or try one for a single run:
+`skydrop --graphics blocks --block-art halves`. The CRT effect always draws
+pictures in half blocks, which its phosphor shows in their exact colors.
+Inside tmux, pictures are switched off because tmux doesn't pass them
+through.
 
 skydrop's own window (the Windows app, and `skydrop --window` anywhere) is a
 small terminal of skydrop's that draws everything the way Ghostty does with
@@ -491,8 +519,9 @@ on a dark theme's page sits on the tube's black as if it were see-through.
 |-----|--------------|
 | Background | the page's color under the theme: the theme's own, black, deep blue, blue black, ink, near black, dark slate or charcoal, any `#RRGGBB` (Enter types one), or the terminal's own, which lets your terminal's background (and transparency) show through. The light theme (magnetic) keeps its own. In CRT mode the tube paints its own raised black |
 | Rounded corners | ╭╮ rounded box corners, or ┌┐ square ones for fonts without them |
+| Block art | auto, sextants or halves: how pictures are drawn in text where the terminal shows no pixel pictures (Graphics on blocks). sextants puts six pixels in each character cell, halves two (with line-art icons and block digits). auto uses sextants where the terminal draws them itself (see [Pictures in every terminal](#pictures-in-every-terminal)) and halves elsewhere and inside tmux. Under the CRT effect pictures are always in half blocks |
 | Meters | the look of every meter and of the next hour's rain columns, the card's included: LED segments, LED dots, bricks, raised blocks, a solid bar or shaded blocks █▓▒░. Only the lit segments are drawn |
-| Meter blocks | auto, legacy blocks or plain blocks. LED segments, LED dots, bricks and raised blocks are drawn with characters from Unicode's Symbols for Legacy Computing, which kitty, Ghostty, WezTerm, foot and the VTE terminals (GNOME Terminal, Tilix) draw themselves; auto uses them there and plainer blocks (▌ ▖ ▊ ▕) everywhere else |
+| Meter blocks | auto, legacy blocks or plain blocks. LED segments, LED dots, bricks and raised blocks are drawn with characters from Unicode's Symbols for Legacy Computing, which kitty, Ghostty, WezTerm, foot, Konsole 23.08 and later and the VTE terminals (GNOME Terminal, Tilix) draw themselves, and Alacritty 0.13.2 and later the LED looks' ones; auto uses them where the terminal draws them and plainer blocks (▌ ▖ ▊ ▕) everywhere else |
 | CRT effect | on or off. Switching it on plays the power-on sweep and the POST screen |
 | CRT phosphor | green (P1), amber (P3), white (P4) or color |
 | CRT font | VT323, Glass TTY VT220, IBM 3270, Px437 IBM VGA, Terminus, or the terminal's own. In kitty, picking one sets it in kitty at once; elsewhere Enter copies the lines that set it. skydrop says whether it's installed or in use (see [Fonts](#fonts)) |
@@ -501,8 +530,8 @@ on a dark theme's page sits on the tube's black as if it were see-through.
 
 Meters, Meter blocks and the CRT rows apply and are saved as you change them
 (in kitty the font and its size too);
-Background and Rounded corners are saved with the rest of the screen (`S`),
-like the theme.
+Background, Rounded corners and Block art are saved with the rest of the
+screen (`S`), like the theme.
 
 ### The CRT effects card
 
@@ -783,8 +812,9 @@ skydrop --watch            watch for tornado warnings without a window (Settings
 skydrop --watch-stop       stop the background watch
 skydrop --get-voice NAME   download a Piper voice and use it
 skydrop --check            test every data source
-skydrop --probe            show what your terminal supports
-skydrop --graphics MODE    auto, kitty, sixel, blocks or ascii for this run
+skydrop --probe            show which terminal this is and what it supports
+skydrop --graphics MODE    auto, kitty, sixel, iterm, blocks or ascii for this run
+skydrop --block-art ART    auto, sextants or halves (pictures in block characters) for this run
 skydrop --theme NAME       weatherstar, midnight, retro8s, star4000 or magnetic for this run
 skydrop --crt [PHOSPHOR]   CRT mode for this run: on, off, color, green, amber or white
 skydrop --units metric     units for this run
@@ -815,7 +845,7 @@ On Windows:
 | `%LOCALAPPDATA%\skydrop\` | the program, its private Python, voices, this README and `uninstall.cmd` |
 | `%LOCALAPPDATA%\skydrop\cache\` | cached data, radar scans, speech audio, `skydrop.log` and `watch.log` |
 | `%LOCALAPPDATA%\skydrop\bin\skydrop.cmd` | the command |
-| `skydrop-3.17.0-windows.exe`, wherever you put it | the Windows app; while it runs, it is unpacked in a temporary folder (`%TEMP%\_MEI` and some digits) |
+| `skydrop-3.18.0-windows.exe`, wherever you put it | the Windows app; while it runs, it is unpacked in a temporary folder (`%TEMP%\_MEI` and some digits) |
 | the Run key under `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion` | starts the background tornado watch when you log in (only with Watch when closed on) |
 
 ## Troubleshooting
@@ -849,6 +879,15 @@ On Windows:
   it's doing as it happens.
 * **No pictures in kitty or Ghostty**: check `skydrop --probe`; inside tmux
   pictures are off on purpose. Set Graphics to kitty in Settings to force it.
+* **Boxes or gaps in the radar, moon or icons in a block-character terminal**:
+  skydrop draws them in sextants where it knows the terminal draws those
+  itself (`skydrop --probe` says "pictures in sextants"). If yours shows
+  boxes, set Settings > Display > Block art to halves, or run once with
+  `--block-art halves`. To try sextants in a terminal skydrop doesn't know,
+  set it to sextants.
+* **iTerm2 shows no pictures**: skydrop sends iTerm2's own inline images
+  there. Set Graphics to sixel in Settings if your iTerm2 is too old for
+  them.
 * **The radar says it has no data**: a radar can be down for maintenance. Press
   `n` for the next nearest radar, or `m` for the national mosaic.
 * **Boxes or question marks instead of icons**: your font lacks some

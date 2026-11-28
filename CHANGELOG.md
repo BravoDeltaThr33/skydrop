@@ -1,5 +1,44 @@
 # Changelog
 
+## 3.18.0
+
+skydrop looks its best in every terminal. kitty and Ghostty are the standard,
+and every other terminal now gets as close to them as it can.
+
+* **skydrop knows which terminal it is in, and which version.** It asks the
+  terminal (its name and version answer over ssh too), falls back on what the
+  environment says, and knows from its own tables what each terminal draws
+  itself. `skydrop --probe`, the `?` help card and Settings' Terminal panel
+  name it: "Tilix (VTE 0.76)", "Alacritty 0.13.2", "kitty 0.51.1".
+* **Pictures in sextants.** Where a terminal shows no pixel pictures but draws
+  Unicode's sextants itself (Tilix, GNOME Terminal, Xfce Terminal and the other
+  VTE terminals, Alacritty 0.13.2 and later), the radar, the moon, the warnings
+  map, the weather icons and the big temperature and AQI are drawn six pixels
+  to a character instead of two: the same pictures as in kitty and Ghostty, in
+  blocks. Elsewhere, inside tmux and under the CRT effect, pictures stay in half
+  blocks, with line-art icons and block digits.
+* Settings > Display: **Block art** (auto, sextants or halves) sets how
+  pictures are drawn in text; `--block-art` sets it for one run.
+* **iTerm2 gets its own pictures**: iTerm2's inline images, in every color a
+  picture has (sixel has 255). Graphics has a new choice, iterm, and so has
+  `--graphics`.
+* **No more flicker where the terminal can help**: in terminals that can hold
+  a frame back until it is whole (synchronized output: kitty, Ghostty, WezTerm,
+  foot, Alacritty and others that say so) each redraw arrives at once.
+* **xterm in 24-bit color**: xterm takes 24-bit color but says so nowhere, so
+  skydrop used 256 colors there. It now uses the theme's exact colors.
+* **mlterm keeps its page colors**: mlterm drops a color code longer than ten
+  numbers, so its pages were black. skydrop now sends short codes there, and
+  in terminals it doesn't know.
+* **LED meters in Konsole and Alacritty**: Konsole 23.08 and later draws the
+  meters' legacy computing characters itself, and Alacritty 0.13.2 and later
+  the LED looks' ones, so Meter blocks on auto uses them there.
+* Checked live in 15 terminal builds: Ghostty 1.4, kitty 0.32 and 0.51, WezTerm,
+  foot 1.16, Alacritty 0.13.2 and 0.17, Konsole 23.08 and 26.08, Tilix and Xfce
+  Terminal (VTE 0.76), GNOME Terminal (VTE 0.84), mlterm 3.9 and xterm 390 and
+  411. iTerm2, macOS Terminal and the Windows terminals were checked against
+  their published behavior and in CI.
+
 ## 3.17.0
 
 skydrop comes as a Windows app: `skydrop-3.17.0-windows.exe`, skydrop in a window

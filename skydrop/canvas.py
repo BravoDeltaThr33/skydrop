@@ -1,5 +1,5 @@
 """Off-screen canvas, image blocks, and a diffing renderer that writes ANSI
-escape sequences (truecolor, 256 or 16 colors) plus kitty or sixel images.
+escape sequences (truecolor, 256 or 16 colors) plus kitty, sixel or iTerm2 images.
 """
 
 import time
@@ -13,6 +13,8 @@ from .util import WIDE_OK, safe_text
 
 _ATTR_CODES = {"b": "1", "d": "2", "i": "3", "u": "4", "r": "7"}
 COVERED = "\0"  # marks cells owned by a sixel image in the previous frame
+# the graphics modes that draw real pixels (the rest draw pictures in text)
+PIXEL_MODES = ("kitty", "sixel", "iterm")
 
 
 class Canvas:
@@ -149,11 +151,13 @@ class ImageSpec:
 
 class ImageRegistry:
     """Screens ask for picture blocks here; how they're drawn depends on the
-    graphics mode: real pixels (kitty/sixel) or text (blocks/ascii)."""
+    graphics mode: real pixels (kitty, sixel, iTerm2) or text (blocks, ascii)."""
 
     def __init__(self):
         self.mode = "blocks"
+        self.art = "halves"               # block art for pictures in text: "halves" or "sextants"
         self.cell = (10, 20)
+        self.cell_fn = None               # () -> the terminal's cell size in pixels, when known
         self.current = {}                 # slot -> ImageSpec (this frame)
         self.text_cache = OrderedDict()   # (key, mode, cols, rows) -> lines
         self.text_cells = 0
@@ -173,7 +177,28 @@ class ImageRegistry:
 
     @property
     def pixels(self):
-        return self.mode in ("kitty", "sixel")
+        return self.mode in PIXEL_MODES
+
+    @property
+    def sextants(self):
+        """Pictures in text are drawn in sextants (2x3 pixels a cell), not half blocks."""
+        return self.mode == "blocks" and self.art == "sextants"
+
+    def text_grid(self, cols, rows):
+        """The pixels a picture `cols` x `rows` cells big has in block art."""
+        sx, sy = gfx.BLOCK_ART.get(self.art, gfx.BLOCK_ART["halves"])[0]
+        return cols * sx, rows * sy
+
+    def text_px(self, cols, rows, scale=1):
+        """The size to draw a picture at for block art: as wide as its grid (times
+        `scale`), as tall as the cells are, so its pixels are square. Half blocks keep the
+        size they always had (cols x rows*2)."""
+        if not self.sextants:
+            return cols * scale, rows * 2 * scale
+        cell = self.cell_fn() if self.cell_fn is not None else self.cell
+        cw, ch = cell if cell and cell[0] and cell[1] else (10, 20)
+        w = cols * 2 * scale
+        return w, max(1, round(w * rows * ch / (cols * cw)))
 
     def begin_frame(self):
         self.current = {}
@@ -190,7 +215,7 @@ class ImageRegistry:
             self.current[slot] = ImageSpec(slot, key, cols, rows, builder, bg, back)
             return [[(" " * cols, ("@img", slot, r, bg))] for r in range(rows)]
         kind = "ascii" if self.mode == "ascii" else "blocks"
-        ck = (key, kind, cols, rows)
+        ck = (key, kind if kind == "ascii" else self.art, cols, rows)
         hit = self.text_cache.get(ck)
         if hit is not None:
             self.text_cache.move_to_end(ck)
@@ -203,7 +228,8 @@ class ImageRegistry:
             return [[(" " * cols, bg)] for _ in range(rows)]
         if res is None:
             return [[(" " * cols, bg)] for _ in range(rows)]
-        hit = res if isinstance(res, list) else gfx.halfblock_lines(res, cols, rows)
+        hit = res if isinstance(res, list) else gfx.block_lines(res, cols, rows,
+                                                                 self.art if kind == "blocks" else "halves")
         self.text_cache[ck] = hit
         self.text_cells += cols * rows
         while len(self.text_cache) > 1 and (len(self.text_cache) > 96 or self.text_cells > 250000):
@@ -320,9 +346,15 @@ class _KittyLayer:
 
 
 class _SixelLayer:
+    """Pictures drawn into the cells under them (sixel): text written there later takes
+    their place, so each is drawn again whenever it may have been overwritten."""
+
     def __init__(self):
         self.shown = {}            # slot -> (key, y, x, cols, rows, w, h)
         self.cache = OrderedDict() # (key, w, h) -> sixel string
+
+    def encode(self, img, cols, rows):
+        return gfx.sixel_encode(img, 255)
 
     def reset(self):
         self.shown = {}
@@ -343,7 +375,7 @@ class _SixelLayer:
                 img = registry.image(slot, w, h)
                 if img is None:
                     continue
-                data = gfx.sixel_encode(img, 255)
+                data = self.encode(img, cols, rows)
                 self.cache[ck] = data
                 while len(self.cache) > 1 and (len(self.cache) > 24 or
                                                sum(len(v) for v in self.cache.values()) > 64 * 1024 * 1024):
@@ -353,6 +385,19 @@ class _SixelLayer:
             self.shown[slot] = want
         for slot in [s for s in self.shown if s not in keep]:
             del self.shown[slot]
+
+
+class _ItermLayer(_SixelLayer):
+    """iTerm2's inline images: drawn into the cells like sixel, but as PNGs, so a picture
+    keeps every color it has."""
+
+    def encode(self, img, cols, rows):
+        return gfx.iterm_image(img, cols, rows)
+
+
+def _cell_layer(graphics):
+    """The layer for pictures that live in the cells under them, or None."""
+    return _SixelLayer() if graphics == "sixel" else _ItermLayer() if graphics == "iterm" else None
 
 
 _ASCII = {"°": "o", "·": ".", "…": ".", "−": "-", "–": "-", "—": "-", "‒": "-", "•": "*", "●": "*", "○": "o",
@@ -399,13 +444,15 @@ class Renderer:
         self.sgr_cache = {}
         self.sgr_crt = False
         self.kitty = _KittyLayer() if graphics == "kitty" else None
-        self.sixel = _SixelLayer() if graphics == "sixel" else None
+        self.sixel = _cell_layer(graphics)     # sixel or iTerm2 pictures
         self.frames = 0
         self.last_present = 0.0
         self.crt = CRT()                   # CRT mode: off until the settings say otherwise
         self.crt_cfg = None
         self.last = None                   # (canvas, registry, cell) of the last frame, for repaint()
         self.cursor = None                 # where the text cursor is shown, False hidden, None not known
+        self.sync = False                  # wrap each frame in synchronized output (mode 2026)
+        self.sgr_split = False             # attributes, foreground and background as three short codes
 
     def configure(self, theme=None, color_mode=None, graphics=None, cfg=None):
         if theme is not None:
@@ -418,7 +465,7 @@ class Renderer:
                 self.crt.lost()
             self.graphics = graphics
             self.kitty = _KittyLayer() if graphics == "kitty" else None
-            self.sixel = _SixelLayer() if graphics == "sixel" else None
+            self.sixel = _cell_layer(graphics)
         if cfg is not None:
             self.crt_cfg = cfg
         if self.crt_cfg is not None:
@@ -442,8 +489,8 @@ class Renderer:
             self.term.write(gfx.KITTY_CLEAR_ALL)
             self.kitty = _KittyLayer()
             self.crt.lost()
-        elif self.graphics == "sixel":
-            self.sixel = _SixelLayer()
+        elif self.graphics in ("sixel", "iterm"):
+            self.sixel = _cell_layer(self.graphics)
         self.invalidate()
 
     # -- colors ---------------------------------------------------------------
@@ -475,7 +522,12 @@ class Renderer:
             else:
                 codes.append(f"38;2;{fg[0]};{fg[1]};{fg[2]}")
                 codes.append("49" if own else f"48;2;{bg[0]};{bg[1]};{bg[2]}")
-        s = "\x1b[" + ";".join(codes) + "m"
+        if self.sgr_split:
+            # a terminal that takes ten numbers to a code at most (mlterm): reset and
+            # attributes, then each color (always the last two) on its own
+            s = "\x1b[" + ";".join(codes[:-2]) + "m" + "".join(f"\x1b[{c}m" for c in codes[-2:])
+        else:
+            s = "\x1b[" + ";".join(codes) + "m"
         self.sgr_cache[style] = s
         if len(self.sgr_cache) > 20000:
             self.sgr_cache.clear()
@@ -573,6 +625,9 @@ class Renderer:
             out.append("\x1b[?25l")
             self.cursor = False
         if out:                                  # nothing to change: nothing to send, nothing to redraw
+            if self.sync:                        # the terminal shows the frame once it is whole
+                out.insert(0, "\x1b[?2026h")
+                out.append("\x1b[?2026l")
             self.term.write("".join(out))
             self.term.flush()
         # remember what's on screen; sixel-owned cells become "unknown"

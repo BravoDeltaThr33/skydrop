@@ -78,18 +78,48 @@ class Caps:
         self.cell_h = 0
         self.tmux = False
         self.da1 = ""
+        self.da2 = ""             # the secondary device attributes, e.g. "61;7600;1" (VTE 0.76)
         self.xtversion = ""
         self.bg_rgb = None        # the terminal's own background, when it says (OSC 11)
         self.probed = False
+        # what the terminal is and draws (apply_profile): its family ("kitty", "vte",
+        # "alacritty", ...) and version, whether it draws the sextants and the other
+        # legacy computing blocks the meters use by itself, whether it holds a frame back
+        # until it is whole (synchronized output, mode 2026), whether long color codes
+        # have to be cut in two, and whether it shows iTerm2's inline images
+        self.family = ""
+        self.version = ""
+        self.sextants = False
+        self.eighths = False
+        self.sync = False
+        self.sync_answer = None   # what the terminal said about mode 2026 (None: nothing)
+        self.sgr_split = False
+        self.iterm = False
+        self.app = ""             # the program around a VTE terminal: Tilix, GNOME Terminal
 
     def graphics_auto(self):
         if self.tmux:
             return "blocks" if self.utf8 else "ascii"
         if self.kitty:
             return "kitty"
+        if self.iterm:
+            return "iterm"
         if self.sixel:
             return "sixel"
         return "blocks" if self.utf8 else "ascii"
+
+    def art_auto(self):
+        """Block art for pictures in text: sextants where the terminal draws them itself."""
+        return "sextants" if self.sextants and self.utf8 and not self.tmux else "halves"
+
+    def label(self):
+        """The terminal's family and version in words, e.g. "VTE 0.76" or "kitty 0.51.1"."""
+        name = FAMILY_NAMES.get(self.family, "")
+        if not name:
+            return self.name or "unknown terminal"
+        if self.family == "vte" and self.app:
+            return f"{self.app} (VTE {self.version})" if self.version else self.app
+        return f"{name} {self.version}".strip()
 
     def color_auto(self):
         if self.truecolor:
@@ -104,10 +134,163 @@ class Caps:
             bits.append("sixel")
         if not bits:
             bits.append("no pixel graphics")
+        if self.iterm:
+            bits.insert(0, "iTerm2 images")
         bits.append("24-bit color" if self.truecolor else f"{self.colors} colors")
+        if self.sextants:
+            bits.append("sextants")
+        if self.sync:
+            bits.append("synchronized output")
         if self.cell_w and self.cell_h:
             bits.append(f"cell {self.cell_w}x{self.cell_h} px")
         return ", ".join(bits)
+
+
+# ---------------------------------------------------------------------------- profiles
+# Terminals draw skydrop differently, and the same terminal draws it differently from one
+# version to the next. apply_profile() works out which terminal and version skydrop is in -
+# from the terminal's own answers where it gives them (XTVERSION, DA2: they reach skydrop
+# over ssh too), else from its environment variables - and what that terminal draws.
+FAMILY_NAMES = {
+    "kitty": "kitty", "ghostty": "Ghostty", "wezterm": "WezTerm", "konsole": "Konsole", "foot": "foot",
+    "vte": "VTE", "alacritty": "Alacritty", "xterm": "xterm", "mlterm": "mlterm", "iterm2": "iTerm2",
+    "apple": "Terminal", "wt": "Windows Terminal", "conhost": "Windows console", "vscode": "VS Code",
+    "tmux": "tmux", "window": "skydrop window", "linux": "Linux console", "contour": "Contour",
+    "rio": "Rio", "warp": "Warp", "tabby": "Tabby", "xtermjs": "xterm.js",
+}
+# the families that draw the sextants and the other legacy computing blocks themselves,
+# with the oldest version that does (None: every version)
+SEXTANT_FROM = {"kitty": None, "ghostty": None, "wezterm": None, "foot": None, "window": None,
+                "konsole": (23, 8), "vte": (0, 60), "alacritty": (0, 13, 2)}
+EIGHTHS_FROM = {"kitty": None, "ghostty": None, "wezterm": None, "foot": None, "window": None,
+                "konsole": (23, 8), "vte": (0, 60)}
+# names in XTVERSION's answer (lower case) -> family; the longer names first
+_XT_NAMES = (("skydrop window", "window"), ("xterm.js", "xtermjs"), ("xterm", "xterm"), ("kitty", "kitty"),
+             ("ghostty", "ghostty"), ("wezterm", "wezterm"), ("foot", "foot"), ("vte", "vte"),
+             ("konsole", "konsole"), ("mlterm", "mlterm"), ("iterm2", "iterm2"), ("tmux", "tmux"),
+             ("contour", "contour"), ("rio", "rio"), ("warp", "warp"), ("tabby", "tabby"),
+             ("alacritty", "alacritty"))
+# alacritty_terminal's version (in Alacritty's DA2) -> Alacritty's own
+_ALACRITTY = ((2600, "0.17"), (2500, "0.15"), (2400, "0.14"), (2300, "0.13.2"), (2000, "0.13"))
+
+
+def _ver(text):
+    """A version's numbers: "0.51.1" -> (0, 51, 1)."""
+    m = re.search(r"\d+(?:\.\d+)*", text or "")
+    return tuple(int(x) for x in m.group(0).split(".")) if m else ()
+
+
+def _vte_version(number):
+    """VTE's version as it gives it (7600 = 0.76.0) in words."""
+    n = int(number)
+    return f"{n // 10000}.{n // 100 % 100}" + (f".{n % 100}" if n % 100 else "")
+
+
+def _alacritty_version(number):
+    n = int(number)
+    for least, text in _ALACRITTY:
+        if n >= least:
+            return text
+    return ""
+
+
+def terminal_family(caps, env=None):
+    """(family, version) of the terminal skydrop runs in ("" for what it can't tell)."""
+    env = os.environ if env is None else env
+    xt = (caps.xtversion or "").strip()
+    low = xt.lower()
+    da2 = [p for p in (caps.da2 or "").split(";")]
+    for name, fam in _XT_NAMES:
+        if low.startswith(name):
+            ver = xt[len(name):].strip(" ()-")
+            if fam == "vte" and ver.isdigit():
+                ver = _vte_version(ver)
+            elif fam == "xterm":
+                ver = ver.split(")")[0]
+            m = re.match(r"v?(\d+(?:\.\d+)*)", ver)
+            return fam, (m.group(1) if m else ver)
+    if len(da2) >= 2 and da2[0] == "0" and da2[1].isdigit() and int(da2[1]) >= 1000 and (
+            env.get("ALACRITTY_SOCKET") or env.get("ALACRITTY_WINDOW_ID") or env.get("ALACRITTY_LOG")
+            or env.get("TERM", "").startswith("alacritty") or not env.get("TERM_PROGRAM")):
+        return "alacritty", _alacritty_version(da2[1])
+    if len(da2) >= 2 and da2[0] == "61" and da2[1].isdigit() and int(da2[1]) >= 3000:
+        return "vte", _vte_version(da2[1])
+    term, prog = env.get("TERM", ""), env.get("TERM_PROGRAM", "")
+    pver = env.get("TERM_PROGRAM_VERSION", "")
+    if env.get("KITTY_WINDOW_ID") or "kitty" in term:
+        return "kitty", ""
+    if prog == "ghostty" or "ghostty" in term or env.get("GHOSTTY_RESOURCES_DIR"):
+        return "ghostty", pver if prog == "ghostty" else ""
+    if prog == "WezTerm":
+        return "wezterm", pver
+    if env.get("KONSOLE_VERSION", "").isdigit():
+        k = int(env["KONSOLE_VERSION"])
+        return "konsole", f"{k // 10000}.{k // 100 % 100:02d}.{k % 100}"
+    if env.get("VTE_VERSION", "").isdigit():
+        return "vte", _vte_version(env["VTE_VERSION"])
+    if env.get("ALACRITTY_SOCKET") or env.get("ALACRITTY_WINDOW_ID") or term.startswith("alacritty"):
+        return "alacritty", _alacritty_version(da2[1]) if len(da2) >= 2 and da2[1].isdigit() else ""
+    if term.startswith("foot"):
+        return "foot", ""
+    if prog == "iTerm.app" or env.get("LC_TERMINAL") == "iTerm2":
+        return "iterm2", pver or env.get("LC_TERMINAL_VERSION", "")
+    if env.get("WT_SESSION"):
+        return "wt", ""
+    if prog == "Apple_Terminal":
+        return "apple", pver
+    if prog == "vscode":
+        return "vscode", pver
+    if env.get("MLTERM"):
+        return "mlterm", env.get("MLTERM", "")
+    if env.get("XTERM_VERSION"):
+        return "xterm", env["XTERM_VERSION"].strip("XTerm()")
+    if os.name == "nt":
+        return "conhost", ""
+    if term == "linux":
+        return "linux", ""
+    return "", ""
+
+
+def legacy_meters(caps, style, fallback):
+    """Meter blocks on auto: whether the meter look `style` is drawn with Unicode's legacy
+    computing characters in this terminal - LED segments and dots are sextants, bricks
+    and raised blocks eighth blocks. `fallback` where the terminal is unknown."""
+    if not getattr(caps, "family", ""):
+        return fallback
+    if style in ("led", "dots"):
+        return bool(caps.sextants)
+    if style in ("bricks", "raised"):
+        return bool(caps.eighths)
+    return fallback
+
+
+def _from(table, fam, ver):
+    if fam not in table:
+        return False
+    least = table[fam]
+    if least is None:
+        return True
+    have = _ver(ver)
+    return bool(have) and have >= least
+
+
+def apply_profile(caps, env=None):
+    """Work out the terminal's family and version and set what it draws. Called with the
+    environment alone, then again once the terminal has answered the probe."""
+    fam, ver = terminal_family(caps, env)
+    caps.family, caps.version = fam, ver
+    caps.sextants = _from(SEXTANT_FROM, fam, ver)
+    caps.eighths = _from(EIGHTHS_FROM, fam, ver)
+    if fam == "xterm":
+        # xterm takes 24-bit color codes (since patch 282; from 331 it can show them
+        # exactly), though it says so in neither TERM nor COLORTERM
+        caps.truecolor, caps.colors = True, 256
+    caps.sync = caps.sync_answer in (1, 2) and not caps.tmux
+    # mlterm drops a color code of more than ten numbers; a terminal skydrop doesn't know
+    # may too
+    caps.sgr_split = fam in ("mlterm", "")
+    caps.iterm = fam == "iterm2"
+    return caps
 
 
 def _macos_major():
@@ -149,6 +332,9 @@ def _env_caps(caps):
         names.append("Ghostty")
     if env.get("TILIX_ID"):
         names.append("Tilix")
+        caps.app = "Tilix"
+    elif env.get("GNOME_TERMINAL_SCREEN") or env.get("GNOME_TERMINAL_SERVICE"):
+        caps.app = "GNOME Terminal"
     if env.get("KONSOLE_VERSION"):
         names.append("Konsole")
     if prog == "WezTerm":
@@ -166,7 +352,7 @@ def _env_caps(caps):
     if not names and prog:
         names.append(prog)
     caps.name = " / ".join(names) or (term or "unknown terminal")
-    return caps
+    return apply_profile(caps)
 
 
 class Terminal:
@@ -554,8 +740,10 @@ class Terminal:
         """Ask the terminal what it supports. Call in raw mode, before drawing."""
         caps = self.caps
         caps.probed = True
+        # kitty pictures?, XTVERSION, cell size, window size, background, DA2, synchronized
+        # output?, then DA1, which every terminal answers, last: its answer ends the wait
         queries = ("\x1b_Gi=31,s=1,v=1,a=q,t=d,f=24;AAAA\x1b\\" + "\x1b[>q" + "\x1b[16t" + "\x1b[14t" +
-                   "\x1b]11;?\x1b\\" + "\x1b[c")
+                   "\x1b]11;?\x1b\\" + "\x1b[>c" + "\x1b[?2026$p" + "\x1b[c")
         if caps.tmux:
             queries = "\x1b[c"
         try:
@@ -591,6 +779,12 @@ class Terminal:
         m = re.search(r"\x1bP>\|([^\x1b]*)\x1b\\", text)
         if m:
             caps.xtversion = m.group(1).strip()
+        m = re.search(r"\x1b\[>([0-9;]*)c", text)
+        if m:
+            caps.da2 = m.group(1)
+        m = re.search(r"\x1b\[\?2026;(\d+)\$y", text)
+        if m:
+            caps.sync_answer = int(m.group(1))
         m = re.search(r"\x1b\]11;rgba?:([0-9a-fA-F]{1,4})/([0-9a-fA-F]{1,4})/([0-9a-fA-F]{1,4})", text)
         if m:
             caps.bg_rgb = tuple(int(h, 16) * 255 // (16 ** len(h) - 1) for h in m.groups())
@@ -616,11 +810,12 @@ class Terminal:
         if caps.kitty and not caps.truecolor:
             caps.truecolor = True
             caps.colors = 256
-        if caps.kitty and caps.sixel and os.environ.get("TERM_PROGRAM") == "iTerm.app":
-            caps.kitty = False    # iTerm2's kitty pictures are partial; its sixel is the sure thing
+        apply_profile(caps)
+        if caps.kitty and (caps.family == "iterm2" or os.environ.get("TERM_PROGRAM") == "iTerm.app"):
+            caps.kitty = False    # iTerm2's kitty pictures are partial; its own inline images are the sure thing
         # leftovers (rare) are kept so they don't show up as keystrokes
         rest = re.sub(rb"\x1b_G[^\x1b]*\x1b\\|\x1bP[^\x1b]*\x1b\\|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|"
-                      rb"\x1b\[[0-9;?>]*[ct]", b"", got)
+                      rb"\x1b\[[0-9;?>]*[ct]|\x1b\[\?[0-9;]*\$y", b"", got)
         if rest.strip():
             self.buf += rest
         return caps
