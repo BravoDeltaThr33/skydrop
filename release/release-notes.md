@@ -33,3 +33,5 @@ time Windows SmartScreen may say it protected your PC: choose **More info**, the
 * **No flicker** in terminals that can hold a frame back until it is whole.
 * **xterm in 24-bit color**, **mlterm with its page colors**, and **LED meters
   in Konsole and Alacritty**.
+* **A shorter README**, about two thirds of its old length with the same
+  information.

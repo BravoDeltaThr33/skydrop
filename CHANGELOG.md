@@ -38,6 +38,9 @@ and every other terminal now gets as close to them as it can.
   Terminal (VTE 0.76), GNOME Terminal (VTE 0.84), mlterm 3.9 and xterm 390 and
   411. iTerm2, macOS Terminal and the Windows terminals were checked against
   their published behavior and in CI.
+* **A shorter README**: rewritten to about two thirds of its length, with the
+  same information: every install step, setting, key, command, data source and
+  fix is still there.
 
 ## 3.17.0
 
