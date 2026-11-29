@@ -44,7 +44,7 @@ def window_caps(cell, bg=vt.DEFAULT_BG):
     caps.bg_rgb = tuple(bg)
     caps.tmux = False
     caps.probed = True
-    return caps
+    return term.apply_profile(caps)        # the window draws sextants and the meters' glyphs itself
 
 
 class WindowTerminal(term.Terminal):

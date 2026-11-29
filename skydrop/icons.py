@@ -631,11 +631,12 @@ def number_cols(text, rows, cell_aspect=2.0):
 NUMBER_HEIGHT = 0.7          # the numerals' height, as a share of the picture's
 
 
-def number_image(text, rgb, w, h, bg, light=False):
+def number_image(text, rgb, w, h, bg, light=False, soft=True):
     """A big number (the temperature, the AQI) as a picture w x h: squared numerals with
     rounded corners, shaded in `rgb` (bright at the top, deep at the foot), a dark edge, a
     soft shadow under them and a faint glow of their own color; set at the left, upright
-    in the middle."""
+    in the middle. soft=False leaves the shadow and the glow out, for block art, where
+    they would only smudge the numerals."""
     bg = tuple(bg[:3])
     S = 3
     W, H = w * S, h * S
@@ -668,10 +669,11 @@ def number_image(text, rgb, w, h, bg, light=False):
         rows.append(c + (255,))
     col.putdata(rows)
     fill = col.resize((W, H), gfx.NEAREST)
-    if not light:
+    if soft and not light:
         gfx.soft(out, mask, rgb, 0.22, H * 0.09)               # a faint glow of its own color
-    gfx.soft(out, mask, (0, 4, 24) if not light else (60, 60, 80), 0.6 if not light else 0.28, H * 0.03,
-             H * 0.03, H * 0.045)
+    if soft:
+        gfx.soft(out, mask, (0, 4, 24) if not light else (60, 60, 80), 0.6 if not light else 0.28, H * 0.03,
+                 H * 0.03, H * 0.045)
     edge = mask.filter(gfx.ImageFilter.MaxFilter(max(3, (int(H * 0.022) // 2) * 2 + 1)))
     gfx.paint(out, edge, tuple(int(c * 0.42) for c in rgb))
     gfx.paint(out, mask, fill)

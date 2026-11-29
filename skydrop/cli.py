@@ -41,11 +41,20 @@ class PrintView:
         self.images.mode = mode
         self.gmode = mode
         self.theme = Theme(cfg.get("theme"), cfg.get("background"))
-        # how the meters and boxes are drawn, as in the app
+        # how the meters, boxes and pictures are drawn, as in the app (from what the
+        # environment says of the terminal: printing asks it nothing)
         from . import crt as C
         from .config import on
+        from .term import Caps, _env_caps, legacy_meters
         from .text import set_rounded
-        C.METER.update(style=C.meter_style(cfg), ascii=mode == "ascii", blocks=C.legacy_blocks(cfg))
+        caps = _env_caps(Caps())
+        art = str(cfg.get("block_art") or "auto").lower()
+        self.images.art = (art if art in ("sextants", "halves") else caps.art_auto()) if mode == "blocks" else "halves"
+        style = C.meter_style(cfg)
+        blocks = C.legacy_blocks(cfg)
+        if C.meter_blocks_of(cfg) == "auto":
+            blocks = legacy_meters(caps, style, blocks)
+        C.METER.update(style=style, ascii=mode == "ascii", blocks=blocks)
         set_rounded(on(cfg, "rounded_borders"))
         self.radar = None
         self.radar_state = {"span": int(cfg.get("radar_span") or 120), "lat": None, "lon": None, "frame": None,
@@ -110,7 +119,7 @@ def one_shot(args, cfg, store):
         print()
         return 0
     color = sys.stdout.isatty() and not args.no_color and "NO_COLOR" not in os.environ
-    mode = "blocks" if color and (args.graphics in (None, "auto", "blocks", "kitty", "sixel")) else "ascii"
+    mode = "blocks" if color and (args.graphics in (None, "auto", "blocks", "kitty", "sixel", "iterm")) else "ascii"
     if args.graphics == "ascii":
         mode = "ascii"
     F = Fmt(args.units or cfg.get("units"), m.get("tz"))
@@ -466,7 +475,8 @@ def main(argv=None):
     modes.add_argument("--json", action="store_true", help="print the merged data as JSON")
     modes.add_argument("--raw", action="store_true", help="print the raw API responses as JSON")
     modes.add_argument("--check", action="store_true", help="test every enabled data source and exit")
-    modes.add_argument("--probe", action="store_true", help="show what your terminal supports and exit")
+    modes.add_argument("--probe", action="store_true",
+                       help="show which terminal this is and what it supports, and exit")
     modes.add_argument("--speak", nargs="?", const="now", metavar="SCREEN",
                        help="read a forecast aloud and exit (now, hourly, daily, radar, alerts, office)")
     modes.add_argument("--get-voice", nargs="?", const="", metavar="VOICE",
@@ -491,7 +501,10 @@ def main(argv=None):
     ap.add_argument("--screen", type=int, default=1, help="start on screen N (1-9, 0 for Settings)")
     ap.add_argument("--local8s", action="store_true", help="start in Local on the 8s presentation mode")
     ap.add_argument("--units", choices=["imperial", "metric"], help="units for this run only")
-    ap.add_argument("--graphics", choices=["auto", "kitty", "sixel", "blocks", "ascii"], help="graphics for this run only")
+    ap.add_argument("--graphics", choices=["auto", "kitty", "sixel", "iterm", "blocks", "ascii"],
+                    help="graphics for this run only")
+    ap.add_argument("--block-art", choices=["auto", "sextants", "halves"],
+                    help="pictures in text (blocks graphics) for this run only")
     ap.add_argument("--theme", choices=list(THEMES), help="theme for this run only: " + ", ".join(THEMES))
     ap.add_argument("--crt", nargs="?", const="on", choices=["on", "off", "color", "green", "amber", "white"],
                     help="CRT mode for this run only: on, off, or a phosphor (color, green, amber, white)")
@@ -515,6 +528,8 @@ def main(argv=None):
     persist = True
     if args.graphics:
         run_only(cfg, graphics=args.graphics)
+    if args.block_art:
+        run_only(cfg, block_art=args.block_art)
     if args.theme:
         run_only(cfg, theme=args.theme)
     if args.crt:
@@ -618,11 +633,19 @@ def main(argv=None):
         term.cooked()
         c = term.caps
         cols, rows, xp, yp = term.size()
-        print(f"Terminal:  {c.name}")
+        print(f"Terminal:  {c.label() if c.family else c.name}")
         print(f"Supports:  {c.describe()}")
         print(f"Size:      {cols}x{rows} cells" + (f", {xp}x{yp} px" if xp else ""))
-        print(f"DA1:       {c.da1 or '(no reply)'}   XTVERSION: {c.xtversion or '(no reply)'}")
-        print(f"Auto mode: {c.graphics_auto()} graphics, {c.color_auto()} color")
+        print(f"DA1:       {c.da1 or '(no reply)'}   DA2: {c.da2 or '(no reply)'}   "
+              f"XTVERSION: {c.xtversion or '(no reply)'}")
+        sync = {None: "(no reply)", 0: "not recognized", 1: "supported (on)", 2: "supported", 3: "always on",
+                4: "not supported"}
+        print(f"Mode 2026: {sync.get(c.sync_answer, c.sync_answer)} (synchronized output)")
+        g = c.graphics_auto()
+        art = (f", pictures in {'sextants' if c.art_auto() == 'sextants' else 'half blocks'}"
+               if g == "blocks" else "")
+        print(f"Auto mode: {g} graphics, {c.color_auto()} color{art}"
+              f"{', synced redraws' if c.sync else ''}")
         print(f"Pillow:    {'available' if gfx.HAVE_PIL else 'missing (pip install pillow)'}")
         return 0
     start = start_screen(args)

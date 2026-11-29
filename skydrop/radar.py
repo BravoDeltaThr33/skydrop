@@ -1079,6 +1079,8 @@ class RadarManager:
             return fsize * 0.62, fsize * 1.25
         if view.mode == "blocks":
             return 1.0, 2.0
+        if view.mode == "sextants":
+            return 2.0, 3.0
         return 1.0, 1.0
 
     def _place_labels(self, view, cfg, boxes):
@@ -1089,7 +1091,7 @@ class RadarManager:
         if view.mode == "pixels":
             limit = 40 if not view.mini else 12
         else:
-            limit = (16 if view.mode == "blocks" else 12) if not view.mini else 5
+            limit = (16 if view.mode in ("blocks", "sextants") else 12) if not view.mini else 5
         out = []
         for name, la, lo, _area in places:
             px, py = view.to_px(la, lo)
@@ -1140,7 +1142,7 @@ class RadarManager:
                 cand.append((2, st["dist"], px, py, o["temp"], st["id"]))
         cand.sort()
         cw, ch = self._metrics(view)
-        limit = 28 if view.mode == "pixels" else 14 if view.mode == "blocks" else 10
+        limit = 28 if view.mode == "pixels" else 14 if view.mode in ("blocks", "sextants") else 10
         if view.mini:
             limit = max(3, limit // 3)
         out = []

@@ -16,6 +16,7 @@ import textwrap
 import time
 
 from . import gfx, icons, precip, statemap, ui
+from .canvas import PIXEL_MODES
 from .charts import (area_image, columns_image, daily_chart, daily_text, daylight_image, hourly_chart,
                      hourly_text, range_image)
 from .columns import area_chart, bar_chart, column_chart, layout
@@ -778,7 +779,7 @@ def render_hourly(m, v, W, H, printing=False):
         srcs.append("Open-Meteo")
     L.append(ui.section(f"Next {len(rows)} hours", note=", ".join(srcs)))
     chart_rows = 9 if H >= 40 else 7 if H >= 30 else 5      # the hours scroll by under it
-    if v.gmode in ("kitty", "sixel") and main_w >= 60 and not printing:
+    if v.gmode in PIXEL_MODES and main_w >= 60 and not printing:
         cols = main_w - 4
         ch = v.images.block("hourlychart", f"hchart:{m.get('updated')}:{F.imp}:{len(rows)}:{v.theme.name}:{v.theme.rgb('card_bg')}",
                             cols, chart_rows,
@@ -1140,7 +1141,7 @@ def render_daily(m, v, W, H, printing=False):
     if not printing and room >= 7 and main_w >= 50:
         crow = min(12, room - 2)
         L.append(ui.section("Highs, lows and rain chances", note=f"next {len(rows)} days"))
-        if v.gmode in ("kitty", "sixel"):
+        if v.gmode in PIXEL_MODES:
             ch = v.images.block("dailychart", f"dchart:{m.get('updated')}:{F.imp}:{len(rows)}:{v.theme.name}:{v.theme.rgb('card_bg')}",
                                 main_w - 4, crow,
                                 lambda mode, w, h: daily_chart(rows, F, w, h, v.theme.rgb("card_bg"), theme=v.theme) if mode == "pixels"
@@ -1506,7 +1507,8 @@ def render_alerts(m, v, W, H, printing=False):
                 return statemap.map_image(smap, fills, pw, ph, back, cols=cw, rows=rows, home=home, head=head,
                                           light=light, ink=ink)
             if mode == "blocks" and gfx.HAVE_PIL:
-                return statemap.map_image(smap, fills, pw, ph * 2, back, cols=pw, rows=ph * 2, home=home,
+                gw, gh = v.images.text_px(pw, ph)       # square pixels; block art cuts them to cells
+                return statemap.map_image(smap, fills, gw, gh, back, cols=gw, rows=gh, home=home,
                                           labels=False, light=light, coarse=True)
             return None
         body = [] if asc else list(v.images.block("warnmap", key, cw, rows, build, back=back))
@@ -2225,7 +2227,7 @@ def render_sky(m, v, W, H, printing=False):
         side += [[(" " * pad, "text")] + ln for ln in mb]
         side.append([("  " + name.center(cw), "t_mild")])
         day0 = int(dt.datetime(today.year, today.month, today.day, tzinfo=tz).timestamp()) if tz else int(now // 86400 * 86400)
-        if v.gmode in ("kitty", "sixel") and not printing:
+        if v.gmode in PIXEL_MODES and not printing:
             from .charts import sun_path_image
             pts = [(day0 + k * 900, sun_altitude(day0 + k * 900, lat, lon)) for k in range(97)]
             side.append(ui.section("Sun path today", sw))

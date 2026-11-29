@@ -206,11 +206,17 @@ def main():
         snap("narrow-110x40", "A smaller window (110 x 40)", 3.0)
         script.append((0.5, f"RESIZE:{cols}x{rows}"))
     if "modes" in groups:
-        for mode, label in (("sixel", "Sixel: Windows Terminal, iTerm2, foot"),
-                            ("blocks", "Blocks: Tilix, GNOME Terminal, macOS Terminal"),
-                            ("ascii", "Plain characters (ASCII)")):
-            script.append((0.3, change({"graphics": mode}, mode)))
-            snap(f"mode-{mode}", label, 3.0)
+        for name, mode, art, label in (
+                ("sixel", "sixel", "auto", "Sixel: Windows Terminal, foot, mlterm"),
+                ("sextants", "blocks", "sextants", "Sextants: Tilix, GNOME Terminal, Alacritty"),
+                ("blocks", "blocks", "halves", "Half blocks: macOS Terminal, xterm, the Windows console"),
+                ("ascii", "ascii", "auto", "Plain characters (ASCII)")):
+            script.append((0.3, change({"graphics": mode, "block_art": art}, mode)))
+            snap(f"mode-{name}", label, 3.0)
+            if name == "sextants":
+                press("4")
+                snap("mode-sextants-radar", "Sextants: the radar", WAIT["4"])
+                press("1")
 
     base = {"graphics": "kitty", "zip": args.zip, "location_name": "", "refresh_seconds": 3600,
             "sources": {"owm": {"enabled": False}}}

@@ -36,7 +36,8 @@ DEFAULTS = {
     "units": "imperial",
     "owm_daily_cap": 900,
     # --- new in v2 -----------------------------------------------------
-    "graphics": "auto",            # auto | kitty | sixel | blocks | ascii
+    "graphics": "auto",            # auto | kitty | sixel | iterm | blocks | ascii
+    "block_art": "auto",           # auto | sextants | halves: pictures in text (blocks graphics)
     "color_mode": "auto",          # auto | truecolor | 256 | 16
     "crt": False,                  # CRT effect: the look of a cathode-ray tube (Settings > Display)
     "crt_phosphor": "green",       # green (P1) | amber (P3) | white (P4) | color (the theme's own)

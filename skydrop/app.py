@@ -7,7 +7,7 @@ import time
 
 from . import APP, VERSION, gfx, screens, screens2
 from . import crt as C
-from .canvas import Canvas, ImageRegistry, Renderer
+from .canvas import PIXEL_MODES, Canvas, ImageRegistry, Renderer
 from .config import intval, on
 from .fmt import Fmt
 from .local8s import Local8s
@@ -18,7 +18,7 @@ from .settings import Settings
 from .speech import Speaker
 from .term import (CTRL_C, CTRL_L, CTRL_Z, KEY_BTAB, KEY_DOWN, KEY_END, KEY_ENTER, KEY_ESC, KEY_F, KEY_HOME,
                    KEY_LEFT, KEY_NPAGE, KEY_PPAGE, KEY_RESIZE, KEY_RIGHT, KEY_SLEFT, KEY_SRIGHT, KEY_UP, Mouse,
-                   Paste)
+                   Paste, legacy_meters)
 from .termfont import KITTY
 from .text import card, corners, padto, seglen, set_rounded
 from .ui import dedent
@@ -108,6 +108,7 @@ class App:
         self.model, self.model_version = None, -1
         self.fmt = Fmt(self.units(), None)
         self.images = ImageRegistry()
+        self.images.cell_fn = term.cell_px
         self.theme = Theme(cfg.get("theme"), cfg.get("background"))
         self.gmode, self.color_mode = "blocks", "256"
         self.renderer = Renderer(term, self.theme, "256", "blocks")
@@ -161,7 +162,30 @@ class App:
     def apply_crt(self):
         """CRT settings changed (they apply as you change them)."""
         self.renderer.crt.configure(self.cfg, self.theme, self.gmode, self.color_mode)
+        self.meter_glyphs()
+        self.block_art()
         self.cache.clear()
+
+    def block_art(self):
+        """Pictures in text (Settings, Display: Block art): sextants where the terminal
+        draws them, half blocks elsewhere - and under the CRT, whose phosphor shows half-block
+        pictures in their exact colors (crt.py stays as it is)."""
+        art = (self.cfg.get("block_art") or "auto").lower()
+        if art not in ("sextants", "halves"):
+            caps = self.term.caps
+            art = caps.art_auto() if hasattr(caps, "art_auto") else "halves"
+        if self.gmode != "blocks" or self.renderer.crt.on:
+            art = "halves"
+        if art != self.images.art:
+            self.images.art = art
+            self.images.forget()
+            self.renderer.invalidate()
+
+    def meter_glyphs(self):
+        """Meter blocks on auto: the legacy computing glyphs in the terminals that draw the
+        meter look's own glyphs (crt.configure has set the answer by the terminal's name)."""
+        if C.meter_blocks_of(self.cfg) == "auto":
+            C.METER["blocks"] = legacy_meters(self.term.caps, C.METER["style"], C.METER["blocks"])
 
     def post_check(self, index):
         """The POST screen's check `index` (of the CRT's POST_LINES): (what, the finding, its
@@ -243,7 +267,7 @@ class App:
         g = (self.cfg.get("graphics") or "auto").lower()
         if g == "auto":
             g = caps.graphics_auto()
-        if g in ("kitty", "sixel") and not gfx.HAVE_PIL:
+        if g in PIXEL_MODES and not gfx.HAVE_PIL:
             g = "blocks"
         c = (self.cfg.get("color_mode") or "auto").lower()
         if c == "auto":
@@ -258,7 +282,13 @@ class App:
         C.TERMINAL["name"] = who.strip()
         # the CRT glass: kitty, Ghostty and skydrop's own window
         self.renderer.crt.glass_ok = "kitty" in who or "ghostty" in who or "skydrop window" in who
+        # a frame held back until it is whole, where the terminal can; short color codes
+        # where long ones get lost
+        self.renderer.sync = bool(getattr(caps, "sync", False))
+        self.renderer.sgr_split = bool(getattr(caps, "sgr_split", False))
         self.renderer.configure(self.theme, c, g, cfg=self.cfg)
+        self.meter_glyphs()
+        self.block_art()
         self.term.set_mouse(on(self.cfg, "mouse"))
         self.cache.clear()
 
@@ -1809,7 +1839,17 @@ class App:
             for j, part in enumerate(textwrap.wrap(what, tw) or [""]):
                 body.append([((keys if j == 0 else "").ljust(18), "title" if keys in groups else "accent"),
                              (part, "text")])
-        body += [[], [(f"Drawing: {self.gmode} graphics, {self.color_mode} color", "dim")]]
+        # how skydrop draws here, and in which terminal (as Settings' Terminal panel says)
+        caps = self.term.caps
+        how = f"Drawing: {self.gmode} graphics"
+        if self.gmode == "blocks":
+            how += ", pictures in " + ("sextants" if self.images.art == "sextants" else "half blocks")
+        how += f", {self.color_mode} color"
+        who = caps.label() if getattr(caps, "family", "") else getattr(caps, "name", "")
+        if who:
+            how += f", in {who}"
+        body.append([])
+        body += [[(part, "dim")] for part in textwrap.wrap(how, bw - 4)]
         body = body[:max(1, H - 5)]
         box = card("Keys", body, bw, f"{APP} {VERSION} · any key closes this", self.ascii)
         bh = len(box)

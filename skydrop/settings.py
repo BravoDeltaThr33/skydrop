@@ -53,10 +53,20 @@ FIELDS = [
      "dark. In CRT mode a tube paints its own raised black."),
     ("fld", "rounded_borders", "Rounded corners", ONOFF,
      "╭╮ rounded box corners, or ┌┐ square ones for fonts without them."),
-    ("fld", "graphics", "Graphics", "choice:auto,kitty,sixel,blocks,ascii",
-     "auto picks the best your terminal supports: kitty (kitty, Ghostty, WezTerm) and sixel draw real "
-     "pixels; blocks uses colored half-block characters (Tilix, GNOME Terminal); ascii is plain text. The CRT "
-     "glass effects need kitty pictures in kitty or Ghostty; blocks and ascii keep the CRT's text effects."),
+    ("fld", "graphics", "Graphics", "choice:auto,kitty,sixel,iterm,blocks,ascii",
+     "auto picks the best your terminal supports: kitty (kitty, Ghostty, WezTerm, Konsole), sixel (foot, "
+     "Windows Terminal) and iterm (iTerm2's own pictures, in full color) draw real pixels; blocks draws pictures "
+     "with colored block characters (Tilix, GNOME Terminal, Alacritty: Block art sets how); ascii is plain text. "
+     "The CRT glass effects need kitty pictures in kitty or Ghostty; blocks and ascii keep the CRT's text "
+     "effects."),
+    ("fld", "block_art", "Block art", "choice:auto,sextants,halves",
+     "How pictures are drawn in text, where the terminal shows no pixel pictures (blocks graphics): the radar, "
+     "the moon, the warnings map, the weather icons and the big temperature and AQI. sextants splits each "
+     "character cell into 2x3 pixels in two colors, three times the pixels of halves, which splits it into a "
+     "top and a bottom (and keeps line-art icons and block digits). auto uses sextants in the terminals that "
+     "draw them themselves (the VTE terminals such as GNOME Terminal and Tilix, Konsole 23.08 and later, "
+     "Alacritty 0.13.2 and later, and kitty, Ghostty, WezTerm and foot) and halves everywhere else, inside "
+     "tmux too. The CRT effect always uses halves, which its phosphor shows in their exact colors."),
     ("fld", "color_mode", "Colors", "choice:auto,truecolor,256,16",
      "auto detects 24-bit color. Pick 256 or 16 if colors look wrong."),
     ("fld", "window_font", "Window font", "choice:jetbrains,dejavu",
@@ -205,10 +215,11 @@ CRT_ROWS = [
      "(c) has it too."),
     ("crt", "meter_blocks", "Meter blocks", "choice",
      "LED segments, LED dots, bricks and raised blocks are drawn with characters from Unicode's Symbols for "
-     "Legacy Computing, which kitty, Ghostty, WezTerm, foot and the VTE terminals (GNOME Terminal, Tilix) draw "
-     "themselves; anywhere else they need a font that has them. auto uses them in those terminals and plainer "
-     "blocks (▌ ▖ ▊ ▕) everywhere else; legacy blocks uses them anyway; plain blocks never does. Solid bar "
-     "and shaded blocks look the same either way."),
+     "Legacy Computing, which kitty, Ghostty, WezTerm, foot, Konsole 23.08 and later and the VTE terminals "
+     "(GNOME Terminal, Tilix) draw themselves, and Alacritty 0.13.2 and later the LED looks' ones; anywhere "
+     "else they need a font that has them. auto uses them where the terminal draws them and plainer blocks "
+     "(▌ ▖ ▊ ▕) everywhere else; legacy blocks uses them anyway; plain blocks never does. Solid bar and "
+     "shaded blocks look the same either way."),
     ("crt", "crt", "CRT effect", "switch",
      "An old phosphor screen. In any color terminal: the phosphor's colors (CRT phosphor) on raised blacks, a "
      "power-on sweep and a self test (POST) before the first screen, text typed out as down a slow line, trails "
@@ -273,7 +284,7 @@ SECTION_HELP = {
 LOCATION_KEYS = {"zip", "lat", "lon", "nws_station", "country"}
 CREDENTIAL_KEYS = {"owm_api_key", "nws_user_agent", "nws_api_key", "owm_daily_cap", "owm_onecall_version",
                    "owm_base_url", "nws_base_url", "nws_feature_flags"}
-DISPLAY_KEYS = {"theme", "graphics", "color_mode", "mouse", "background", "rounded_borders"}
+DISPLAY_KEYS = {"theme", "graphics", "block_art", "color_mode", "mouse", "background", "rounded_borders"}
 RADAR_KEYS = {"radar_source", "radar_site", "radar_product", "radar_panes", "radar_smooth", "radar_cells",
               "radar_labels", "radar_stations", "radar_warnings", "radar_layer", "radar_span"}
 PLACE_RE = re.compile(r"[^\W\d_][\w .'-]*(,\s*[^\W\d_][\w .'-]*){0,2}")  # any alphabet: Zürich, Montréal
@@ -1606,9 +1617,15 @@ class Settings:
         caps = app.term.caps if app.term else None
         S_.append(ui.section("Terminal", sw))
         if caps:
-            S_.append(ui.kv("Detected", caps.name or "--", sw, 12))
+            found = caps.label() if getattr(caps, "family", "") else caps.name
+            S_.append(ui.kv("Detected", found or "--", sw, 12))
             S_ += [[("  ", "text")] + ln for ln in wrap(caps.describe(), sw - 2, "dim", 12)]
-        S_.append(ui.kv("Drawing", f"{app.gmode} graphics, {app.color_mode} color", sw, 12, "good"))
+        drawing = f"{app.gmode} graphics, {app.color_mode} color"
+        if app.gmode == "blocks":
+            drawing += ", pictures in " + ("sextants" if app.images.art == "sextants" else "half blocks")
+        if getattr(app.renderer, "sync", False):
+            drawing += ", synced redraws"
+        S_.append(ui.kv("Drawing", drawing, sw, 12, "good"))
         crt = app.renderer.crt
         if crt.on:
             current, _ = C.terminal_font()
