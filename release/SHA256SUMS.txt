@@ -2,4 +2,4 @@
 c8554b94dcdb597cfe1184adf738bb94d3526182b6ef57d55519bbcd6cdee736  skydrop_3.19.0_all.deb
 3c246673bc9d79a42c38d32983ce793ecfdacd59f2a010934610e0ed22b4d136  skydrop-3.19.0-macos.zip
 b24cb4bdb971dbd7ceb808e837e4b65bab2a121c608bc1be2e42dcffce1a970f  skydrop-3.19.0-windows.zip
-2fe5b98e7f9f5987ac400fdbb040a80d0b4cb7d5c4023a1d31c6901708292cd4  skydrop-3.19.0-windows.exe
+edacedc2718b383338d7133607a3bc8bd6970be9fb3b5dc73d047f83f3b31b76  skydrop-3.19.0-windows.exe
