@@ -215,10 +215,58 @@ Color: 2.00  255   0   0
 Color: 3.00  255   0 255
 Color: 4.00  255 255 255
 """,
+    "sw": """
+; Spectrum width in knots: smooth air dim, turbulent or sheared air bright
+Units: KT
+Scale: 1.94384
+Step: 5
+Color:  0   60  62  78
+Color:  4  105 108 130
+Color:  8    0 150 215
+Color: 12   25 205 100
+Color: 16  245 225  35
+Color: 20  250 140  10
+Color: 25  225  35  35
+Color: 30  250  90 205
+Color: 40  255 250 255
+RF: 119 0 125
+""",
+    "phi": """
+; Differential phase in degrees (rises through heavy rain)
+Units: deg
+Step: 30
+Color:   0   55  60 115
+Color:  30   35 115 200
+Color:  60   25 190 205
+Color:  90   35 195  85
+Color: 120  165 215  40
+Color: 150  245 225  45
+Color: 180  250 155  25
+Color: 210  235  75  45
+Color: 240  215  35  95
+Color: 270  195  65 190
+Color: 300  155 120 240
+Color: 360  230 230 255
+RF: 119 0 125
+""",
+    "cfp": """
+; Clutter filter power removed in dB: how much the clutter filter took out
+Units: dB
+Step: 10
+Color4:  0   80  84  96 110
+Color:   5   95 125 170
+Color:  10   55 165 220
+Color:  20   35 205 120
+Color:  30  235 225  40
+Color:  40  250 140  20
+Color:  50  225  40  40
+Color:  60  250 115 215
+Color:  80  255 255 255
+""",
 }
 
 # Native decoder units -> GRLevelX internal units (m/s, km, mm, mm/h).
-CANON = {56: 1 / 1.94384, 55: 1 / 1.94384, 135: 1 / 3.28084, 138: 25.4, 169: 25.4, 170: 25.4, 172: 25.4,
+CANON = {56: 1 / 1.94384, 55: 1 / 1.94384, 30: 1 / 1.94384, 28: 1 / 1.94384, 41: 1 / 3.28084, 135: 1 / 3.28084, 138: 25.4, 169: 25.4, 170: 25.4, 172: 25.4,
          173: 25.4, 174: 25.4, 175: 25.4, 176: 25.4, 78: 25.4, 79: 25.4, 80: 25.4}
 
 

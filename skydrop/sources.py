@@ -28,6 +28,17 @@ SOURCES = [
            "Single-site radar: reflectivity, velocity, dual-pol, echo tops, VIL and rainfall at every tilt, "
            "with history for loops",
            "none", "NOAA Open Data Dissemination, public domain", True, "radar"),
+    Source("nexrad_l2", "NEXRAD Level 2 archive on NOAA Open Data (AWS)",
+           "https://unidata-nexrad-level2.s3.amazonaws.com",
+           "Full-resolution radar volumes (every elevation, every moment) back to the 1990s; "
+           "downloaded only when a Level 2 product is picked",
+           "none", "NOAA Open Data Dissemination, public domain", True, "radar"),
+    Source("nexrad_l2_live", "NEXRAD Level 2 real-time feed (AWS)", "https://unidata-nexrad-level2-chunks.s3.amazonaws.com",
+           "The Level 2 volume being scanned now, in pieces seconds old",
+           "none", "NOAA Open Data Dissemination, public domain", True, "radar"),
+    Source("tdwr", "TDWR airport radar list (NWS API)", "https://api.weather.gov",
+           "The 45 Terminal Doppler Weather Radars near large airports, for the radar site picker",
+           "none (sends a User-Agent)", "U.S. Government work, public domain", True, "radar"),
     Source("tgftp", "NWS tgftp radar products", "https://tgftp.nws.noaa.gov/SL.us008001/DF.of/DC.radar",
            "Latest storm tracks, hail, mesocyclone and tornado vortex signatures; backup for site radar",
            "none", "U.S. Government work, public domain", True, "radar"),

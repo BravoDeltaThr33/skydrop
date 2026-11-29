@@ -86,13 +86,14 @@ class SourceOff(ApiError):
         super().__init__(0, f"{name} is turned off in Settings")
 
 
-def _decode_body(raw, headers):
+def _decode_body(raw, headers, sniff=True):
+    """Undo gzip transport encoding (and, with sniff, any gzip body: some servers don't say)."""
     enc = ""
     try:
         enc = (headers.get("Content-Encoding") or "").lower()
     except AttributeError:
         pass
-    if enc == "gzip" or raw[:2] == b"\x1f\x8b":
+    if enc == "gzip" or (sniff and raw[:2] == b"\x1f\x8b"):
         try:
             raw = gzip.decompress(raw)
         except (OSError, EOFError, zlib.error):
@@ -220,10 +221,11 @@ class Http:
 
     # -- requests ---------------------------------------------------------------
     def fetch(self, url, headers=None, ttl=0, force=False, on_fetch=None, min_age=20,
-              data=None, disk_ttl=0, stale_ok=True, parse=None):
+              data=None, disk_ttl=0, stale_ok=True, parse=None, sniff=True):
         """Return the response, run through parse() when given (raw bytes otherwise).
 
-        parse() also validates: a response it rejects is never cached."""
+        parse() also validates: a response it rejects is never cached.  sniff=False keeps a
+        gzip file as it is (a compressed radar volume stays small in the caches)."""
         parse = parse or (lambda raw: raw)
         hdrs = {"User-Agent": USER_AGENT, "Accept-Encoding": "gzip"}
         hdrs.update(headers or {})
@@ -265,7 +267,7 @@ class Http:
 
         def attempt():
             with urllib.request.urlopen(req, timeout=self.timeout) as resp:
-                got = _decode_body(resp.read(), resp.headers)
+                got = _decode_body(resp.read(), resp.headers, sniff)
                 tags = (resp.headers.get("ETag"), resp.headers.get("Last-Modified"))
             return got, (tags if any(tags) else None)
 

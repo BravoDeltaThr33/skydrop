@@ -21,7 +21,7 @@ import time
 import urllib.parse
 from collections import OrderedDict
 
-from . import gfx, nexrad, palettes, placefile
+from . import gfx, level2, nexrad, palettes, placefile
 from .alerts import rings_intersect
 from . import sources as S
 from .errlog import LOG
@@ -31,6 +31,7 @@ from .theme import blend
 from .util import bearing_deg, distance_mi, iso_epoch, num
 
 R = 6378137.0
+L3_ARCHIVE_START = 1583020800      # 2020-03-01: the Level 3 bucket's history begins
 CONUS = (-127.0, 22.0, -64.0, 51.0)
 ZOOMS = [15, 30, 60, 120, 240, 480, 960]   # miles across
 
@@ -90,7 +91,8 @@ class View:
     def __init__(self, lat, lon, span_mi, w, h, yscale=1.0, mode="pixels", layer="reflectivity",
                  basemap="classic", frames=8, step=10, labels=True, stations=True, warnings=True, mini=False,
                  imperial=True, source="mosaic", site=None, product="ref", tilt=0, smooth=True, cells=True,
-                 min_dbz=5.0, opacity=100, home=None, layers=(), mapcolors=None):
+                 min_dbz=5.0, opacity=100, home=None, layers=(), mapcolors=None, loop_min=None, end=None,
+                 rf=False, past=True, fcst=True):
         self.lat, self.lon, self.span_mi = lat, lon, span_mi
         self.w, self.h, self.yscale = max(8, int(w)), max(6, int(h)), yscale
         self.mode, self.layer, self.basemap = mode, layer, basemap
@@ -102,6 +104,10 @@ class View:
         self.smooth, self.cells, self.min_dbz, self.opacity = smooth, cells, min_dbz, opacity
         self.home = home or (lat, lon)
         self.layers = tuple(sorted(layers or ()))   # extra layers: range, sites, markers, placefiles
+        self.loop_min = int(loop_min) if loop_min else None   # loop length (site radar); None = newest frames
+        self.end = float(end) if end else None      # archive view: the loop ends here (epoch); None = live
+        self.rf = bool(rf)                          # show range folding while smoothing
+        self.past, self.fcst = bool(past), bool(fcst)   # storm tracks: past and forecast
         # the map's colors follow the theme: (top, bottom, water, counties, roads, states, glow, tile tint)
         self.mapcolors = tuple(tuple(c) for c in (mapcolors or MAP_COLORS))
         cx, cy = merc(lat, lon)
@@ -116,12 +122,13 @@ class View:
                 self.mode, self.layer, self.basemap, self.frames, self.step, self.labels, self.stations,
                 self.warnings, self.mini, self.imperial, self.source, self.site, self.product, self.tilt,
                 self.smooth, self.cells, self.min_dbz, self.opacity,
-                (round(self.home[0], 4), round(self.home[1], 4)), self.layers, self.mapcolors)
+                (round(self.home[0], 4), round(self.home[1], 4)), self.layers, self.mapcolors, self.loop_min,
+                self.end, self.rf, self.past, self.fcst)
 
     def family(self):
         """The same map at any size (used to show the old picture while a resize settles)."""
         return (round(self.lat, 4), round(self.lon, 4), self.span_mi, self.mode, self.layer, self.basemap,
-                self.mini, self.source, self.site, self.product, self.tilt)
+                self.mini, self.source, self.site, self.product, self.tilt, self.end)
 
     def temp_text(self, tc):
         return f"{tc * 9 / 5 + 32:.0f}" if self.imperial else f"{tc:.0f}"
@@ -181,6 +188,8 @@ class Result:
         self.scan = {}            # VCP, mode, elevation, times of the newest scan
         self.meso = []            # mesocyclone detections [{lat, lon, r_km, kind}]
         self.tvs = []             # tornado vortex signatures [{lat, lon, kind}]
+        self.l2 = {}              # Level 2: {angles, vcp, volumes} of the newest volume
+        self.scans = []           # [(time, source, url or key, bytes)] behind each frame (Radar data card)
 
     def nbytes(self):
         return sum(img.size[0] * img.size[1] * 3 for _t, img in self.frames)
@@ -315,6 +324,9 @@ class RadarManager:
         self.analysis_cache = {}           # (view, scans) -> nowcast
         self.layer_bytes = 0
         self._sites, self._sites_t, self._sites_loading = [], 0.0, False
+        self.avail = OrderedDict()         # (site, hour) -> AWIPS IDs with recent scans
+        self.avail_loading = set()
+        self.l2_index = OrderedDict()      # volume url/key -> {moment: [angles]}, vcp
 
     def cfg(self):
         return self.store.cfg_copy()
@@ -736,13 +748,22 @@ class RadarManager:
 
     def _load_sites(self):
         cfg = self.cfg()
+        got = []
         try:
             if S.enabled(cfg, "nws"):
                 j = self.http.get_json(f"{S.url(cfg, 'nws')}/radar/stations?stationType=WSR-88D",
                                        nws_headers(cfg), ttl=7 * 86400, disk_ttl=30 * 86400)
                 got = nexrad.parse_sites(j)
-                if got:
-                    self._sites = got
+            if S.enabled(cfg, "tdwr"):
+                try:
+                    j = self.http.get_json(f"{S.url(cfg, 'tdwr')}/radar/stations?stationType=TDWR",
+                                           nws_headers(cfg), ttl=7 * 86400, disk_ttl=30 * 86400)
+                    have = {g["id"] for g in got}
+                    got += [t for t in nexrad.parse_sites(j) if t["id"] not in have]
+                except ApiError:
+                    pass
+            if got:
+                self._sites = got
         except ApiError:
             pass
         finally:
@@ -784,15 +805,17 @@ class RadarManager:
 
     def _layer(self, url, l3, view, prod, table):
         min_value = view.min_dbz if prod.palette == "ref" else None
-        key = (url, view.geo_key(), prod.key, table.name, table.path, min_value, view.smooth, view.opacity,
-               view.mode)
+        smooth = view.smooth and prod.smooth and view.mode == "pixels"
+        key = (url, view.geo_key(), prod.key, table.name, table.path, min_value, smooth, view.opacity,
+               view.mode, view.rf)
         with self.l3_lock:
             hit = self.layer_cache.get(key)
             if hit is not None:
                 self.layer_cache.move_to_end(key)
                 return hit
-        lut = palettes.lut(l3, table, prod.kind, min_value=min_value, opacity=view.opacity / 100.0)
-        img = nexrad.render(l3, view, lut, smooth=view.smooth and prod.smooth and view.mode == "pixels")
+        lut = palettes.lut(l3, table, prod.kind, min_value=min_value, opacity=view.opacity / 100.0,
+                           show_rf=view.rf or not smooth)
+        img = nexrad.render(l3, view, lut, smooth=smooth)
         with self.l3_lock:
             self.layer_cache[key] = img
             self.layer_bytes += img.size[0] * img.size[1] * 4
@@ -801,19 +824,24 @@ class RadarManager:
                 self.layer_bytes -= gone.size[0] * gone.size[1] * 4
         return img
 
-    def product_keys(self, cfg, site_id, prod, tilt, n):
-        """[(time, url)] of the newest n scans of a product/tilt, oldest first.
+    def product_keys(self, cfg, site_id, prod, tilt, n, window_min=None, end=None):
+        """[(time, url)] of up to n scans of a product/tilt, oldest first: the newest n of the
+        last 3 hours, or with window_min the scans of that many minutes up to `end` (now when
+        None), spread evenly when there are more than n.
 
-        Tries each AWIPS ID listed for the tilt and uses the first one with recent scans."""
+        Tries each AWIPS ID listed for the tilt and uses the first one with scans."""
         ids = prod.tilts[max(0, min(tilt, len(prod.tilts) - 1))]
         errors = []
         if S.enabled(cfg, "nexrad_aws"):
             base = S.url(cfg, "nexrad_aws")
-            since = time.time() - 3 * 3600
+            until = end or time.time()
+            since = until - (window_min * 60 if window_min else 3 * 3600)
+            # a little earlier too, so a loop shorter than the scan interval still has its scan
+            since_q = since - (900 if window_min else 0)
             for awips in ids:
                 try:
-                    keys = nexrad.list_keys(self.http, base, nexrad.site3(site_id), awips, since,
-                                            ttl=self.site_refresh_s())
+                    keys = nexrad.list_keys(self.http, base, nexrad.site3(site_id), awips, since_q,
+                                            ttl=self.site_refresh_s(), until=until)
                 except ApiError as e:
                     errors.append(f"AWS: {e}")
                     break
@@ -823,8 +851,55 @@ class RadarManager:
                     if t:
                         out[t] = f"{base}/{k}"
                 if out:
-                    return sorted(out.items())[-n:], errors
+                    items = sorted(out.items())
+                    inside = [it for it in items if it[0] >= since] or items[-1:]
+                    return (nexrad.thin(inside, n) if window_min else inside[-n:]), errors
         return [], errors
+
+    def site_products(self, site_id, end=None, block=False):
+        """The AWIPS product IDs with scans at a site in the 6 hours up to `end` (now when
+        None), or None while that's being found out (in the background)."""
+        cfg = self.cfg()
+        if not S.enabled(cfg, "nexrad_aws") or not site_id:
+            return None
+        hour = int((end or time.time()) // 3600)
+        key = (site_id, hour if end is None else int(end))
+        hit = self.avail.get(key)
+        if hit is not None:
+            return hit or None
+        if not block:
+            if key not in self.avail_loading:
+                self.avail_loading.add(key)
+                threading.Thread(target=self._find_products, args=(cfg, site_id, end, key), daemon=True).start()
+            return None
+        self._find_products(cfg, site_id, end, key)
+        return self.avail.get(key) or None
+
+    def _find_products(self, cfg, site_id, end, key):
+        base = S.url(cfg, "nexrad_aws")
+        s3 = nexrad.site3(site_id)
+        try:
+            ever = nexrad.site_product_ids(self.http, base, s3)
+            wanted = {a for p in nexrad.PRODUCTS for ids in p.tilts for a in ids}
+            until = end or time.time()
+
+            def one(awips):
+                try:
+                    return awips if nexrad.has_recent(self.http, base, s3, awips, until - 6 * 3600, until) else None
+                except ApiError:
+                    return awips          # can't tell: don't dim it
+            got = pmap(one, sorted(ever & wanted), 8)
+            found = {g for g in got if g}
+            with self.lock:
+                self.avail[key] = found
+                if len(self.avail) > 24:
+                    self.avail.pop(next(iter(self.avail)))
+        except ApiError:
+            with self.lock:
+                self.avail[key] = set()       # unknown: nothing dimmed
+        finally:
+            self.avail_loading.discard(key)
+            self._poke()
 
     def _site_frames(self, view, cfg, res, limit=None):
         prod = nexrad.PRODUCT_BY_KEY.get(view.product) or nexrad.PRODUCTS[0]
@@ -834,15 +909,21 @@ class RadarManager:
         table = palettes.load(prod.palette)
         res.table = table
         n = 1 if view.mini else (limit or view.frames)
+        if prod.level2:
+            return self._l2_frames(view, cfg, res, prod, table, n)
         tilt = max(0, min(view.tilt, len(prod.tilts) - 1))
-        picks, errors = self.product_keys(cfg, view.site, prod, tilt, n)
+        picks, errors = self.product_keys(cfg, view.site, prod, tilt, n, None if view.mini else view.loop_min,
+                                          view.end)
         immutable = True
-        if not picks and S.enabled(cfg, "tgftp") and prod.tgftp:
+        if not picks and view.end is None and S.enabled(cfg, "tgftp") and prod.tgftp:
             ds = prod.tgftp[min(tilt, len(prod.tgftp) - 1)]
             picks = [(0, nexrad.tgftp_url(view.site, ds, S.url(cfg, "tgftp")))]
             immutable = False
         if not picks:
-            res.notes += errors or [f"no {prod.name.lower()} scans from {view.site} in the last 3 hours"]
+            when = "then" if view.end else "in the last 3 hours"
+            if view.end and view.end < L3_ARCHIVE_START:
+                when += " (the Level 3 archive starts in March 2020; Level 2 goes back to the 1990s)"
+            res.notes += errors or [f"no {prod.name.lower()} scans from {view.site} {when}"]
             return []
 
         def one(item):
@@ -853,7 +934,7 @@ class RadarManager:
                 return e
             if not l3.radials and l3.raster is None:
                 return ApiError(0, f"{prod.name} from {view.site} has no data")
-            return (l3.vol_time or t, self._layer(url, l3, view, prod, table), l3)
+            return (l3.vol_time or t, self._layer(url, l3, view, prod, table), l3, url)
 
         got = pmap(one, picks, 4)
         ok = [g for g in got if not isinstance(g, Exception)]
@@ -864,19 +945,172 @@ class RadarManager:
             res.notes.append(f"{len(bad)} scan(s) couldn't be read: {bad[-1]}")
         ok.sort(key=lambda g: g[0])
         res.l3_frames = [g[2] for g in ok]
+        res.scans = [(g[0], "Level 3", g[3], g[2].nbytes()) for g in ok]
         last = ok[-1][2]
         res.scan = last.summary()
         el = res.scan.get("elevation")
-        res.radar_src = f"NEXRAD {view.site} {prod.name}" + (f" {el:.1f}°" if el else "")
+        kind = "TDWR" if (res.site.get("type") == "TDWR" or prod.tdwr) else "NEXRAD"
+        res.radar_src = f"{kind} {view.site} {prod.name}" + (f" {el:.1f}°" if el else "")
         if res.site.get("lat") is None:
             res.site = dict(res.site, lat=last.lat, lon=last.lon)
-        return [(t, img) for t, img, _l in ok]
+        return [(g[0], g[1]) for g in ok]
+
+    # -- Level 2 ---------------------------------------------------------------------
+    def l2_volumes(self, cfg, site, end, window_s, errors):
+        """[(start, ref)] of Level 2 volumes from end - window to end, oldest first.
+
+        ref is ("arch", url) for an archived volume or ("live", number, keys, done) for one
+        in the real-time feed (the newest, and any not archived yet)."""
+        vols = {}
+        if S.enabled(cfg, "nexrad_l2"):
+            try:
+                for st, url in level2.list_volumes(self.http, S.url(cfg, "nexrad_l2"), site, end - window_s - 900,
+                                                   end, ttl=self.site_refresh_s()):
+                    vols[st] = ("arch", url)
+            except ApiError as e:
+                errors.append(f"Level 2 archive: {e}")
+        if end >= time.time() - 120 and S.enabled(cfg, "nexrad_l2_live"):
+            base = S.url(cfg, "nexrad_l2_live")
+            try:
+                for vnum in level2.newest_chunk_volumes(self.http, base, site, ttl=min(30, self.site_refresh_s())):
+                    keys, done = level2.chunk_keys(self.http, base, site, vnum, ttl=min(15, self.site_refresh_s()))
+                    st = level2.chunk_start(keys)
+                    if not st or any(abs(st - t) < 5 for t in vols):
+                        continue
+                    if st >= end - window_s - 900:
+                        vols[st] = ("live", vnum, tuple(k for _q, k in keys), done)
+            except ApiError as e:
+                errors.append(f"Level 2 live: {e}")
+        return sorted(vols.items())
+
+    def _l2_sweep(self, cfg, site, ref, moment, tenths):
+        """(Sweep or None, angles, cache key) for one volume; decoded sweeps are kept."""
+        if ref[0] == "arch":
+            vkey = ref[1]
+        else:
+            vkey = f"live:{site}:{ref[1]}:{len(ref[2])}"
+        ckey = f"{vkey}#{moment}{tenths}"
+        with self.l3_lock:
+            hit = self.l3_cache.get(ckey)
+            if hit is not None:
+                self.l3_cache.move_to_end(ckey)
+            idx = self.l2_index.get(vkey)
+        if hit is not None:
+            return hit[1], (idx or {}).get(moment, []), ckey
+        if ref[0] == "arch":
+            raw = self.http.get_bytes(ref[1], ttl=0, disk_ttl=86400, min_age=30, sniff=False)
+        else:
+            base = S.url(cfg, "nexrad_l2_live")
+            parts = pmap(lambda k: self.http.get_bytes(f"{base}/{k}", ttl=1800, disk_ttl=6 * 3600), ref[2], 8)
+            raw = b"".join(parts)
+        try:
+            vol = level2.decode(raw, want=(moment,), name=vkey)
+        except (level2.L2Error, struct.error, IndexError, ValueError, EOFError, OSError) as e:
+            raise ApiError(0, f"couldn't read Level 2 volume {vkey.rsplit('/', 1)[-1]}: {e}")
+        angles = vol.angles(moment)
+        info = {m: vol.angles(m) for m in level2.MOMENT_ORDER}
+        info["vcp"] = vol.vcp
+        info["start"] = vol.start
+        info["bytes"] = len(raw)
+        cut = vol.pick(moment, tenths / 10.0)
+        sweep = None
+        if cut is not None:
+            sweep = vol.sweep(moment, cut.elnum)
+            if sweep.lat is None:
+                st = self.site_info(site)
+                sweep.lat, sweep.lon = st.get("lat"), st.get("lon")
+            sweep.raw_bytes = len(raw)
+        with self.l3_lock:
+            self.l2_index[vkey] = info
+            while len(self.l2_index) > 200:
+                self.l2_index.popitem(last=False)
+            if sweep is not None:
+                old = self.l3_cache.pop(ckey, None)
+                if old is not None:
+                    self.l3_bytes -= old[1].nbytes()
+                self.l3_cache[ckey] = (time.time(), sweep)
+                self.l3_bytes += sweep.nbytes()
+                while len(self.l3_cache) > 1 and (self.l3_bytes > 160 * 1024 * 1024 or len(self.l3_cache) > 400):
+                    _u, gone = self.l3_cache.popitem(last=False)
+                    self.l3_bytes -= gone[1].nbytes()
+        return sweep, angles, ckey
+
+    def _l2_frames(self, view, cfg, res, prod, table, n):
+        site = view.site
+        if self.site_info(site).get("type") == "TDWR":
+            res.notes.append("Level 2 data comes from WSR-88D radars only; pick a NEXRAD site")
+            return []
+        errors = []
+        end = view.end or time.time()
+        window = (view.loop_min or 30) * 60 if not view.mini else 0
+        vols = self.l2_volumes(cfg, site, end, window, errors)
+        if not vols:
+            res.notes += errors or [f"no Level 2 volumes from {site} " + ("then" if view.end else "in the last hour")]
+            return []
+        inside = [v for v in vols if v[0] >= end - window] or vols[-1:]
+        picks = nexrad.thin(inside, n)
+        # the volume being scanned may not have reached this angle yet: keep the one before as a stand-in
+        if picks and picks[-1][1][0] == "live" and not picks[-1][1][3]:
+            k = vols.index(picks[-1])
+            if k > 0 and vols[k - 1] not in picks:
+                picks = picks[:-1] + [vols[k - 1], picks[-1]]
+        tenths = view.tilt if view.tilt else nexrad.L2_TILT
+
+        def one(item):
+            st, ref = item
+            try:
+                sweep, angles, ckey = self._l2_sweep(cfg, site, ref, prod.moment, tenths)
+            except ApiError as e:
+                return e
+            if sweep is None:
+                return None
+            return (sweep.vol_time or st, self._layer(ckey, sweep, view, prod, table), sweep,
+                    ref[1] if ref[0] == "arch" else f"real-time volume {ref[1]}", angles, ref)
+
+        got = pmap(one, picks, 3)
+        ok = [g for g in got if g is not None and not isinstance(g, Exception)]
+        bad = [g for g in got if isinstance(g, Exception)]
+        if not ok:
+            if bad:
+                raise bad[-1]
+            res.notes.append(f"no {prod.moment} at {tenths / 10.0:.1f}° in the newest volume")
+            return []
+        if bad:
+            res.notes.append(f"{len(bad)} volume(s) couldn't be read: {bad[-1]}")
+        ok.sort(key=lambda g: g[0])
+        if len(ok) > n:
+            ok = ok[-n:]
+        res.l3_frames = [g[2] for g in ok]
+        res.scans = [(g[0], "Level 2", g[3], getattr(g[2], "raw_bytes", 0)) for g in ok]
+        last = ok[-1]
+        res.scan = last[2].summary()
+        angles = sorted(set().union(*[set(g[4]) for g in ok]))
+        res.l2 = {"angles": angles, "vcp": last[2].vcp, "volumes": len(vols), "live": last[5][0] == "live"}
+        res.radar_src = f"NEXRAD {site} Level 2 {prod.moment} {last[2].elevation:.1f}°"
+        if res.site.get("lat") is None:
+            res.site = dict(res.site, lat=last[2].lat, lon=last[2].lon)
+        return [(g[0], g[1]) for g in ok]
 
     def _storm_cells(self, view, cfg, res):
         """Storm-algorithm overlays from the radar: cell tracks, hail, mesocyclones, TVS."""
         site = view.site
         objs = {}
-        if S.enabled(cfg, "tgftp"):
+        if view.end and S.enabled(cfg, "nexrad_aws"):
+            # archive view: the overlays saved in the bucket just before the chosen time
+            base = S.url(cfg, "nexrad_aws")
+
+            def one_old(item):
+                name, (awips, _ds) = item
+                try:
+                    keys = nexrad.list_keys(self.http, base, nexrad.site3(site), awips, view.end - 1200, until=view.end)
+                    return name, self._decoded(f"{base}/{keys[-1]}", 6 * 3600, True) if keys else None
+                except ApiError:
+                    return name, None
+
+            for name, obj in pmap(one_old, list(nexrad.OVERLAYS.items()), 4):
+                if obj is not None:
+                    objs[name] = obj
+        elif S.enabled(cfg, "tgftp"):
             base = S.url(cfg, "tgftp")
 
             def one(item):
@@ -890,7 +1124,7 @@ class RadarManager:
                 if obj is not None:
                     objs[name] = obj
         attrs = {}
-        if S.enabled(cfg, "iem"):
+        if S.enabled(cfg, "iem") and not view.end:
             try:
                 j = self.http.get_json(f"{S.url(cfg, 'iem')}/geojson/nexrad_attr.geojson", ttl=120, min_age=60)
                 s3 = nexrad.site3(site)
