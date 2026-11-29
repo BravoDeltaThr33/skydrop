@@ -112,16 +112,17 @@ class TestLineCells(unittest.TestCase):
         self.assertEqual(max(first), 4)                                # 12%: in the bottom row
         self.assertEqual(min(last), 0)                                 # 99%: in the top row
         ks = [k for _c, k in sorted((c, k) for (_r, c), (_g, k) in cells.items())]
-        self.assertLessEqual(ks[0], 3)                                 # red at the start
-        self.assertGreaterEqual(ks[-1], 19)                            # violet at the end
+        self.assertLessEqual(ks[0], 3)                                 # violet at the start (dry)
+        self.assertGreaterEqual(ks[-1], 19)                            # red at the end (humid)
         self.assertEqual(ks, sorted(ks))
 
-    def test_from_the_first_hour_to_the_last(self):
+    def test_from_edge_to_edge(self):
+        # since 3.20.0 the line runs level out to both edges of the chart, as the area does
+        # (it stopped at the middle of the first hour and of the last)
         n, width = 12, 60
         cells = CO.line_cells([50] * n, (0, 100), width, 4, 21)
         cols = sorted({c for _r, c in cells})
-        self.assertEqual(cols[0], int(0.5 * width / n))                # the first hour's middle
-        self.assertEqual(cols[-1], int((n - 0.5) * width / n))         # the last hour's
+        self.assertEqual(cols, list(range(width)))
         self.assertEqual({k for _g, k in cells.values()}, {10})
 
     def test_gaps_and_too_few(self):
@@ -214,9 +215,12 @@ class TestPicture(unittest.TestCase):
         right = [y for x, y in pts if x > 530]
         self.assertGreater(min(left), 115)                             # 0%: down at the floor
         self.assertLess(max(right), 40)                                # 100%: up at the top
-        xs = [x for x, _y in pts]
-        self.assertGreater(min(xs), 30)                                # from the first hour's middle
-        self.assertLess(max(xs), 570)                                  # to the last's
+        # since 3.20.0 from the chart's left edge to its right, level beyond the first and
+        # last hours (it ran from the first hour's middle to the last's)
+        img = self.image(line=[20, 30, 40, 60, 80, 90], line_color=lambda v: self.MAGENTA)
+        xs = [x for x, _y in self.where(img, self.MAGENTA)]
+        self.assertLessEqual(min(xs), 1)
+        self.assertGreaterEqual(max(xs), 598)
 
     def test_colored_along_its_length(self):
         def color(v):

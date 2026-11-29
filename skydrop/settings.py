@@ -211,6 +211,11 @@ FIELDS = [
     ("fld", "radar_site_hover", "Radar hover", ONOFF, "Hover text for a radar site's icon: its name and distance."),
     ("fld", "radar_wireframe", "Bin outlines", ONOFF,
      "Outline every radar bin when zoomed in close (in pictures), to see what the radar measured."),
+    ("fld", "radar_preload", "Preload", ONOFF,
+     "Right after startup, fetch what the Radar screen needs in the background: the radar list, every "
+     "place name, the map for the whole country from 680 miles across out and around home closer in "
+     "(kept for a month: 40 to 60 MB the first time, later startups only check), and the newest scans of "
+     "the radars near home. The map in use always goes first."),
     ("sub", "Panes"),
     ("fld", "radar_panes", "Panes", "choice:1,2,4", "One map, or two or four linked maps that pan and zoom together."),
     ("fld", "radar_pane_stack", "Stack two panes", ONOFF, "Two panes one above the other instead of side by side."),
@@ -453,7 +458,8 @@ SUB_HELP = {
                          "product, smoothing, storm tracks, what to hide and how solid the colors are, and the "
                          "radar data behind the picture.",
     "Map": "The background (or your own map), the width, rotation, crosshair and pane cursor, text size, the "
-           "credit, city names, station temps, radar icons and their hover text, and bin outlines.",
+           "credit, city names, station temps, radar icons and their hover text, bin outlines, and the preload "
+           "at startup.",
     "Panes": "One, two or four maps, side by side or stacked, each pane's product, tilt, background and "
              "smoothing, and where the dividers sit.",
     "Timeline": "Now or the Archive view at a time you pick, the loop's length, speed and end pause, and how many "

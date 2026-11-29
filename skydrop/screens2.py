@@ -364,6 +364,22 @@ def pane_layout(v, map_w, map_h):
             [("x", pw, 0, pw, map_h - 1), ("y", 0, ph, map_w - 1, ph)])
 
 
+def radar_pane_views(v, m, W, H):
+    """The Radar screen's map in each pane as it'd be drawn at this size (W x H: the screen's
+    body), for the startup preload. [] before the location is known."""
+    side_w = 0 if W < 90 else max(34, min(46, W // 4))
+    map_w = W - side_w - (1 if side_w else 0)
+    map_h = max(6, H - 2 - (0 if side_w else 2))
+    blocks, _dividers = pane_layout(v, map_w, map_h)
+    titled = len(blocks) > 1
+    out = []
+    for k, (_bx, _by, bw, bh) in enumerate(blocks):
+        view = ui.radar_view(v, m, bw, bh - (1 if titled else 0), pane=k)
+        if view is not None:
+            out.append(view)
+    return out
+
+
 def render_radar(m, v, W, H, printing=False):
     from . import nexrad
     from .config import on

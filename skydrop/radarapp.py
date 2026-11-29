@@ -642,9 +642,17 @@ class RadarScreen:
             f = new / float(span)
             lat, lon = inv_merc(mx + (view.cx - mx) * f, my + (view.cy - my) * f)
             st["lat"], st["lon"] = lat, lon
+            if arg == "in" and self.radar is not None and self.auto_site():
+                # zooming in on a place: the radar nearest it gets its newest scan here meanwhile
+                self.radar.warm_at(view, *inv_merc(mx, my))
         st["span"] = new
         if self.radar is not None:
             self.radar.hold(KEY_HOLD)
+
+    def auto_site(self):
+        """True when the radar shown follows the map (Auto), rather than one chosen."""
+        st = self.radar_state
+        return not st.get("site") and str(self.cfg.get("radar_site") or "auto").strip().upper() in ("", "AUTO")
 
     def pan(self, way):
         st = self.radar_state

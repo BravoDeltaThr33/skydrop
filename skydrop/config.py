@@ -138,6 +138,7 @@ DEFAULTS = {
     "radar_wireframe": "off",      # outline every radar bin when zoomed in (pictures)
     "radar_last_file": "",         # the radar file or address opened last (Open file)
     "radar_rolled": "",            # sidebar cards rolled up into their title bars: radar, product, tilt...
+    "radar_preload": "on",         # at startup, fetch what the Radar screen needs (map, place names, scans)
     "gps": "off",                  # off | gpsd | serial | windows
     "gps_host": "localhost:2947",  # gpsd's address
     "gps_device": "",              # a serial GPS: /dev/ttyUSB0, /dev/tty.usbserial..., COM3

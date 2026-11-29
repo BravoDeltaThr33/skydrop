@@ -1,5 +1,6 @@
 """The full-screen app: main loop, layout, keys and mouse."""
 
+import math
 import os
 import sys
 import threading
@@ -13,7 +14,7 @@ from .fmt import Fmt
 from .local8s import Local8s
 from .model import build_model, empty_model
 from .radar import RadarManager
-from .radarapp import RadarScreen
+from .radarapp import ZOOMS, RadarScreen
 from .scripts import SCRIPTS
 from .settings import Settings
 from .speech import Speaker
@@ -136,6 +137,7 @@ class App(RadarScreen):
         self.prompt = None     # a line of text being typed (Open file, the archive's time)
         self.gps = None        # the GPS reader, when Settings > Radar > Location has one
         self.last_gps = 0.0
+        self.preload_at = time.time() + 2.0   # the radar preload starts then (see preload_tick)
         self.opened_pending = None   # Open file's answer from an address, for the main loop
         if self.radar_state["panes"] not in (1, 2, 4):
             self.radar_state["panes"] = 1
@@ -338,6 +340,7 @@ class App(RadarScreen):
                 if self.store.refresh_stations():
                     self.last_stations = now
             self.ensure_model()
+            self.preload_tick(now)
             if self.opened_pending is not None:
                 self.open_pending()
             self.tick_alarm(now)
@@ -392,6 +395,32 @@ class App(RadarScreen):
                     return
                 if got is not None:
                     drawn = None
+
+    def preload_tick(self, now):
+        """A moment after startup, once the location is known and the screen drawn: the Radar
+        screen's picture, and what it needs to move about quickly, fetched in the background
+        (Settings > Radar > Map > Preload)."""
+        if self.preload_at is None or now < self.preload_at or self.radar is None:
+            return
+        m = self.model or {}
+        if (m.get("loc") or {}).get("lat") is None:
+            return
+        self.preload_at = None
+        if not on(self.cfg, "radar_preload"):
+            return
+        try:
+            W, H = self.term.size()[:2]
+            views = screens2.radar_pane_views(self, m, W, max(10, H - 4))
+            for view in views:
+                self.radar.get(view, m)       # the Radar screen's own picture, ready when it opens
+            sizes = {}
+            for view in views:                # the map pieces: one set per pane size
+                sizes.setdefault((view.w, view.h, view.mode, view.basemap), view)
+            span = self.radar_state.get("span") or 120
+            spans = sorted(ZOOMS, key=lambda z: abs(math.log(z / float(span))))   # nearest zooms first
+            threading.Thread(target=self.radar.preload, args=(list(sizes.values()), spans), daemon=True).start()
+        except Exception as e:  # a head start only: the Radar screen fetches what it needs anyway
+            LOG.report("preload", "Radar preload", f"{type(e).__name__}: {e}")
 
     def next_refresh_at(self):
         return self.store.last_refresh + intval(self.cfg, "refresh_seconds", 15, 3600)

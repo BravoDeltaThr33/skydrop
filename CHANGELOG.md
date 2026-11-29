@@ -3,9 +3,10 @@
 ## 3.20.0
 
 The Radar screen's toolbox becomes cards that roll up, the radar redraws about
-twice as fast again (in kitty and Ghostty most of all), and the Now screen's
-humidity line is thinner, in colors that run from cool for dry air to warm for
-humid air.
+twice as fast again (in kitty and Ghostty most of all), far zooms and long drags
+keep up, what the Radar screen needs is preloaded at startup, and the Now
+screen's humidity line is thinner, reaches both edges of its chart and runs from
+cool colors for dry air to warm ones for humid air.
 
 * **The toolbox** is a stack of cards in the order you'd reach for them: Radar
   (site radar or the mosaic, the radar and its scan), Product, Elevation, Loop,
@@ -26,15 +27,47 @@ humid air.
   place names come from a wider area that the next views reuse; a site radar's
   frames are drawn one after another, which is quicker than all at once; and a
   picture is put on the screen the moment it's ready.
+* **Far zooms and long drags.** Zooming from the whole country into a town
+  (West Kentucky, say) or dragging the map across the country left the map
+  empty for 2 to 4 seconds on a site radar. The picture from before now stays
+  on screen, moved and zoomed, also when the map moves on to another radar (the
+  wheel keeps zooming at the mouse); the new radar's picture follows in half a
+  second to a second and its loop a second or two later (4 to 5 seconds
+  before). While the wheel turns, the radar nearest the place it zooms on gets
+  its whole loop fetched, newest scan first and ahead of the radars the map
+  passes on the way; under a drag the radar gets its newest scan. The picture
+  starts the moment the map rests instead of at the next redraw, and each scan
+  is drawn in half the time, the same picture (the steps that bend the radar's
+  circles onto the map go to Pillow worked out, once per view). Work for a
+  view already left stops at once (downloads, drawing, storm cells); a scan
+  wanted twice at once is read once; the check of which products a radar has
+  waits until the map rests; storm cells, the nowcast and warnings come beside
+  the loop's scans, and a slow storm-cell server no longer holds the loop back.
+* **Kept connections.** Requests to the same server go over one connection
+  instead of opening a new one (and its encryption handshake) each time: each
+  map piece, listing or scan after the first comes 0.1 to 0.3 seconds sooner.
+* **Preload** (Settings > Radar > Map, on): a moment after startup skydrop
+  fetches in the background what the Radar screen needs: its picture, the radar
+  list, every place name in the country (one download of about 20,000), the map
+  for the whole country at every zoom from 680 miles across out, for the region
+  around home at 340 and 480 miles and around home closer in, and the newest
+  scans of the radars near home. The map is kept for a month: 40 to 60 MB the
+  first time (depending on the window's size), and later startups only check
+  it. What you're looking at always goes first.
 * **Pictures in kitty and Ghostty** go through a temporary file that the
   terminal reads itself, when skydrop runs on the same computer, instead of as
   PNG through the terminal: handing a picture over takes 3 to 5 milliseconds
   instead of 40 to 80. Over SSH they go as compressed pixels. `skydrop --probe`
   says which.
+* **kitty: the radar loop no longer goes blank.** Once skydrop had sent kitty
+  about 40 pictures, freeing an old one made kitty free every picture not on
+  screen, so a playing loop showed an empty map for most of its frames (since
+  3.14.0). Old pictures now hand their place to new ones instead.
 * **Humidity**: the line over the next 12 hours on the Now screen is about half
-  as thick, and its colors are reversed: violet for the driest air, then blue,
-  cyan, green, yellow and orange, to red for the most humid. Its legend and the
-  numbers beside it follow.
+  as thick, reaches both edges of the chart (level beyond the first and last
+  hours, as the temperature's area does), and its colors are reversed: violet
+  for the driest air, then blue, cyan, green, yellow and orange, to red for the
+  most humid. Its legend and the numbers beside it follow.
 
 ## 3.19.0
 

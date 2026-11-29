@@ -9,6 +9,7 @@ API keys in URLs never reach error text.
 import gzip
 import hashlib
 import http.client
+import io
 import json
 import os
 import re
@@ -144,6 +145,138 @@ def check_image(raw):
     raise ApiError(0, "response wasn't an image")
 
 
+class _Pool:
+    """Connections kept open between requests to the same server, so the next request skips
+    the connection and TLS handshake (a tenth to a third of a second each, more on a slow
+    link): the radar's map pieces and scans come several to a server, one after another.
+
+    Plain GETs only, direct or through an http:// proxy (CONNECT); anything else (a POST,
+    another kind of proxy) goes through urllib as before. A connection the server closed
+    while it waited is replaced once, quietly."""
+
+    IDLE_S = 15.0         # a connection unused this long is closed, not reused
+    PER_SERVER = 16       # kept per server (the map pieces download 16 at a time)
+
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.idle = {}    # (scheme, host, port, proxy) -> [(connection, last used)]
+        self.ctx = None
+        self.opened = 0   # connections made (tests and the probe read these)
+        self.reused = 0
+
+    def _context(self):
+        with self.lock:
+            if self.ctx is None:
+                ctx = ssl.create_default_context()
+                try:
+                    ctx.set_alpn_protocols(["http/1.1"])
+                except (AttributeError, NotImplementedError):
+                    pass
+                self.ctx = ctx
+            return self.ctx
+
+    @staticmethod
+    def _proxy(scheme, host):
+        """None (direct), (host, port, headers) of an http:// proxy, or False (urllib's job)."""
+        try:
+            proxies = urllib.request.getproxies()
+            url = proxies.get(scheme)
+            if not url or urllib.request.proxy_bypass(host):
+                return None
+        except Exception:  # an odd proxy setting: let urllib make sense of it
+            return False
+        p = urllib.parse.urlsplit(url if "://" in url else "http://" + url)
+        if p.scheme != "http" or not p.hostname:
+            return False
+        hdrs = ()
+        if p.username:
+            import base64
+            cred = f"{urllib.parse.unquote(p.username)}:{urllib.parse.unquote(p.password or '')}"
+            hdrs = (("Proxy-Authorization", "Basic " + base64.b64encode(cred.encode("utf-8")).decode("ascii")),)
+        return p.hostname, p.port or 80, hdrs
+
+    def _take(self, key, timeout):
+        now = time.time()
+        with self.lock:
+            conns = self.idle.get(key) or []
+            while conns:
+                conn, used = conns.pop()
+                if now - used < self.IDLE_S:
+                    self.reused += 1
+                    conn.timeout = timeout
+                    if conn.sock is not None:
+                        conn.sock.settimeout(timeout)
+                    return conn, True
+                conn.close()
+            self.opened += 1
+        scheme, host, port, proxy = key
+        if proxy:
+            phost, pport, phdrs = proxy
+            conn = http.client.HTTPSConnection(phost, pport, timeout=timeout, context=self._context())
+            conn.set_tunnel(host, port, headers=dict(phdrs))
+        elif scheme == "https":
+            conn = http.client.HTTPSConnection(host, port, timeout=timeout, context=self._context())
+        else:
+            conn = http.client.HTTPConnection(host, port, timeout=timeout)
+        return conn, False
+
+    def _give(self, key, conn):
+        with self.lock:
+            conns = self.idle.setdefault(key, [])
+            if len(conns) < self.PER_SERVER:
+                conns.append((conn, time.time()))
+                return
+        conn.close()
+
+    def clear(self):
+        with self.lock:
+            idle, self.idle = self.idle, {}
+        for conns in idle.values():
+            for conn, _t in conns:
+                conn.close()
+
+    def get(self, url, headers, timeout):
+        """(status, reason, headers, body) of a GET, or None when urllib should do it."""
+        parts = urllib.parse.urlsplit(url)
+        if parts.scheme not in ("https", "http") or not parts.hostname or parts.username:
+            return None
+        proxy = self._proxy(parts.scheme, parts.hostname)
+        if proxy is False or (proxy and parts.scheme != "https"):
+            return None
+        try:
+            port = parts.port or (443 if parts.scheme == "https" else 80)
+        except ValueError:
+            return None
+        path = (parts.path or "/") + (f"?{parts.query}" if parts.query else "")
+        key = (parts.scheme, parts.hostname, port, proxy)
+        for _try in range(2):
+            conn, reused = self._take(key, timeout)
+            try:
+                conn.request("GET", path, headers=headers)
+                resp = conn.getresponse()
+                body = resp.read()
+            except (socket.timeout, TimeoutError) as e:
+                conn.close()
+                raise urllib.error.URLError(e)
+            except (OSError, http.client.HTTPException) as e:
+                conn.close()
+                if reused:
+                    continue        # the server closed it while it waited: a new one, once
+                raise urllib.error.URLError(e) if isinstance(e, OSError) else e
+            except Exception:
+                conn.close()
+                raise
+            if resp.will_close:
+                conn.close()
+            else:
+                self._give(key, conn)
+            return resp.status, resp.reason, resp.headers, body
+        return None
+
+
+POOL = _Pool()
+
+
 class Http:
     def __init__(self, timeout=15):
         self.timeout = timeout
@@ -153,6 +286,7 @@ class Http:
         self.bytes_in = 0
         self.requests = 0
         self._puts = 0
+        self.pool = True         # GETs reuse kept-open connections (see _Pool)
 
     def clear(self):
         with self.lock:
@@ -213,6 +347,15 @@ class Http:
                 except OSError:
                     pass
 
+    def on_disk(self, url, disk_ttl, headers=None):
+        """True when a GET of url is on disk and younger than disk_ttl (nothing is read)."""
+        hdrs = {"Accept": (headers or {}).get("Accept", "")}
+        try:
+            age = time.time() - os.stat(self._disk_path((url, hdrs["Accept"], None), disk_ttl)).st_mtime
+        except OSError:
+            return False
+        return age < disk_ttl
+
     def _disk_drop(self, key, ttl):
         try:
             os.remove(self._disk_path(key, ttl))
@@ -221,11 +364,12 @@ class Http:
 
     # -- requests ---------------------------------------------------------------
     def fetch(self, url, headers=None, ttl=0, force=False, on_fetch=None, min_age=20,
-              data=None, disk_ttl=0, stale_ok=True, parse=None, sniff=True):
+              data=None, disk_ttl=0, stale_ok=True, parse=None, sniff=True, keep=True):
         """Return the response, run through parse() when given (raw bytes otherwise).
 
         parse() also validates: a response it rejects is never cached.  sniff=False keeps a
-        gzip file as it is (a compressed radar volume stays small in the caches)."""
+        gzip file as it is (a compressed radar volume stays small in the caches).  keep=False:
+        not kept in memory (only on disk, with disk_ttl), for a big or ahead-of-time download."""
         parse = parse or (lambda raw: raw)
         hdrs = {"User-Agent": USER_AGENT, "Accept-Encoding": "gzip"}
         hdrs.update(headers or {})
@@ -251,8 +395,9 @@ class Http:
                     self._disk_drop(key, disk_ttl)
                     disk_raw = disk_val = None
             if disk_raw is not None and dage < disk_ttl and not force:
-                with self.lock:
-                    self._remember(key, now - min(dage, ttl or 0), disk_raw, now + max(ttl, min_age))
+                if keep:
+                    with self.lock:
+                        self._remember(key, now - min(dage, ttl or 0), disk_raw, now + max(ttl, min_age))
                 return disk_val
         # Ask "has it changed?" when we hold an earlier copy with an ETag or date:
         # an unchanged answer (304) costs a few hundred bytes instead of the whole body.
@@ -266,6 +411,15 @@ class Http:
         req = urllib.request.Request(url, headers=hdrs, data=body)
 
         def attempt():
+            got = POOL.get(url, hdrs, self.timeout) if body is None and self.pool else None
+            if got is not None:
+                status, reason, rh, data = got
+                if not 300 <= status < 400 or status == 304:
+                    if status >= 300:      # what urllib raises for these (304: not changed)
+                        raise urllib.error.HTTPError(url, status, reason, rh, io.BytesIO(data))
+                    tags = (rh.get("ETag"), rh.get("Last-Modified"))
+                    return _decode_body(data, rh, sniff), (tags if any(tags) else None)
+                # a redirect: urllib follows it
             with urllib.request.urlopen(req, timeout=self.timeout) as resp:
                 got = _decode_body(resp.read(), resp.headers, sniff)
                 tags = (resp.headers.get("ETag"), resp.headers.get("Last-Modified"))
@@ -320,7 +474,7 @@ class Http:
         with self.lock:
             self.bytes_in += len(raw)
             self.requests += 1
-            if ttl or disk_ttl or min_age:
+            if (ttl or disk_ttl or min_age) and keep:
                 self._remember(key, now, raw, now + max(ttl, min_age), validators)
         if disk_ttl:
             self._disk_put(key, disk_ttl, raw)

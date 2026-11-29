@@ -253,6 +253,10 @@ again; they stay as you leave them (Settings > Radar > Toolbox).
 
 The map turns (right-drag, `(` `)`, `^` for north up), zooms at the mouse with
 the wheel and pans with a drag; `C` marks its center and `X` copies a place.
+Right after startup skydrop fetches what the Radar screen needs in the
+background (its picture, every place name, the map for the whole country and
+around home, the nearby radars' newest scans: 40 to 60 MB the first time, kept
+for a month; Settings > Radar > Map > Preload), so far zooms and drags keep up.
 With a GPS (gpsd, a serial NMEA receiver or Windows' location: Settings >
 Radar > Location), `G` keeps the map on you.
 

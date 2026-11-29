@@ -908,6 +908,11 @@ def _mesh(view, l3, nrows, daz, cell):
     """Pillow MESH data mapping map pixels to (range bin, azimuth row) in the polar image.
 
     Cells are refined near the radar, where azimuth changes quickly across a cell."""
+    return _mesh_quads(view, l3, nrows, daz, cell)[0]
+
+
+def _mesh_quads(view, l3, nrows, daz, cell):
+    """(_mesh's data, the same worked out for gfx.mesh_transform), kept for the next frame."""
     key = (view.geo_key(), round(l3.lat, 4), round(l3.lon, 4), l3.elevation, l3.bin_km, l3.first_bin,
            l3.nbins, nrows, cell, l3.raster is not None and l3.raster[1:])
     hit = _mesh_cache.get(key)
@@ -970,11 +975,12 @@ def _mesh(view, l3, nrows, daz, cell):
             add(xs[i], ys[j], xs[i + 1], ys[j + 1], top[i], bot[i], bot[i + 1], top[i + 1])
     if len(_mesh_cache) > 12:
         _mesh_cache.pop(next(iter(_mesh_cache)))
-    _mesh_cache[key] = mesh
-    return mesh
+    hit = _mesh_cache[key] = (mesh, gfx.quads(mesh))
+    return hit
 
 
 _SPECIAL = [255 if v < 2 else 0 for v in range(256)]
+_KEEP = [0 if v == 0 else 255 for v in range(256)]
 
 
 def render(l3, view, lut, smooth=False):
@@ -990,19 +996,18 @@ def render(l3, view, lut, smooth=False):
         src, nrows, daz = _polar_image(l3)
     else:
         return gfx.Image.new("RGBA", (view.w, view.h), (0, 0, 0, 0))
-    mesh = _mesh(view, l3, nrows, daz, cell)
+    mesh, qs = _mesh_quads(view, l3, nrows, daz, cell)
     size = (view.w, view.h)
-    near = src.transform(size, gfx.MESH, mesh, gfx.NEAREST)
+    near = gfx.mesh_transform(src, size, mesh, gfx.NEAREST, qs)
     if smooth:
         # Blend only between real values: next to "below threshold", range folding or
         # missing data the levels keep their own colour (a blend there would invent
         # values, such as strong inbound velocity at the edge of every echo). The levels
         # and that mask go through the mesh together, as two bands of one picture.
         special = src.point(_SPECIAL)
-        soft, edge, _same = gfx.Image.merge("RGB", (src, special, special)).transform(
-            size, gfx.MESH, mesh, gfx.BILINEAR).split()
-        keep = edge.point([0 if v == 0 else 255 for v in range(256)])
-        levels = gfx.Image.composite(near, soft, keep)
+        soft, edge = gfx.mesh_transform(gfx.Image.merge("LA", (src, special)), size, mesh,
+                                        gfx.BILINEAR, qs).split()
+        levels = gfx.Image.composite(near, soft, edge.point(_KEEP))
     else:
         levels = near
     return colorize(levels, lut)

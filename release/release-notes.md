@@ -30,8 +30,16 @@ time Windows SmartScreen may say it protected your PC: choose **More info**, the
   color table with a dBZ legend.
 * **The map moves quickly**: a pan or zoom shows at once, the new radar picture
   follows in about a third of a second and the whole loop in about a second
-  (about 5 seconds in 3.18.0). In kitty and Ghostty pictures go through a
-  temporary file the terminal reads itself.
+  (about 5 seconds in 3.18.0). A zoom from the whole country into a town or a
+  drag across the country keeps the old picture on screen, brings the new
+  radar's in half a second to a second and its loop a second or two later. In
+  kitty and Ghostty pictures go through a temporary file the terminal reads
+  itself.
+* **kitty**: a playing radar loop no longer goes blank after a while.
+* **Preload**: right after startup, what the Radar screen needs (its picture,
+  every place name, the map for the whole country and around home, the nearby
+  radars' newest scans) is fetched in the background and the map kept for a
+  month.
 * **The toolbox is a stack of cards** (Radar, Product, Elevation, Loop, Map,
   Layers, Tools) with their controls lined up; a click on a card's title bar
   rolls it up into the bar and opens it again.
@@ -47,5 +55,5 @@ time Windows SmartScreen may say it protected your PC: choose **More info**, the
 * **The tornado alarm** can take other warnings and listen at a point, your
   GPS position, a radius around the radar, a county or an NWS office's area,
   with your own sound file.
-* **Humidity** on the Now screen: a thinner line, violet for dry air to red for
-  humid air.
+* **Humidity** on the Now screen: a thinner line across the whole chart, violet
+  for dry air to red for humid air.

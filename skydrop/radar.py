@@ -38,12 +38,17 @@ L3_ARCHIVE_START = 1583020800      # 2020-03-01: the Level 3 bucket's history be
 CONUS = (-127.0, 22.0, -64.0, 51.0)
 ZOOMS = [15, 30, 60, 120, 240, 480, 960]   # miles across
 FILE_MAX = 200 * 1024 * 1024               # an opened radar file can't be bigger than this
+CELLS_WAIT_S = 0.3      # the loop waits this long past its scans for the storm cells (then goes without)
 WORLD = 2 * math.pi * R                    # Web Mercator, edge to edge (meters)
 SCALE_STEPS = 32        # map scales per doubling: every view snaps to one, so map pieces drawn at it fit any view
 ZOOM_STEP = 2 ** 0.5    # about what one zoom step changes the map's span by (what's fetched ahead)
 PIECE = 512             # the map's lines come in pieces of 512 x 512 pixels, kept for the next view
 PIECE_WORKERS = 16      # pieces downloaded at once
 PIECE_BYTES = 64 * 1024 * 1024
+PIECE_DISK_S = 30 * 86400   # map pieces are kept on disk this long (the lines hardly ever change)
+PRELOAD_WORKERS = 4         # downloads at once while preloading (the map in use goes first)
+NATIONAL_SPAN = 680         # from this span up, the map pieces for the whole country are preloaded,
+REGION_SPAN = 340           # from this one the region around home, below it the map at home
 GRID_BYTES = 128 * 1024 * 1024             # mosaic pictures kept (on their own lon/lat grid)
 
 
@@ -188,10 +193,11 @@ class View:
                 self.mapcolors, self.loop_min, self.rf, self.past, self.fcst, self.style)
 
     def look(self):
-        """Everything but where the map is: a picture with the same look can stand in for
-        this one, moved, zoomed and turned, while this one is drawn."""
+        """Everything but where the map is and which radar shows it: a picture with the same
+        look can stand in for this one, moved, zoomed and turned, while this one is drawn
+        (also when the map moved on to the next radar)."""
         return (self.w, self.h, round(self.yscale, 3), self.mode, self.layer, self.basemap, self.mini, self.source,
-                self.site, self.product, self.tilt, self.end, self.mapcolors, self.loop_min)
+                self.product, self.tilt, self.end, self.mapcolors, self.loop_min)
 
     def zoomed(self, f):
         """This view zoomed out f times (in: f < 1), about its center: what to fetch ahead."""
@@ -629,6 +635,11 @@ class _Job:
     def done(self):
         return not self._thread.is_alive()
 
+    def wait(self, secs):
+        """True once it's done (waiting at most secs)."""
+        self._thread.join(secs)
+        return self.done()
+
     def result(self):
         self._thread.join()
         ok, value = self._out
@@ -682,6 +693,7 @@ class RadarManager:
         # and several at once slow each other (and the app) down many times over
         self.render_lock = threading.Lock()
         self.l3_cache = OrderedDict()      # url -> decoded Level 3 product
+        self._decoding = {}                # url -> Event: a scan being fetched and read right now
         self.l3_bytes = 0
         self.layer_cache = OrderedDict()   # (url, view, colours) -> RGBA radar layer
         self.analysis_cache = {}           # (view, scans) -> nowcast
@@ -691,6 +703,8 @@ class RadarManager:
         self.avail_loading = set()
         self.l2_index = OrderedDict()      # volume url/key -> {moment: [angles]}, vcp
         self.hold_until = 0.0              # no new pictures until then (the map is moving)
+        self._deferred = {}                # kind -> (view, model) held back: started once the map rests
+        self._resume_at = 0.0              # when the timer that starts them goes off
         self._preview = None               # (view key, Result) shown while that view is drawn
         self._standin = None               # (view key, the map from pieces here) filling a preview's edges
         self._standin_want = None          # the view a stand-in map is wanted for next
@@ -701,7 +715,7 @@ class RadarManager:
         self.piece_ready = threading.Condition(self.piece_lock)
         self.pieces = OrderedDict()
         self.piece_bytes = 0
-        self.piece_queue = []              # [(key, url)] waiting, most wanted first
+        self.piece_queue = []              # [(key, url, urgent, owner)] waiting, most wanted first
         self.piece_busy = set()            # keys queued or downloading
         self.piece_failed = {}             # key -> when its download failed
         self.piece_error = ""
@@ -710,6 +724,14 @@ class RadarManager:
         self.grid_lock = threading.Lock()
         self.grids = OrderedDict()         # (source, layer, time, k, box) -> Grid of a national mosaic
         self.grid_bytes = 0
+        self._warm_queue = []              # views whose radar's newest scan to fetch ahead (newest last)
+        self._warm_busy = False
+        self._warm_first = None            # where a zoom is heading: fetched before the queue
+        self._warmed = OrderedDict()       # (site, product, tilt, loop) -> when it was fetched ahead
+        self._avail_wait = False           # an availability check waits for the map to rest
+        self.place_index = None            # every named place [(x, y, name, lat, lon, area)], biggest first
+        self._index_loading = False
+        self.preload_state = {}            # {phase, done, total, started, finished}: the startup preload
 
     def cfg(self):
         return self.store.cfg_copy()
@@ -736,10 +758,15 @@ class RadarManager:
                 fam = view.family()
                 standin = next((r for r in reversed(self.results.values()) if r.view.family() == fam), None)
             start = stale and key not in self.building and now - self.failed.get(key, 0) > self.retry_s
+            ahead = False
             if start and now < self.hold_until:
                 # the map is being dragged, turned or zoomed: draw it once it settles
                 start = False
-                self._later(self.hold_until - now + 0.02)
+                ahead = True
+                self._deferred[kind] = (view, model)
+                if self._resume_at < self.hold_until:      # one timer for the whole move
+                    self._resume_at = self.hold_until + 0.02
+                    self._later(self._resume_at - now, self._resume)
             if start and res is None and standin is not None:
                 # probably a terminal resize in progress: wait until the size stops changing
                 first = self.first_seen.setdefault(key, now)
@@ -759,6 +786,8 @@ class RadarManager:
                 threading.Thread(target=self._build, args=(view, snap, self.gen), daemon=True).start()
             if len(self.first_seen) > 50:
                 self.first_seen.clear()
+        if ahead:      # meanwhile the radar it'll show gets its newest scan here
+            self.warm(view)
         if res is None and standin is None:
             standin = self.preview(view)
         return res if res is not None else standin
@@ -783,8 +812,9 @@ class RadarManager:
         key = view.key()
         look = view.look()
         with self.lock:
-            old = next((r for r in reversed(self.results.values())
-                        if r.frames and not r.preview and r.view.look() == look), None)
+            cands = [r for r in reversed(self.results.values())
+                     if r.frames and not r.preview and r.view.look() == look]
+        old = self._pick_preview(view, cands)
         if old is None:
             return None
         ov = old.view
@@ -823,6 +853,11 @@ class RadarManager:
         p.marker = view.to_px(*view.home)
         p.warn_boxes, p.hover, p.warn_hits, p.north = [], [], {}, None
         p.patches, p.stamp_box, p.attrib_box = [], None, None
+        if ov.site != view.site:
+            # the map moved on to another radar: the old one's scan and storms aren't this one's
+            p.site = self.site_info(view.site) if view.site else None
+            p.scan, p.scans, p.l2, p.l3_frames, p.analysis = {}, [], {}, [], {}
+            p.cells, p.meso, p.tvs, p.marks = [], [], [], []
         self.compass(view, p, smooth)
         if smooth:
             frame = frame.convert("RGBA")
@@ -833,6 +868,22 @@ class RadarManager:
         p.frames = [(t, frame)]
         p.sig = hashlib.md5(repr((old.sig, key, filled)).encode()).hexdigest()[:16]
         return p
+
+    @staticmethod
+    def _pick_preview(view, cands):
+        """Which older picture stands in (cands: newest first): one showing at least a quarter
+        of this view, the nearest in scale, from the same radar, the newest; else the newest."""
+        best, best_score = None, None
+        for n, r in enumerate(cands):
+            ov = r.view
+            ix = max(0.0, min(ov.x1, view.x1) - max(ov.x0, view.x0))
+            iy = max(0.0, min(ov.y1, view.y1) - max(ov.y0, view.y0))
+            cover = ix * iy / max(1.0, (view.x1 - view.x0) * (view.y1 - view.y0))
+            near = round(abs(math.log2(max(1e-9, ov.mpp) / max(1e-9, view.mpp)))) if cover >= 0.25 else 0
+            score = (cover < 0.25, near, ov.site != view.site, n)
+            if best_score is None or score < best_score:
+                best, best_score = r, score
+        return best
 
     @staticmethod
     def _covers(old, view):
@@ -913,10 +964,35 @@ class RadarManager:
             secs = 30
         return max(15, min(600, secs))
 
-    def _later(self, secs):
-        t = threading.Timer(secs, self._poke)
+    def _later(self, secs, fn=None):
+        t = threading.Timer(secs, fn or self._poke)
         t.daemon = True
         t.start()
+
+    def _resume(self):
+        """The map has come to rest: the pictures held back start right away (rather than at the
+        app's next drawing, a draw later), then the app is woken."""
+        with self.lock:
+            now = time.time()
+            if now < self.hold_until:          # held again meanwhile: once more when it ends
+                again = None
+                if self._resume_at <= now + 0.01:      # (unless a later timer is set already)
+                    self._resume_at = self.hold_until + 0.02
+                    again = self._resume_at - now
+                jobs = None
+            else:
+                jobs = [(v, m) for kind, (v, m) in self._deferred.items() if self.newest.get(kind) == v.key()]
+                self._deferred.clear()
+        if jobs is None:
+            if again is not None:
+                self._later(again, self._resume)
+            return
+        for view, model in jobs:
+            try:
+                self.get(view, model)
+            except Exception as e:  # the app's next drawing asks again
+                LOG.report("radar", "Radar", f"{type(e).__name__}: {e}")
+        self._poke()
 
     def _poke(self):
         """Ask the app to draw again (a deferred build may be ready to start)."""
@@ -972,6 +1048,7 @@ class RadarManager:
         def check():
             if self._gone(key, kind):
                 raise _Superseded()
+        late = None
         try:
             res = Result(view)
             res.gone = lambda: self._gone(key, kind)
@@ -983,10 +1060,24 @@ class RadarManager:
             self.status = "Loading radar…"
             mapjob = _Job(self._basemap, car, cfg, res, 0.8 if quick else 2.5, quick)
             placejob = _Job(self._places, view, cfg) if view.labels and view.shows("labels") else None
+            nowjob = None
             if view.source == "site":
-                frames = self._site_frames(view, cfg, res, limit=1 if quick else None)
+                celljob = None
+                if not quick:      # the nowcast's scans come beside the loop's
+                    nowjob = _Job(self._analyze_l3, view.upright(), cfg, res)
                 if view.cells and not view.mini and not view.opt("file", ""):
-                    self._storm_cells(view, cfg, res)
+                    if quick:      # the first picture doesn't wait for them: the last ones meanwhile
+                        self._last_cells(view, res)
+                    else:          # downloaded beside the scans
+                        celljob = _Job(self._storm_cells, view, cfg, res)
+                frames = self._site_frames(view, cfg, res, limit=1 if quick else None)
+                if celljob is not None and not celljob.wait(CELLS_WAIT_S):
+                    # a slow storm-cell server doesn't hold the loop back: the last cells meanwhile,
+                    # and the picture is drawn again once they come
+                    late = celljob
+                    self._last_cells(view, res)
+                elif celljob is not None:
+                    celljob.result()
             else:
                 frames = self._radar_frames(car, cfg, res, limit=1 if quick else None)
                 check()
@@ -1019,7 +1110,9 @@ class RadarManager:
                 if quick:   # the nowcast of the picture before, until this one's is worked out
                     res.analysis = self._last_analysis(view)
                 else:
-                    res.analysis = self._analyze_l3(view.upright(), cfg, res)
+                    res.analysis = nowjob.result() if nowjob is not None else {}
+                    if not res.analysis and res.l3_frames and view.product in ("ref", "cr"):
+                        res.analysis = self._analyze_l3(view.upright(), cfg, res)   # from the scans shown
             pix = view.mode == "pixels"
             warns = self._frame_warnings(view, cfg, snap, times) if view.warnings else {"list": [], "timed": False}
             res.warn_src = warns
@@ -1090,6 +1183,8 @@ class RadarManager:
             self.status = ""
             self.last_error = ""
             LOG.resolve("radar")
+            if late is not None:
+                threading.Thread(target=self._redraw_when_done, args=(key, res, late), daemon=True).start()
             if not quick:
                 if res.base_waiting:
                     threading.Thread(target=self._redraw_when_pieces, args=(key, res, res.base_waiting),
@@ -1231,12 +1326,9 @@ class RadarManager:
         if view.mini or not S.enabled(cfg, "iem") or not times or (end is None and len(times) < 2):
             return {"list": cur + opened, "timed": False}
         from .model import build_sbw
-        t0 = int(min(times) - 60) // 300 * 300
-        t1 = (int(max(times) + 60) // 300 + 1) * 300
         archive = end is not None
         base = S.url(cfg, "iem")
-        url = (f"{base}/api/1/vtec/sbw_interval.geojson?begints={time.strftime('%Y-%m-%dT%H:%MZ', time.gmtime(t0))}"
-               f"&endts={time.strftime('%Y-%m-%dT%H:%MZ', time.gmtime(t1))}")
+        url = self._warn_url(cfg, times)
         try:
             j = self.http.get_json(url, ttl=86400 if archive else 120, disk_ttl=86400 * 7 if archive else 0,
                                    min_age=60)
@@ -1278,6 +1370,27 @@ class RadarManager:
         have = {w["id"] for w in out}
         out += [w for w in cur if w.get("id") not in have or not w.get("begin")]
         return {"list": [w for w in out if w.get("id") not in mine] + opened, "timed": True}
+
+    @staticmethod
+    def _warn_url(cfg, times):
+        """The address of the storm-based warnings in effect while these frames were scanned."""
+        t0 = int(min(times) - 60) // 300 * 300
+        t1 = (int(max(times) + 60) // 300 + 1) * 300
+        return (f"{S.url(cfg, 'iem')}/api/1/vtec/sbw_interval.geojson?begints="
+                f"{time.strftime('%Y-%m-%dT%H:%MZ', time.gmtime(t0))}"
+                f"&endts={time.strftime('%Y-%m-%dT%H:%MZ', time.gmtime(t1))}")
+
+    def _warm_warnings(self, view, cfg, times):
+        """Fetch a loop's warnings beside its scans (the scans' times are known from their names)."""
+        if view.mini or not view.warnings or view.end or len(times) < 2 or not S.enabled(cfg, "iem"):
+            return
+
+        def run():
+            try:
+                self.http.get_json(self._warn_url(cfg, times), ttl=120, min_age=60)
+            except ApiError:
+                pass       # the loop asks again itself
+        threading.Thread(target=run, daemon=True).start()
 
     def _note_once(self, msg):
         LOG.report("radar-warnings", "Radar warnings", msg)
@@ -1513,24 +1626,31 @@ class RadarManager:
                 f"?bbox={x0:.2f},{y1 - PIECE * r:.2f},{x0 + PIECE * r:.2f},{y1:.2f}&bboxSR=3857&imageSR=3857"
                 f"&size={PIECE},{PIECE}&layers=show:{layers}&format=png32&transparent=true&dpi={dpi}&f=image")
 
-    def _want_pieces(self, cfg, keys, urgent=True):
+    def _want_pieces(self, cfg, keys, urgent=True, owner=None):
         """Start downloading the pieces not here yet: urgent ones ahead of the queue; the others
-        (around the view) behind it, in place of any still waiting from an earlier view."""
+        (around the view) behind it, in place of any still waiting from an earlier view.
+
+        owner: the kind of view (View.kind) asking. Pieces an older view of that kind asked for
+        and still waiting fall behind the queue (the map moved on), and the next look-ahead
+        drops them."""
         now = time.time()
         with self.piece_lock:
             if urgent:        # wanted now: ones waiting behind the queue move to its front
                 want = set(keys)
-                ahead = [(k, u, True) for k, u, g in self.piece_queue if not g and k in want]
+                ahead = [(k, u, True, owner) for k, u, g, _o in self.piece_queue if not g and k in want]
                 if ahead:
                     self.piece_queue = [j for j in self.piece_queue if j[2] or j[0] not in want]
+                if owner is not None:
+                    self.piece_queue = [(k, u, False, None) if g and o == owner and k not in want else (k, u, g, o)
+                                        for k, u, g, o in self.piece_queue]
             else:
                 ahead = []
-                stale = [k for k, _u, g in self.piece_queue if not g]
+                stale = [k for k, _u, g, _o in self.piece_queue if not g]
                 self.piece_queue = [j for j in self.piece_queue if j[2]]
                 self.piece_busy.difference_update(stale)
-            jobs = [(k, self._piece_url(cfg, k), urgent) for k in keys
+            jobs = [(k, self._piece_url(cfg, k), urgent, owner if urgent else None) for k in keys
                     if k not in self.pieces and k not in self.piece_busy and now - self.piece_failed.get(k, 0) > 60]
-            self.piece_busy.update(k for k, _u, _g in jobs)
+            self.piece_busy.update(j[0] for j in jobs)
             self.piece_queue = ahead + jobs + self.piece_queue if urgent else self.piece_queue + jobs
             while self.piece_workers < PIECE_WORKERS and self.piece_workers < len(self.piece_queue):
                 self.piece_workers += 1
@@ -1542,10 +1662,10 @@ class RadarManager:
                 if not self.piece_queue:
                     self.piece_workers -= 1
                     return
-                key, url, _urgent = self.piece_queue.pop(0)
+                key, url, _urgent, _owner = self.piece_queue.pop(0)
             ink, err = None, None
             try:
-                ink = self._img(url, ttl=86400 * 7, disk_ttl=86400 * 30).getchannel("A")
+                ink = self._img(url, ttl=86400 * 7, disk_ttl=PIECE_DISK_S).getchannel("A")
                 if ink.size != (PIECE, PIECE):
                     ink = ink.resize((PIECE, PIECE), gfx.LANCZOS)
                 if ink.getbbox() is None:
@@ -1570,19 +1690,32 @@ class RadarManager:
                         self.piece_failed.clear()
                 self.piece_ready.notify_all()
 
-    def _await_pieces(self, keys, until):
-        """Wait until every piece is here (or has failed), or until `until`: the keys still coming."""
+    def _await_pieces(self, keys, until, gone=_never):
+        """Wait until every piece is here (or has failed), or until `until` (or the map moved on:
+        gone): the keys still coming."""
         with self.piece_lock:
             while True:
                 waiting = [k for k in keys if k in self.piece_busy]
                 left = until - time.time()
-                if not waiting or left <= 0:
+                if not waiting or left <= 0 or gone():
                     return waiting
-                self.piece_ready.wait(min(0.2, left))
+                self.piece_ready.wait(min(0.1, left))
 
     def _redraw_when_pieces(self, key, res, keys):
         """Draw a map again once the pieces it went without have come."""
         self._await_pieces(keys, time.time() + 60)
+        with self.lock:
+            again = self.results.get(key) is res
+            if again:
+                res.built_at = 0.0
+                self.version += 1
+        if again:
+            self._ping()
+
+    def _redraw_when_done(self, key, res, job, secs=30.0):
+        """Draw a map again once a part of it that came late (its storm cells) is here."""
+        if not job.wait(secs):
+            return
         with self.lock:
             again = self.results.get(key) is res
             if again:
@@ -1712,7 +1845,7 @@ class RadarManager:
             lines = self._map_lines(view, small)
             q, px0, py0, pw, ph, ij = _pieces(view, 2 if small else 1)
             keys = [(svc, lay, dpi, q, i, j) for svc, lay, dpi, *_r in lines for i, j in ij]
-            self._want_pieces(cfg, keys)          # downloading while the background below loads
+            self._want_pieces(cfg, keys, owner=view.kind())   # downloading while the background below loads
             if quick:
                 with self.piece_lock:
                     short = all(any(s != q and abs(s - q) <= 3 * SCALE_STEPS for s in self.piece_scales.get(k0, ()))
@@ -1749,7 +1882,9 @@ class RadarManager:
             res.notes.append(f"background: {e}")
         failed = False
         if lines:
-            waiting = self._await_pieces(keys, until)
+            waiting = self._await_pieces(keys, until, res.gone)
+            if res.gone():
+                return img          # the map moved on: nobody will see this one
             with self.piece_lock:
                 failed = any(k not in self.pieces and k not in self.piece_busy for k in keys)
                 res.base_have = sum(1 for k in keys if k in self.pieces)
@@ -2049,11 +2184,27 @@ class RadarManager:
         return near[skip] if len(near) > skip else None
 
     def _decoded(self, url, ttl, immutable):
-        with self.l3_lock:
-            hit = self.l3_cache.get(url)
-            if hit is not None and (immutable or time.time() - hit[0] < ttl):
-                self.l3_cache.move_to_end(url)
-                return hit[1]
+        for _turn in range(2):
+            with self.l3_lock:
+                hit = self.l3_cache.get(url)
+                if hit is not None and (immutable or time.time() - hit[0] < ttl):
+                    self.l3_cache.move_to_end(url)
+                    return hit[1]
+                busy = self._decoding.get(url)
+                if busy is None:
+                    busy = self._decoding[url] = threading.Event()
+                    break
+            busy.wait(30)       # fetched ahead right now: wait for that rather than read it twice
+        else:
+            return self._decode_now(url, ttl, immutable)
+        try:
+            return self._decode_now(url, ttl, immutable)
+        finally:
+            with self.l3_lock:
+                self._decoding.pop(url, None)
+            busy.set()
+
+    def _decode_now(self, url, ttl, immutable):
         raw = self.http.get_bytes(url, ttl=ttl, disk_ttl=2 * 86400 if immutable else 0, min_age=10)
         try:
             l3 = nexrad.decode(raw, url)
@@ -2070,7 +2221,9 @@ class RadarManager:
                 self.l3_bytes -= gone[1].nbytes()
         return l3
 
-    def _layer(self, url, l3, view, prod, table):
+    def _layer(self, url, l3, view, prod, table, gone=_never):
+        """A scan drawn for the view (RGBA), kept for the next frame; gone: stop (_Superseded)
+        rather than draw for a view the map already left."""
         min_value = view.min_dbz if prod.palette == "ref" else None
         smooth = view.smooth and prod.smooth and view.mode == "pixels"
         key = (url, view.geo_key(), prod.key, table.name, table.path, min_value, smooth, view.opacity,
@@ -2080,11 +2233,15 @@ class RadarManager:
             if hit is not None:
                 self.layer_cache.move_to_end(key)
                 return hit
+        if gone():
+            raise _Superseded()
         lut = palettes.lut(l3, table, prod.kind, min_value=min_value, opacity=view.opacity / 100.0,
                            show_rf=view.rf or not smooth)
         with self.render_lock:
             with self.l3_lock:
                 hit = self.layer_cache.get(key)      # drawn while this waited its turn
+            if hit is None and gone():
+                raise _Superseded()
             img = hit if hit is not None else nexrad.render(l3, view, lut, smooth=smooth)
         with self.l3_lock:
             self.layer_cache[key] = img
@@ -2139,11 +2296,96 @@ class RadarManager:
             return hit or None
         if not block:
             if key not in self.avail_loading:
+                # about 30 listings: not while the map moves or its picture is drawn (they'd slow it)
+                wait = self.hold_until + 1.5 - time.time()
+                if wait > 0 or self.drawing():
+                    if not self._avail_wait:
+                        self._avail_wait = True
+                        t = threading.Timer(max(0.5, wait), self._avail_ready)
+                        t.daemon = True
+                        t.start()
+                    return None
                 self.avail_loading.add(key)
                 threading.Thread(target=self._find_products, args=(cfg, site_id, end, key), daemon=True).start()
             return None
         self._find_products(cfg, site_id, end, key)
         return self.avail.get(key) or None
+
+    def _avail_ready(self):
+        self._avail_wait = False
+        self._poke()           # the toolbox asks again
+
+    def drawing(self):
+        """True while a picture the screen is waiting for is drawn."""
+        with self.lock:
+            return any(self.newest.get(kd, k) == k for k, kd in self.building.items())
+
+    # -- ahead of time ---------------------------------------------------------------
+    def warm(self, view, first=False):
+        """Fetch the view's radar ahead (the map is moving there): the listing, the newest scan,
+        then the loop's older ones wait in the caches for its picture. The newest asked for goes
+        first, and a loop is left for a newer place; first: where a zoom is heading, ahead of the
+        places the map passes on the way."""
+        if view.source != "site" or not view.site or view.end or view.opt("file", ""):
+            return
+        prod = nexrad.PRODUCT_BY_KEY.get(view.product) or nexrad.PRODUCTS[0]
+        if prod.level2:
+            return
+        k = (view.site, prod.key, view.tilt, None if view.mini else view.loop_min)
+        now = time.time()
+        with self.lock:
+            if now - self._warmed.get(k, 0) < min(60, self.site_refresh_s()):
+                return
+            self._warmed[k] = now
+            while len(self._warmed) > 64:
+                self._warmed.popitem(last=False)
+            if first:
+                self._warm_first = view
+            else:
+                self._warm_queue = [v for v in self._warm_queue if v.site != view.site][-7:] + [view]
+            start = not self._warm_busy
+            self._warm_busy = True
+        if start:
+            threading.Thread(target=self._warm_worker, daemon=True).start()
+
+    def warm_at(self, view, lat, lon):
+        """Fetch ahead the newest scan of the radar nearest (lat, lon): where a zoom is going."""
+        if view.source != "site":
+            return
+        near = self.nearest_site(lat, lon)
+        if near and near.get("id") and near["id"] != view.site:
+            v = copy.copy(view)
+            v.site = near["id"]
+            self.warm(v, first=True)
+
+    def _warm_worker(self):
+        while True:
+            with self.lock:
+                first = self._warm_first is not None
+                if first:
+                    view, self._warm_first = self._warm_first, None
+                elif self._warm_queue:
+                    view = self._warm_queue.pop()
+                else:
+                    self._warm_busy = False
+                    return
+            try:
+                cfg = self.cfg()
+                prod = nexrad.PRODUCT_BY_KEY.get(view.product) or nexrad.PRODUCTS[0]
+                tilt = max(0, min(view.tilt, len(prod.tilts) - 1))
+                picks, _errors = self.product_keys(cfg, view.site, prod, tilt, 1 if view.mini else view.frames,
+                                                   None if view.mini else view.loop_min, None)
+                if picks:
+                    self._decoded(picks[-1][1], 6 * 3600, True)      # the first picture's scan
+
+                    def older(pick):
+                        with self.lock:
+                            if self._warm_first is not None or (self._warm_queue and not first):
+                                return                    # a newer place to fetch first
+                        self._decoded(pick[1], 6 * 3600, True)
+                    pmap(older, picks[-2::-1], 3)
+            except Exception:  # only a head start: the picture fetches what it needs
+                pass
 
     def _find_products(self, cfg, site_id, end, key):
         base = S.url(cfg, "nexrad_aws")
@@ -2186,6 +2428,10 @@ class RadarManager:
         tilt = max(0, min(view.tilt, len(prod.tilts) - 1))
         picks, errors = self.product_keys(cfg, view.site, prod, tilt, n, None if view.mini else view.loop_min,
                                           view.end)
+        if res.gone():
+            raise _Superseded()
+        if n > 1 and picks:
+            self._warm_warnings(view, cfg, [t for t, _u in picks])
         immutable = True
         if not picks and view.end is None and S.enabled(cfg, "tgftp") and prod.tgftp:
             ds = prod.tgftp[min(tilt, len(prod.tgftp) - 1)]
@@ -2200,15 +2446,17 @@ class RadarManager:
 
         def one(item):
             t, url = item
+            if res.gone():
+                raise _Superseded()
             try:
                 l3 = self._decoded(url, 60 if not immutable else 6 * 3600, immutable)
             except ApiError as e:
                 return e
             if not l3.radials and l3.raster is None:
                 return ApiError(0, f"{prod.name} from {view.site} has no data")
-            return (l3.vol_time or t, self._layer(url, l3, view, prod, table), l3, url)
+            return (l3.vol_time or t, self._layer(url, l3, view, prod, table, res.gone), l3, url)
 
-        got = pmap(one, picks, 4)
+        got = pmap(one, picks, 8)
         ok = [g for g in got if not isinstance(g, Exception)]
         bad = [g for g in got if isinstance(g, Exception)]
         if not ok:
@@ -2418,7 +2666,7 @@ class RadarManager:
                 return e
             if sweep is None:
                 return None
-            return (sweep.vol_time or st, self._layer(ckey, sweep, view, prod, table), sweep,
+            return (sweep.vol_time or st, self._layer(ckey, sweep, view, prod, table, res.gone), sweep,
                     ref[1] if ref[0] == "arch" else f"real-time volume {ref[1]}", angles, ref)
 
         got = pmap(one, picks, 3)
@@ -2449,6 +2697,8 @@ class RadarManager:
         """Storm-algorithm overlays from the radar: cell tracks, hail, mesocyclones, TVS."""
         site = view.site
         objs = {}
+        if res.gone():
+            return
         if view.end and S.enabled(cfg, "nexrad_aws"):
             # archive view: the overlays saved in the bucket just before the chosen time
             base = S.url(cfg, "nexrad_aws")
@@ -2469,6 +2719,8 @@ class RadarManager:
 
             def one(item):
                 name, (_awips, ds) = item
+                if res.gone():
+                    return name, None
                 try:
                     return name, self._decoded(nexrad.tgftp_url(site, ds, base), 90, False)
                 except ApiError:
@@ -2643,11 +2895,19 @@ class RadarManager:
             if (box[0] <= x0 and box[1] <= y0 and box[2] >= x1 and box[3] >= y1
                     and (held or max(box[2] - box[0], box[3] - box[1]) <= 4 * ext)):
                 return out
-        if held:
-            return []
         g = 2.0 ** math.floor(math.log2(ext))     # half the view's size to all of it
         box = (math.floor((x0 - ext / 4) / g) * g, math.floor((y0 - ext / 4) / g) * g,
                math.ceil((x1 + ext / 4) / g) * g, math.ceil((y1 + ext / 4) / g) * g)
+        index = self.place_index
+        if index is not None:          # every place is here (preloaded): no download, no wait
+            out = [(name, la, lo, area) for x, y, name, la, lo, area in index
+                   if box[0] <= x <= box[2] and box[1] <= y <= box[3]][:1000]
+            self.places_cache[box] = out
+            while len(self.places_cache) > 40:
+                self.places_cache.popitem(last=False)
+            return out
+        if held:
+            return []
         base = S.url(cfg, "tigerweb")
         q = urllib.parse.urlencode({
             "geometry": f"{box[0]:.0f},{box[1]:.0f},{box[2]:.0f},{box[3]:.0f}",
@@ -2670,6 +2930,128 @@ class RadarManager:
         while len(self.places_cache) > 40:
             self.places_cache.popitem(last=False)
         return out
+
+    def load_place_index(self, cfg=None):
+        """Every named place in the country (about 20,000, one download kept on disk for a month),
+        so the map's place names never wait for the network. False when it couldn't load."""
+        cfg = cfg or self.cfg()
+        if self.place_index is not None:
+            return True
+        if not S.enabled(cfg, "tigerweb"):
+            return False
+        base = S.url(cfg, "tigerweb")
+        out, offset = [], 0
+        try:
+            for _page in range(10):
+                q = urllib.parse.urlencode({
+                    "where": "1=1", "outFields": "BASENAME,CENTLAT,CENTLON,AREALAND", "returnGeometry": "false",
+                    "orderByFields": "AREALAND DESC", "resultOffset": offset, "resultRecordCount": 25000,
+                    "f": "json"})
+                j = self.http.get_json(f"{base}/arcgis/rest/services/TIGERweb/tigerWMS_Current/MapServer/28/query?{q}",
+                                       ttl=0, disk_ttl=PIECE_DISK_S, keep=False, min_age=0)
+                feats = j.get("features") or [] if isinstance(j, dict) else []
+                for f in feats:
+                    a = f.get("attributes") or {} if isinstance(f, dict) else {}
+                    la, lo = num(a.get("CENTLAT")), num(a.get("CENTLON"))
+                    if la is None or lo is None or not -85 < la < 85:
+                        continue
+                    x, y = merc(la, lo)
+                    out.append((x, y, str(a.get("BASENAME") or ""), la, lo, num(a.get("AREALAND")) or 0))
+                if not feats or not j.get("exceededTransferLimit"):
+                    break
+                offset += len(feats)
+        except ApiError:
+            return False
+        if len(out) < 1000:            # not the whole country: the per-view queries stay
+            return False
+        out.sort(key=lambda p: -p[5])
+        with self.lock:
+            self.place_index = out
+            self.places_cache.clear()
+        return True
+
+    def preload(self, views, spans, cfg=None):
+        """What the Radar screen needs, fetched at startup on a background thread (Settings >
+        Radar > Map > Preload): the radar list, every place name, the map pieces for the whole
+        country at the national zooms and around home at the others (kept on disk for a month,
+        so later startups only check them), and the newest scans of the radars around home.
+
+        views: the Radar screen's map at home as it'd be drawn now (one per pane size); spans:
+        its zooms (miles across). It runs a few downloads at a time and waits while the map
+        moves or a picture is drawn."""
+        cfg = cfg or self.cfg()
+        st = self.preload_state = {"phase": "radars", "done": 0, "total": 0, "started": time.time()}
+        try:
+            self.sites()
+            st["phase"] = "places"
+            self.load_place_index(cfg)
+            home = views[0] if views else None
+            if home is not None and home.source == "site":
+                st["phase"] = "radar scans"
+                for near in nexrad.nearest_sites(self.sites(block=False), home.lat, home.lon, n=6):
+                    v = copy.copy(home)
+                    v.site = near["id"]
+                    self.warm(v)
+            if S.enabled(cfg, "tigerweb"):
+                st["phase"] = "map"
+                urls = []
+                seen = set()
+                for view in views:
+                    for key in self._preload_pieces(view, spans):
+                        if key not in seen:
+                            seen.add(key)
+                            urls.append(self._piece_url(cfg, key))
+                todo = [u for u in urls if not self.http.on_disk(u, PIECE_DISK_S)]
+                st["total"], st["done"] = len(urls), len(urls) - len(todo)
+                lock = threading.Lock()
+
+                def one(url):
+                    while self.drawing() or time.time() < self.hold_until + 0.5:
+                        time.sleep(0.2)        # the map in use goes first
+                    try:
+                        self.http.get_image(url, ttl=0, min_age=0, disk_ttl=PIECE_DISK_S, keep=False)
+                    except ApiError:
+                        pass
+                    with lock:
+                        st["done"] += 1
+
+                pmap(one, todo, PRELOAD_WORKERS)
+        except Exception as e:  # a head start only: the screen fetches what it needs as before
+            st["error"] = f"{type(e).__name__}: {e}"
+        st["phase"] = "done"
+        st["finished"] = time.time()
+        self._poke()
+
+    def _preload_pieces(self, view, spans):
+        """The map pieces to preload for a pane like this one: the whole country (lower 48) at
+        the national zooms, the region around home (where the view is) at the regional ones,
+        and the map at home closer in."""
+        view = view.carrier()
+        small = view.mode != "pixels"
+        scale = 2 if small else 1
+        keys = []
+        for span in spans:
+            centers = [(view.lat, view.lon)]
+            if span >= NATIONAL_SPAN:
+                # the map centered anywhere over the lower 48, every half a view (each latitude
+                # has its own scale: a span is that many miles across at the map's center)
+                probe = View(38.0, -96.0, span, view.w, view.h, view.yscale, view.mode)
+                dx, dy = (probe.x1 - probe.x0) / 2, (probe.y1 - probe.y0) / 2
+                xa, ya = merc(28.0, -122.0)
+                xb, yb = merc(46.0, -72.0)
+                centers = [inv_merc(xa + i * dx, ya + j * dy)
+                           for j in range(int((yb - ya) / dy) + 2) for i in range(int((xb - xa) / dx) + 2)]
+            elif span >= REGION_SPAN:
+                # the region around home: the map moved a view's width or height either way
+                probe = View(view.lat, view.lon, span, view.w, view.h, view.yscale, view.mode)
+                w, h = probe.x1 - probe.x0, probe.y1 - probe.y0
+                centers = [inv_merc(probe.cx + i * w, probe.cy + j * h) for j in (-1, 0, 1) for i in (-1, 0, 1)]
+            for lat, lon in centers:
+                v = View(lat, lon, span, view.w, view.h, view.yscale, view.mode, basemap=view.basemap,
+                         mapcolors=view.mapcolors)
+                q, _px0, _py0, _pw, _ph, ij = _pieces(v, scale)
+                keys += [(svc, lay, dpi, q, i, j) for svc, lay, dpi, *_r in self._map_lines(v, small) for i, j in ij]
+        return keys
 
     def _metrics(self, view):
         """Approximate size of one label character in image pixels."""
@@ -2999,6 +3381,14 @@ class RadarManager:
             t_old, img_old = valid[max(0, len(valid) - 4)]
             old = (t_old, wet_map(t_old, img_old)[0])
         return self._nowcast(view, t_last, dmap, old, f, len(valid))
+
+    def _last_cells(self, view, res):
+        """The storm cells of the newest picture from this radar (a first picture's, until its own)."""
+        with self.lock:
+            for r in reversed(self.results.values()):
+                if r.view.site == view.site and r.view.source == "site" and not r.preview:
+                    res.cells, res.meso, res.tvs = r.cells, r.meso, r.tvs
+                    return
 
     def _last_analysis(self, view):
         """The nowcast of the newest picture of this radar and look (a moment old)."""

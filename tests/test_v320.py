@@ -5,7 +5,13 @@ ahead for the next pan or zoom (map pieces a zoom step in and out, the mosaic ar
 place names for a wider box, a radar listing that keeps its address), kitty pictures through
 temporary files or as compressed pixels (gfx.kitty_transmit, the probe), a site radar's
 smoothing in one pass, and the Now screen's humidity line: thinner, cool for dry air to warm
-for humid air."""
+for humid air, edge to edge.
+
+Far zooms and long drags: kept connections (net._Pool), the old picture across a change of
+radar (View.look, _pick_preview), builds that stop for a view left (scans, drawing, storm
+cells, map pieces), the next radar's newest scan fetched ahead (warm, warm_at), product
+checks that wait for the map to rest, late storm cells, every place name from one download
+(load_place_index) and the startup preload (preload, Settings > Radar > Map > Preload)."""
 
 import base64
 import json
@@ -13,6 +19,7 @@ import os
 import re
 import sys
 import tempfile
+import threading
 import time
 import types
 import unittest
@@ -482,6 +489,35 @@ class TestSmoothInOnePass(unittest.TestCase):
         self.assertIsNotNone(got.getbbox())
 
 
+class TestQuickerMesh(unittest.TestCase):
+    MESH = [((0, 0, 40, 30), (1.5, 2.0, 3.0, 45.5, 60.2, 47.0, 62.0, 0.5)),
+            ((40, 0, 80, 30), (62.0, 0.5, 60.2, 47.0, 20.0, 30.0, 10.0, 5.0)),
+            ((0, 30, 80, 60), (3.0, 45.0, 3.0, 47.0, 63.0, 47.0, 63.0, 45.0))]
+
+    def test_the_same_picture_as_pillows_own_loop(self):
+        self.assertTrue(gfx._fast_mesh_ok())                         # this Pillow takes the quick way
+        src = Image.frombytes("L", (64, 48), bytes((i * 7) % 256 for i in range(64 * 48)))
+        qs = gfx.quads(self.MESH)
+        for rs in (gfx.NEAREST, gfx.BILINEAR):
+            want = src.transform((80, 60), gfx.MESH, self.MESH, rs)
+            self.assertEqual(gfx.mesh_transform(src, (80, 60), self.MESH, rs, qs).tobytes(), want.tobytes())
+
+    def test_two_bands_blend_apart_either_way(self):
+        src = Image.frombytes("L", (64, 48), bytes((i * 7) % 256 for i in range(64 * 48)))
+        la = Image.merge("LA", (src, src.point(lambda v: 255 - v)))
+        qs = gfx.quads(self.MESH)
+        got = gfx.mesh_transform(la, (80, 60), self.MESH, gfx.BILINEAR, qs).split()
+        for band, want in zip(got, la.split()):
+            self.assertEqual(band.tobytes(), want.transform((80, 60), gfx.MESH, self.MESH, gfx.BILINEAR).tobytes())
+        saved = gfx._FAST_MESH[0]
+        gfx._FAST_MESH[0] = False                                    # a Pillow where it can't be used
+        try:
+            again = gfx.mesh_transform(la, (80, 60), self.MESH, gfx.BILINEAR, qs).split()
+        finally:
+            gfx._FAST_MESH[0] = saved
+        self.assertEqual([b.tobytes() for b in again], [b.tobytes() for b in got])
+
+
 # ---------------------------------------------------------------------------- kitty pictures
 class TestKittyPictures(unittest.TestCase):
     def setUp(self):
@@ -531,6 +567,61 @@ class TestKittyPictures(unittest.TestCase):
         self.assertEqual((layer.folder, layer.z), ("", False))
         self.assertTrue(window.window_caps((10, 22)).kitty_z)       # the window reads compressed pixels
 
+    def test_old_pictures_give_their_ids_not_a_delete(self):
+        # kitty frees every picture not on screen on a d=I (a loop's other frames went blank):
+        # old pictures' ids take new ones instead, and the loop's frames stay with the terminal
+        class Reg:
+            tint_key = None
+
+            def __init__(self):
+                self.current = {}
+
+            def image(self, slot, w, h):
+                return Image.new("RGB", (w, h), (len(self.current), 0, 0))
+        reg, layer = Reg(), _KittyLayer()
+        out, sent = [], []
+        for n in range(90):
+            reg.current["map"] = types.SimpleNamespace(key=("frame", n % 60))
+            before = len(out)
+            layer.update([("map", 0, 0, 50, 20)], reg, (8, 16), out)
+            sent += [o for o in out[before:] if "a=t" in o]
+        esc = "".join(out)
+        self.assertNotIn("d=I", esc)
+        self.assertLessEqual(len(layer.ids), _KittyLayer.MAX_PICTURES)
+        ids = {int(re.search(r"i=(\d+)", o).group(1)) for o in sent}
+        self.assertLessEqual(len(ids), _KittyLayer.MAX_PICTURES + 1)       # ids come round again
+        # a loop of 8 frames shown over and over: sent once each, then only placed
+        out = []
+        for n in range(40):
+            reg.current["map"] = types.SimpleNamespace(key=("loop", n % 8))
+            layer.update([("map", 0, 0, 50, 20)], reg, (8, 16), out)
+        self.assertEqual(sum(1 for o in out if "a=t" in o), 8)
+
+    def test_big_pictures_shrink_old_ones_to_a_pixel(self):
+        class Reg:
+            tint_key = None
+            current = {}
+
+            def image(self, slot, w, h):
+                return Image.new("RGB", (w, h))
+        reg, layer, out = Reg(), _KittyLayer(), []
+        for n in range(20):                    # small pictures first (2400 x 96)
+            reg.current["a"] = types.SimpleNamespace(key=("small", n))
+            layer.update([("a", 0, 0, 300, 6)], reg, (8, 16), out)
+        for n in range(12):                    # then 2400 x 1600 ones, 15 MB each: past the bytes
+            reg.current["a"] = types.SimpleNamespace(key=("big", n))
+            layer.update([("a", 0, 0, 300, 100)], reg, (8, 16), out)
+            self.assertLessEqual(sum(layer.sizes.values()), _KittyLayer.MAX_BYTES)
+        esc = "".join(out)
+        self.assertIn("s=1,v=1", esc)                                        # old ones shrunk to a pixel
+        self.assertNotIn("d=I", esc)
+        for n in range(30):                    # two panes: each keeps its own picture
+            reg.current["a"] = types.SimpleNamespace(key=("a", n))
+            reg.current["b"] = types.SimpleNamespace(key=("b", n))
+            layer.update([("a", 0, 0, 300, 100), ("b", 0, 0, 300, 100)], reg, (8, 16), out)
+            self.assertEqual(len({v[0] for v in layer.placed.values()}), 2)
+            self.assertLessEqual(sum(layer.sizes.values()), _KittyLayer.MAX_BYTES)
+
     def test_the_probe(self):
         from test_platform import win_terminal
         for reply, z, folder in (("\x1b_Gi=31;OK\x1b\\\x1b_Gi=32;OK\x1b\\\x1b_Gi=33;OK\x1b\\", True, True),
@@ -567,6 +658,559 @@ class TestHumidity(unittest.TestCase):
         rows = [y for y in range(100) if out.getpixel((120, y))[0] > 128]
         self.assertTrue(1 <= len(rows) <= 3, rows)                   # 3.19 drew it 4 to 5 pixels thick
         self.assertTrue(all(abs(y - 50) <= 2 for y in rows))
+
+    def test_the_line_reaches_both_edges_of_the_chart(self):
+        # as the temperature's area does: level from the first hour out to the left edge and
+        # from the last out to the right one (it stopped at the first and last hours' middles)
+        img = Image.new("RGB", (240, 100), (0, 0, 0))
+        out = charts._line_over(img, [30.0] + [50.0] * 10 + [70.0], (0.0, 100.0), lambda v: (255, 40, 40), 12,
+                                0, 240, 10, 90, 20, (0, 0, 0))
+        for x in (0, 239):
+            self.assertTrue(any(out.getpixel((x, y))[0] > 128 for y in range(100)), x)
+        left = [y for y in range(100) if out.getpixel((0, y))[0] > 128]
+        right = [y for y in range(100) if out.getpixel((239, y))[0] > 128]
+        self.assertTrue(all(abs(y - 66) <= 2 for y in left), left)          # 30%, level
+        self.assertTrue(all(abs(y - 34) <= 2 for y in right), right)        # 70%
+        # in a chart with a scale on its left, from where the plot starts
+        img = Image.new("RGB", (240, 100), (0, 0, 0))
+        out = charts._line_over(img, [50.0] * 12, (0.0, 100.0), lambda v: (255, 40, 40), 12, 40, 200, 10, 90,
+                                20, (0, 0, 0))
+        self.assertFalse(any(out.getpixel((38, y))[0] > 128 for y in range(100)))
+        self.assertTrue(any(out.getpixel((40, y))[0] > 128 for y in range(100)))
+
+    def test_text_charts_too(self):
+        from skydrop import columns as CO
+        cells = CO.line_cells([30] + [None] * 4 + [60], (0, 100), 30, 4, 21)
+        self.assertEqual(sorted({c for _r, c in cells}), list(range(30)))
+        cells = CO.line_cells([30] * 6, (0, 100), 30, 3, 21, ascii_only=True)
+        self.assertEqual(sorted({c for _r, c in cells}), list(range(30)))
+
+
+# ---------------------------------------------------------------------------- far zooms and long drags
+class KeepAliveServer:
+    """A local HTTP/1.1 server that keeps connections open (and can close them under the client)."""
+
+    def __init__(self):
+        import http.server
+        import socketserver
+        import threading
+        srv = self
+        self.hits, self.conns = [], set()
+
+        class H(http.server.BaseHTTPRequestHandler):
+            protocol_version = "HTTP/1.1"
+
+            def log_message(self, *a):
+                pass
+
+            def do_GET(self):
+                srv.hits.append(self.path)
+                srv.conns.add(self.client_address)
+                if self.path.startswith("/gone"):
+                    body = b"no such thing"
+                    self.send_response(404)
+                elif self.path.startswith("/moved"):
+                    self.send_response(302)
+                    self.send_header("Location", "/ok?from=moved")
+                    self.send_header("Content-Length", "0")
+                    self.end_headers()
+                    return
+                elif self.path.startswith("/etag") and self.headers.get("If-None-Match") == '"v1"':
+                    self.send_response(304)
+                    self.send_header("ETag", '"v1"')
+                    self.send_header("Content-Length", "0")
+                    self.end_headers()
+                    return
+                else:
+                    body = json.dumps({"path": self.path}).encode()
+                    self.send_response(200)
+                    self.send_header("ETag", '"v1"')
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+        class Srv(socketserver.ThreadingMixIn, http.server.HTTPServer):
+            daemon_threads = True
+        self.httpd = Srv(("127.0.0.1", 0), H)
+        self.base = f"http://127.0.0.1:{self.httpd.server_address[1]}"
+        threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
+
+    def close(self):
+        self.httpd.shutdown()
+        self.httpd.server_close()
+
+
+class TestKeptConnections(unittest.TestCase):
+    def setUp(self):
+        from skydrop import net
+        self.net = net
+        net.POOL.clear()
+        self.srv = KeepAliveServer()
+        self.old_proxy = {k: os.environ.pop(k) for k in list(os.environ) if k.lower().endswith("_proxy")}
+
+    def tearDown(self):
+        self.srv.close()
+        self.net.POOL.clear()
+        os.environ.update(self.old_proxy)
+
+    def test_one_connection_for_several_requests(self):
+        h = self.net.Http(timeout=5)
+        opened, reused = self.net.POOL.opened, self.net.POOL.reused
+        for k in range(4):
+            self.assertEqual(h.get_json(f"{self.srv.base}/ok?n={k}")["path"], f"/ok?n={k}")
+        self.assertEqual(self.net.POOL.opened - opened, 1)
+        self.assertEqual(self.net.POOL.reused - reused, 3)
+        self.assertEqual(len(self.srv.conns), 1)                     # the server saw one connection
+
+    def test_errors_redirects_and_not_changed(self):
+        h = self.net.Http(timeout=5)
+        with self.assertRaises(self.net.ApiError) as cm:
+            h.fetch(f"{self.srv.base}/gone")
+        self.assertEqual(cm.exception.code, 404)
+        self.assertIn("no such thing", str(cm.exception))
+        self.assertEqual(h.get_json(f"{self.srv.base}/moved")["path"], "/ok?from=moved")   # urllib follows it
+        first = h.get_json(f"{self.srv.base}/etag", ttl=0.01, min_age=0)
+        time.sleep(0.05)
+        again = h.get_json(f"{self.srv.base}/etag", ttl=0.01, min_age=0)               # 304: the copy held
+        self.assertEqual(first, again)
+
+    def test_a_connection_the_server_closed_is_replaced(self):
+        h = self.net.Http(timeout=5)
+        h.get_json(f"{self.srv.base}/ok?n=1")
+        with self.net.POOL.lock:                                     # the server hangs up while it waits
+            for conns in self.net.POOL.idle.values():
+                for conn, _t in conns:
+                    conn.sock.shutdown(2)
+        self.assertEqual(h.get_json(f"{self.srv.base}/ok?n=2")["path"], "/ok?n=2")
+
+    def test_an_old_idle_connection_is_not_used(self):
+        h = self.net.Http(timeout=5)
+        h.get_json(f"{self.srv.base}/ok?n=1")
+        with self.net.POOL.lock:
+            for key, conns in self.net.POOL.idle.items():
+                self.net.POOL.idle[key] = [(c, t - 60) for c, t in conns]
+        opened = self.net.POOL.opened
+        h.get_json(f"{self.srv.base}/ok?n=2")
+        self.assertEqual(self.net.POOL.opened - opened, 1)
+
+    def test_a_post_and_a_socks_proxy_go_through_urllib(self):
+        self.assertIsNone(self.net.POOL.get("ftp://x/y", {}, 5))
+        os.environ["https_proxy"] = "socks5://127.0.0.1:9"
+        try:
+            self.assertIs(self.net.POOL._proxy("https", "example.com"), False)
+        finally:
+            os.environ.pop("https_proxy")
+        os.environ["https_proxy"] = "http://me:pw@127.0.0.1:3128"
+        try:
+            host, port, hdrs = self.net.POOL._proxy("https", "example.com")
+        finally:
+            os.environ.pop("https_proxy")
+        self.assertEqual((host, port), ("127.0.0.1", 3128))
+        self.assertEqual(dict(hdrs)["Proxy-Authorization"], "Basic " + base64.b64encode(b"me:pw").decode())
+
+    def test_kept_on_disk_only(self):
+        h = self.net.Http(timeout=5)
+        url = f"{self.srv.base}/ok?disk=1"
+        self.assertFalse(h.on_disk(url, 3600))
+        h.get_json(url, disk_ttl=3600, keep=False, ttl=0, min_age=0)
+        self.assertTrue(h.on_disk(url, 3600))
+        self.assertFalse(any(k[0] == url for k in h.cache))          # not in memory
+        n = len(self.srv.hits)
+        self.assertEqual(h.get_json(url, disk_ttl=3600, keep=False, ttl=0, min_age=0)["path"], "/ok?disk=1")
+        self.assertEqual(len(self.srv.hits), n)                     # from disk
+
+
+class TestFarMoves(unittest.TestCase):
+    def manager(self, http=None):
+        m = RadarManager(types.SimpleNamespace(http=http, get=lambda *a, **k: None, cfg={}, cfg_copy=lambda: config()))
+        m._sites, m._sites_t = [{"id": "KFWS", "name": "Fort Worth", "lat": 32.57, "lon": -97.30, "type": "WSR-88D"},
+                                {"id": "KPAH", "name": "Paducah", "lat": 37.07, "lon": -88.77, "type": "WSR-88D"},
+                                {"id": "KOHX", "name": "Nashville", "lat": 36.25, "lon": -86.56, "type": "WSR-88D"}], \
+            time.time()
+        return m
+
+    def result(self, view, sig="a"):
+        res = RD.Result(view)
+        res.frames = [(1000.0, Image.new("RGB", (view.w, view.h), (40, 60, 90)))]
+        res.cells = [{"id": "A1", "lat": view.lat, "lon": view.lon}]
+        res.scan = {"vcp": 212}
+        res.site = {"id": view.site, "name": "old"}
+        res.built_at, res.sig = time.time(), sig
+        return res
+
+    def test_the_old_picture_stays_when_the_radar_changes(self):
+        m = self.manager()
+        old = View(32.8, -96.8, 2700, 400, 250, source="site", site="KFWS")
+        m.results[old.key()] = self.result(old)
+        new = View(37.0, -88.6, 120, 400, 250, source="site", site="KPAH")
+        self.assertEqual(old.look(), new.look())                    # the radar isn't part of the look
+        p = m.preview(new)
+        self.assertIsNotNone(p)
+        self.assertTrue(p.preview)
+        self.assertIs(p.view, new)
+        self.assertEqual(p.site["id"], "KPAH")                      # the toolbox names the new radar
+        self.assertEqual((p.cells, p.scan, p.l3_frames), ([], {}, []))   # not the old one's storms and scan
+        same = View(32.9, -96.8, 2700, 400, 250, source="site", site="KFWS")
+        self.assertTrue(m.preview(same).cells)                      # the same radar keeps them
+
+    def test_which_old_picture(self):
+        here = View(37.0, -88.6, 120, 400, 250, source="site", site="KPAH")
+        national = View(38.0, -96.0, 2700, 400, 250, source="site", site="KFWS")
+        close = View(37.05, -88.65, 170, 400, 250, source="site", site="KPAH")
+        far = View(32.8, -96.8, 120, 400, 250, source="site", site="KFWS")
+        pick = RadarManager._pick_preview
+        rn, rc, rf = self.result(national), self.result(close), self.result(far)
+        self.assertIs(pick(here, [rf, rn, rc]), rc)                 # covers it, the nearest in scale
+        self.assertIs(pick(here, [rf, rn]), rn)                     # one far away shows nothing of it
+        self.assertIs(pick(here, [rf]), rf)                         # the only one there is
+        other = self.result(View(37.05, -88.65, 170, 400, 250, source="site", site="KOHX"))
+        self.assertIs(pick(here, [other, rc]), rc)                  # the same radar, all else equal
+
+    def test_a_build_for_a_view_left_stops_after_its_listing(self):
+        m = self.manager()
+        view = View(37.0, -88.6, 120, 400, 250, source="site", site="KPAH", frames=8)
+        res = RD.Result(view)
+        res.gone = lambda: True
+        decoded = []
+        m.product_keys = lambda *a, **k: ([(1000.0, "https://b/PAH_N0B_x")], [])
+        m._decoded = lambda url, ttl, imm: decoded.append(url)
+        with self.assertRaises(RD._Superseded):
+            m._site_frames(view, config(), res)
+        self.assertEqual(decoded, [])                               # nothing downloaded for it
+        with self.assertRaises(RD._Superseded):
+            m._layer("u", None, view, nexrad.PRODUCTS[0], palettes.load("ref"), lambda: True)
+        cells = RD.Result(view)
+        cells.gone = lambda: True
+        m._storm_cells(view, config(), cells)                       # no storm cells either
+        self.assertEqual(cells.cells, [])
+
+    def test_waiting_for_map_pieces_stops_too(self):
+        m = self.manager()
+        m.piece_busy.add(("k",))
+        t = time.time()
+        self.assertEqual(m._await_pieces([("k",)], t + 5, lambda: True), [("k",)])
+        self.assertLess(time.time() - t, 1.0)
+
+    def test_pieces_of_a_view_left_fall_behind(self):
+        m = self.manager()
+        cfg = config()
+        cfg["sources"]["tigerweb"] = {"enabled": True}
+        m.piece_workers = RD.PIECE_WORKERS                          # nothing downloads in this test
+        a = [("Hydro", "1", 96, 100, i, 5) for i in range(3)]
+        b = [("Hydro", "1", 96, 100, i, 9) for i in range(3)]
+        m._want_pieces(cfg, a, owner="pane1")
+        m._want_pieces(cfg, b, owner="pane1")                       # the same pane moved on
+        q = {k: (g, o) for k, _u, g, o in m.piece_queue}
+        self.assertTrue(all(q[k] == (True, "pane1") for k in b))
+        self.assertTrue(all(q[k] == (False, None) for k in a))      # behind, until the next look-ahead
+        self.assertEqual([j[0] for j in m.piece_queue[:3]], b)
+        c = [("Hydro", "1", 96, 100, i, 1) for i in range(2)]
+        m._want_pieces(cfg, c, owner="pane2")                       # another pane's stay wanted
+        self.assertTrue(all(dict((k, g) for k, _u, g, _o in m.piece_queue)[k] for k in b))
+        m._want_pieces(cfg, [], urgent=False)                       # the look-ahead drops the old ones
+        keys = [j[0] for j in m.piece_queue]
+        self.assertFalse(any(k in keys for k in a))
+        self.assertFalse(any(k in m.piece_busy for k in a))
+
+    def test_radar_availability_waits_for_the_map_to_rest(self):
+        m = self.manager()
+        cfg = config()
+        cfg["sources"]["nexrad_aws"] = {"enabled": True}
+        m.cfg = lambda: cfg
+        started = []
+        m._find_products = lambda *a: started.append(a)
+        m.hold(0.5)
+        self.assertIsNone(m.site_products("KPAH"))
+        time.sleep(0.05)
+        self.assertEqual(started, [])                               # not while the map moves
+        self.assertTrue(m._avail_wait)
+        m.hold_until = 0.0
+        m.building["k"] = "kind"
+        m.newest["kind"] = "k"
+        self.assertIsNone(m.site_products("KPAH"))
+        time.sleep(0.05)
+        self.assertEqual(started, [])                               # nor while its picture is drawn
+        m.building.clear()
+        m.site_products("KPAH")
+        time.sleep(0.1)
+        self.assertEqual(len(started), 1)
+
+    def test_the_next_radar_scan_comes_ahead(self):
+        m = self.manager()
+        cfg = config()
+        m.cfg = lambda: cfg
+        lists, scans = [], []
+        m.product_keys = lambda c, site, prod, tilt, n, win, end: (lists.append(site) or
+                                                                   [(1.0, f"https://b/{site}_old"),
+                                                                    (2.0, f"https://b/{site}_new")], [])
+        m._decoded = lambda url, ttl, imm: scans.append(url)
+        view = View(37.0, -88.6, 120, 400, 250, source="site", site="KPAH")
+        m.warm(view)
+        m.warm(view)                                                # once a minute at most
+        until = time.time() + 5
+        while m._warm_busy and time.time() < until:
+            time.sleep(0.02)
+        self.assertEqual(lists, ["KPAH"])
+        self.assertEqual(scans, ["https://b/KPAH_new", "https://b/KPAH_old"])   # the newest first, then the loop
+        m.warm_at(view, 36.2, -86.6)                                # a zoom heading for Nashville
+        until = time.time() + 5
+        while (m._warm_busy or len(scans) < 4) and time.time() < until:
+            time.sleep(0.02)
+        self.assertEqual(scans[2:], ["https://b/KOHX_new", "https://b/KOHX_old"])
+        m.warm(View(37.0, -88.6, 120, 400, 250))                    # the mosaic: nothing to do
+        m.warm(View(37.0, -88.6, 120, 400, 250, source="site", site="KPAH", end=1.7e9))   # nor the archive
+        time.sleep(0.1)
+        self.assertEqual(len(scans), 4)
+
+    def test_a_loop_fetched_ahead_gives_way_to_a_newer_place(self):
+        m = self.manager()
+        cfg = config()
+        m.cfg = lambda: cfg
+        m.product_keys = lambda c, site, prod, tilt, n, win, end: ([(t, f"https://b/{site}_{t}") for t in (1, 2, 3)], [])
+        go, scans = threading.Event(), []
+
+        def decoded(url, ttl, imm):
+            scans.append(url)
+            if url == "https://b/KPAH_3":
+                go.wait(5)
+        m._decoded = decoded
+        m.warm(View(37.0, -88.6, 120, 400, 250, source="site", site="KPAH"))
+        until = time.time() + 5
+        while not scans and time.time() < until:
+            time.sleep(0.01)
+        m.warm(View(36.2, -86.6, 120, 400, 250, source="site", site="KOHX"))     # the map moved on
+        go.set()
+        until = time.time() + 5
+        while (m._warm_busy or len(scans) < 4) and time.time() < until:
+            time.sleep(0.02)
+        time.sleep(0.05)
+        self.assertEqual(scans[:2], ["https://b/KPAH_3", "https://b/KOHX_3"])   # Paducah's older scans left
+        self.assertEqual(sorted(scans[2:]), ["https://b/KOHX_1", "https://b/KOHX_2"])
+
+    def test_where_a_zoom_heads_comes_before_the_places_passed(self):
+        m = self.manager()
+        cfg = config()
+        m.cfg = lambda: cfg
+        m.product_keys = lambda c, site, prod, tilt, n, win, end: ([(1.0, f"https://b/{site}")], [])
+        go, scans = threading.Event(), []
+
+        def decoded(url, ttl, imm):
+            scans.append(url)
+            if url == "https://b/KFWS":
+                go.wait(5)
+        m._decoded = decoded
+        m.warm(View(32.6, -97.3, 120, 400, 250, source="site", site="KFWS"))
+        until = time.time() + 5
+        while not scans and time.time() < until:
+            time.sleep(0.01)
+        m.warm(View(35.0, -90.0, 480, 400, 250, source="site", site="KNQA"))     # the map passing by
+        m.warm_at(View(35.5, -89.5, 480, 400, 250, source="site", site="KNQA"), 37.1, -88.6)   # zooming on Paducah
+        go.set()
+        until = time.time() + 5
+        while (m._warm_busy or len(scans) < 3) and time.time() < until:
+            time.sleep(0.02)
+        self.assertEqual(scans, ["https://b/KFWS", "https://b/KPAH", "https://b/KNQA"])
+
+    def test_a_held_picture_starts_when_the_map_rests(self):
+        m = self.manager()
+        built, pings = [], []
+        m._build = lambda view, snap, gen: built.append(view.key())
+        m.notify = lambda: pings.append(1)
+        m.warm = lambda view, first=False: None
+        m.hold(0.15)
+        a = View(37.0, -88.6, 120, 400, 250, source="site", site="KPAH")
+        b = View(37.5, -88.6, 120, 400, 250, source="site", site="KPAH")
+        m.get(a, {})
+        m.get(b, {})                                                # the map moved on before it rested
+        self.assertEqual(built, [])
+        until = time.time() + 2
+        while not built and time.time() < until:
+            time.sleep(0.01)
+        time.sleep(0.05)
+        self.assertEqual(built, [b.key()])            # with no drawing in between: the newest view only
+        self.assertTrue(pings)
+
+    def test_a_longer_hold_waits_on(self):
+        m = self.manager()
+        built = []
+        m._build = lambda view, snap, gen: built.append(view.key())
+        m.warm = lambda view, first=False: None
+        a = View(37.0, -88.6, 120, 400, 250, source="site", site="KPAH")
+        m.hold(0.1)
+        m.get(a, {})
+        time.sleep(0.05)
+        m.hold(0.3)                                                 # still moving
+        time.sleep(0.2)
+        self.assertEqual(built, [])
+        until = time.time() + 2
+        while not built and time.time() < until:
+            time.sleep(0.01)
+        self.assertEqual(built, [a.key()])
+
+    def test_one_scan_read_once_when_two_want_it(self):
+        m = self.manager()
+        with open(L3_FILE, "rb") as fh:
+            raw = fh.read()
+        calls = []
+
+        def get_bytes(url, **kw):
+            calls.append(url)
+            time.sleep(0.2)
+            return raw
+        m.http = types.SimpleNamespace(get_bytes=get_bytes)
+        got = []
+        threads = [threading.Thread(target=lambda: got.append(m._decoded("https://b/x", 60, True))) for _ in range(3)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join(5)
+        self.assertEqual(calls, ["https://b/x"])                     # fetched ahead and wanted: read once
+        self.assertEqual(len(got), 3)
+        self.assertTrue(got[0] is got[1] is got[2])
+        self.assertEqual(m._decoding, {})
+
+    def test_a_held_map_fetches_its_radar_ahead(self):
+        m = self.manager()
+        warmed = []
+        m.warm = lambda view: warmed.append(view.site)
+        m._build = lambda *a, **k: None
+        m.hold(0.3)
+        v = View(37.0, -88.6, 120, 400, 250, source="site", site="KPAH")
+        m.get(v, {})
+        self.assertEqual(warmed, ["KPAH"])
+        self.assertNotIn(v.key(), m.building)                       # its picture waits for the map to rest
+
+    def test_late_storm_cells_draw_the_picture_again(self):
+        m = self.manager()
+        pings = []
+        m.notify = lambda: pings.append(1)
+        view = View(37.0, -88.6, 120, 400, 250, source="site", site="KPAH")
+        res = self.result(view)
+        m.results[view.key()] = res
+        job = RD._Job(time.sleep, 0.2)
+        self.assertFalse(job.wait(0.01))
+        m._redraw_when_done(view.key(), res, job, 5)
+        self.assertEqual(res.built_at, 0.0)                         # stale: drawn again with them
+        self.assertTrue(pings)
+
+    def test_every_place_name_from_one_download(self):
+        class Index:
+            def __init__(self):
+                self.urls = []
+
+            def get_json(self, url, **kw):
+                self.urls.append((url, kw))
+                feats = [{"attributes": {"BASENAME": f"Town{k}", "CENTLAT": str(30 + k * 0.001),
+                                         "CENTLON": str(-97 + k * 0.001), "AREALAND": 1000 + k}}
+                         for k in range(1500)]
+                feats.append({"attributes": {"BASENAME": "Paducah", "CENTLAT": "+37.0697", "CENTLON": "-88.6260",
+                                             "AREALAND": 5e7}})
+                return {"features": feats}
+        http = Index()
+        m = self.manager(http)
+        cfg = config()
+        cfg["sources"]["tigerweb"] = {"enabled": True}
+        self.assertTrue(m.load_place_index(cfg))
+        self.assertEqual(len(http.urls), 1)
+        url, kw = http.urls[0]
+        self.assertIn("where=1%3D1", url)
+        self.assertEqual(kw.get("disk_ttl"), RD.PIECE_DISK_S)
+        self.assertFalse(kw.get("keep", True))
+        self.assertEqual(m.place_index[0][2], "Paducah")            # the biggest first
+        view = View(37.0, -88.6, 120, 700, 450)
+        got = m._places(view, cfg, held=True)                       # no download, no waiting
+        self.assertEqual([p[0] for p in got], ["Paducah"])
+        self.assertEqual(len(http.urls), 1)
+        dallas = m._places(View(30.7, -96.3, 240, 700, 450), cfg, held=True)
+        self.assertEqual(len(dallas), 1000)                         # the biggest thousand, as before
+        self.assertEqual(dallas[0][0], "Town1499")
+        self.assertTrue(m.load_place_index(cfg))                    # once
+        self.assertEqual(len(http.urls), 1)
+
+    def test_the_preload(self):
+        class Fetches:
+            def __init__(self, disk=()):
+                self.images, self.disk = [], set(disk)
+
+            def on_disk(self, url, ttl):
+                return url in self.disk
+
+            def get_image(self, url, **kw):
+                assert kw.get("keep") is False and kw.get("disk_ttl") == RD.PIECE_DISK_S
+                self.images.append(url)
+                self.disk.add(url)
+                return b""
+
+            def get_json(self, url, **kw):
+                return {"features": []}
+        http = Fetches()
+        m = self.manager(http)
+        cfg = config()
+        cfg["sources"]["tigerweb"] = {"enabled": True}
+        m.cfg = lambda: cfg
+        warmed = []
+        m.warm = lambda v: warmed.append(v.site)
+        home = View(32.8, -96.8, 120, 700, 450, source="site", site="KFWS")
+        spans = [120, 240, 480, 1360, 2700]
+        m.preload([home], spans, cfg)
+        st = m.preload_state
+        self.assertEqual(st["phase"], "done")
+        self.assertEqual(st["done"], st["total"])
+        self.assertEqual(len(http.images), len(set(http.images)))  # each piece once
+        self.assertEqual(st["total"], len(http.images))
+        self.assertEqual(warmed[0], "KFWS")                         # the radars nearest home, nearest first
+        qs = {}
+        for key in m._preload_pieces(home, [2700]):
+            qs.setdefault(key[3], set()).add(key[4:])
+        self.assertGreater(len(qs), 1)                              # the whole country, at each latitude's scale
+        xs = [i for ij in qs.values() for i, _j in ij]
+        q = min(qs)
+        r = 2.0 ** (q / RD.SCALE_STEPS)
+        west, east = RD.merc(38, -122)[0], RD.merc(38, -72)[0]
+        self.assertLessEqual(min(xs) * RD.PIECE * r - RD.WORLD / 2, west)
+        self.assertGreaterEqual((max(xs) + 1) * RD.PIECE * r - RD.WORLD / 2, east)
+        n = len(http.images)
+        m.preload([home], spans, cfg)                               # a later startup only checks
+        self.assertEqual(len(http.images), n)
+        self.assertEqual(m.preload_state["done"], m.preload_state["total"])
+
+    def test_the_preload_setting_and_the_app(self):
+        self.assertEqual(DEFAULTS["radar_preload"], "on")
+        fields = {f[1]: f for f in ST.FIELDS if f[0] == "fld"} if hasattr(ST, "FIELDS") else {}
+        if fields:
+            self.assertIn("radar_preload", fields)
+        from skydrop import app as A
+        calls = []
+
+        class Radar:
+            def get(self, view, m):
+                calls.append(("get", view.w))
+
+            def preload(self, views, spans):
+                calls.append(("preload", len(views), spans[0]))
+
+        class Term:
+            def size(self):
+                return (193, 53, 0, 0)
+
+        for want in ("on", "off"):
+            calls.clear()
+            fake = FakeApp(radar_preload=want)
+            fake.radar = Radar()
+            fake.term = Term()
+            fake.preload_at = 0.0
+            fake.gmode, fake.cell, fake.images, fake.radar_state["span"] = "pixels", (8, 16), None, 240
+            fake.fmt, fake.theme = types.SimpleNamespace(imp=True), T.Theme("classic", None)
+            fake.radar_state["lat"] = fake.radar_state["lon"] = None
+            A.App.preload_tick(fake, time.time())
+            time.sleep(0.1)
+            self.assertIsNone(fake.preload_at)                      # once
+            if want == "on":
+                self.assertEqual(calls[0][0], "get")                # the Radar screen's picture first
+                self.assertEqual(calls[-1][0], "preload")
+                self.assertEqual(calls[-1][2], 240)                 # the zoom in use first
+            else:
+                self.assertEqual(calls, [])
 
 
 if __name__ == "__main__":

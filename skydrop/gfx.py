@@ -40,6 +40,7 @@ def _transform(name):
 
 LANCZOS = _resample("LANCZOS")
 MESH = _transform("MESH")
+QUAD = _transform("QUAD")
 AFFINE = _transform("AFFINE")
 BICUBIC = _resample("BICUBIC")
 BILINEAR = _resample("BILINEAR")
@@ -224,6 +225,66 @@ def soft(layer, mask, color, alpha, blur, dx=0, dy=0):
 
 
 
+def quads(mesh):
+    """MESH data worked out for mesh_transform: each quad's box and the coefficients Pillow
+    computes from its corners (the same sums in the same order, so the same picture)."""
+    out = []
+    for box, q in mesh:
+        x0, y0, x1, y1 = box
+        a, b = 1.0 / (x1 - x0), 1.0 / (y1 - y0)
+        nwx, nwy, swx, swy, sex, sey, nex, ney = q[:8]
+        out.append((box, (nwx, (nex - nwx) * a, (swx - nwx) * b, (sex - swx - nex + nwx) * a * b,
+                          nwy, (ney - nwy) * a, (swy - nwy) * b, (sey - swy - ney + nwy) * a * b)))
+    return out
+
+
+_FAST_MESH = [None]       # not tried yet; then True, or False where this Pillow wants the public way
+
+
+def _core_mesh(img, size, qs, resample):
+    img.load()
+    out = Image.new(img.mode, size, 0)
+    core = out.im
+    fn = getattr(core, "transform2", None) or core.transform      # its name in older Pillows
+    src, how = img.im, int(QUAD)
+    for box, coeffs in qs:
+        fn(box, src, how, coeffs, resample, 1)
+    return out
+
+
+def _fast_mesh_ok():
+    if _FAST_MESH[0] is None:
+        ok = False
+        try:
+            src = Image.frombytes("L", (8, 8), bytes(range(0, 256, 4)))
+            mesh = [((0, 0, 5, 7), (0.5, 0.25, 1.0, 7.5, 6.2, 7.9, 7.1, 0.3)),
+                    ((5, 0, 9, 7), (7.1, 0.3, 6.2, 7.9, 3.0, 4.0, 2.0, 1.0))]
+            ok = all(_core_mesh(src, (9, 7), quads(mesh), rs).tobytes() ==
+                     src.transform((9, 7), MESH, mesh, rs).tobytes() for rs in (NEAREST, BILINEAR))
+        except Exception:
+            ok = False
+        _FAST_MESH[0] = ok
+    return _FAST_MESH[0]
+
+
+def mesh_transform(img, size, mesh, resample, qs=None):
+    """img.transform(size, MESH, mesh, resample), each band on its own (an 'LA' picture's two
+    bands are blended apart, not as colour and alpha). Quicker given qs = quads(mesh), worked
+    out once for a mesh drawn many times: Pillow's own loop works out each quad's coefficients
+    and checks its arguments on every call, a third of a radar frame's drawing. Checked once
+    against the public way, which is used wherever the two differ."""
+    if qs is not None and _fast_mesh_ok():
+        try:
+            return _core_mesh(img, size, qs, resample)
+        except Exception:
+            _FAST_MESH[0] = False
+    if img.mode == "LA" and resample != NEAREST:     # Pillow would blend these as colour and alpha
+        lum, alpha = img.split()
+        r, g, _b = Image.merge("RGB", (lum, alpha, alpha)).transform(size, MESH, mesh, resample).split()
+        return Image.merge("LA", (r, g))
+    return img.transform(size, MESH, mesh, resample)
+
+
 def png_bytes(img, level=1):
     buf = io.BytesIO()
     img.save(buf, format="PNG", compress_level=level)
@@ -327,8 +388,10 @@ def kitty_delete_placement(image_id, placement_id):
     return f"\x1b_Ga=d,d=i,i={image_id},p={placement_id},q=2\x1b\\"
 
 
-def kitty_delete_image(image_id):
-    return f"\x1b_Ga=d,d=I,i={image_id},q=2\x1b\\"
+def kitty_shrink(image_id):
+    """A single pixel sent into an id: the terminal frees the picture it held there. (Not d=I,
+    which in kitty frees every picture not on screen, not just this one.)"""
+    return f"\x1b_Ga=t,f=24,t=d,s=1,v=1,i={image_id},q=2;AAAA\x1b\\"
 
 
 KITTY_CLEAR_PLACEMENTS = "\x1b_Ga=d,d=a,q=2\x1b\\"
