@@ -293,7 +293,7 @@ FIELDS = [
     ("card", "gps", "GPS status", None, "Where the GPS says you are, how many satellites, and how it's going."),
     ("sub", "Time"),
     ("fld", "radar_tz", "Radar times", "choice:local,radar,utc",
-     "The time zone of radar times: your computer's, the radar's own, or UTC."),
+     "The time zone of radar times: local (the header's, your location's), the radar's own, or UTC."),
     ("fld", "radar_clock", "Radar clock", "choice:auto,12,24", "12- or 24-hour radar times; auto follows the header's clock."),
     ("sub", "Keys"),
     ("fld", "radar_keys", "Key layout", "choice:skydrop,wasd",
