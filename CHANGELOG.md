@@ -68,6 +68,8 @@ keys, and an alert list with every warning's text.
   TDWR list, each with its own switch in Settings > Data sources; the NWS county
   lists and IEM's warning texts and office list come through the NWS and IEM
   sources.
+* The .deb is the same file each time it is built from the same tree: every
+  file in it gets the release's time.
 
 ## 3.18.0
 

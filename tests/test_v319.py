@@ -3,15 +3,20 @@ saved in tests/data), a real Level 3 file, Open file for radar files and saved w
 (warntext), the GPS readers (a fake gpsd, NMEA through a pseudo terminal), the alarm's
 warning types and places (alerts.alarm_place, at_place, alarm_events), its own sound file,
 Settings > Radar's groups and new field types, the key layouts (skydrop, WASD, your own),
-loop frames that blend their layers, and nothing in the app naming another radar app."""
+loop frames that blend their layers, nothing in the app naming another radar app, and the
+.deb's file times."""
 
 import calendar
 import gzip
+import io
 import json
 import math
 import os
+import shutil
 import socket
+import subprocess
 import sys
+import tarfile
 import tempfile
 import threading
 import time
@@ -812,6 +817,30 @@ class TestTypesCard(unittest.TestCase):
         card.act("t", None)
         self.assertEqual(app.cfg["radar_warn_types"], "")
         self.assertEqual(card.chosen(), [])
+
+
+class TestDebTimes(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("dpkg-deb"), "needs dpkg-deb")
+    def test_every_file_in_the_deb_has_the_release_time(self):
+        sys.path.insert(0, os.path.join(ROOT, "tools"))
+        import build_release
+        out = tempfile.mkdtemp(prefix="sd-deb-")
+        old = os.environ.get("SOURCE_DATE_EPOCH")
+        os.environ["SOURCE_DATE_EPOCH"] = "4102444800"   # later than now: dpkg-deb leaves times alone
+        try:
+            deb = build_release.build_deb(out, VERSION)
+            times = set()
+            for part in ("--fsys-tarfile", "--ctrl-tarfile"):
+                data = subprocess.run(["dpkg-deb", part, deb], check=True, capture_output=True).stdout
+                with tarfile.open(fileobj=io.BytesIO(data)) as tar:
+                    times |= {m.mtime for m in tar.getmembers()}
+        finally:
+            if old is None:
+                os.environ.pop("SOURCE_DATE_EPOCH", None)
+            else:
+                os.environ["SOURCE_DATE_EPOCH"] = old
+            shutil.rmtree(out, ignore_errors=True)
+        self.assertEqual(times, {4102444800})
 
 
 if __name__ == "__main__":
