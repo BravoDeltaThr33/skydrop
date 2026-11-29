@@ -27,22 +27,22 @@ cool colors for dry air to warm ones for humid air.
   place names come from a wider area that the next views reuse; a site radar's
   frames are drawn one after another, which is quicker than all at once; and a
   picture is put on the screen the moment it's ready.
-* **Far zooms and long drags.** Zooming from the whole country into a town
-  (West Kentucky, say) or dragging the map across the country left the map
-  empty for 2 to 4 seconds on a site radar. The picture from before now stays
-  on screen, moved and zoomed, also when the map moves on to another radar (the
-  wheel keeps zooming at the mouse); the new radar's picture follows in half a
-  second to a second and its loop a second or two later (4 to 5 seconds
-  before). While the wheel turns, the radar nearest the place it zooms on gets
-  its whole loop fetched, newest scan first and ahead of the radars the map
-  passes on the way; under a drag the radar gets its newest scan. The picture
-  starts the moment the map rests instead of at the next redraw, and each scan
-  is drawn in half the time, the same picture (the steps that bend the radar's
-  circles onto the map go to Pillow worked out, once per view). Work for a
-  view already left stops at once (downloads, drawing, storm cells); a scan
-  wanted twice at once is read once; the check of which products a radar has
-  waits until the map rests; storm cells, the nowcast and warnings come beside
-  the loop's scans, and a slow storm-cell server no longer holds the loop back.
+* **Far zooms and long drags.** Zooming from the whole country into a town or
+  dragging the map across the country left the map empty for 2 to 4 seconds on
+  a site radar. The picture from before now stays on screen, moved and zoomed,
+  also when the map moves on to another radar (the wheel keeps zooming at the
+  mouse); the new radar's picture follows in half a second to a second and its
+  loop a second or two later (4 to 5 seconds before). While the wheel turns,
+  the radar nearest the place it zooms on gets its whole loop fetched, newest
+  scan first and ahead of the radars the map passes on the way; under a drag
+  the radar gets its newest scan. The picture starts the moment the map rests
+  instead of at the next redraw, and each scan is drawn in half the time, the
+  same picture (the steps that bend the radar's circles onto the map go to
+  Pillow worked out, once per view). Work for a view already left stops at
+  once (downloads, drawing, storm cells); a scan wanted twice at once is read
+  once; the check of which products a radar has waits until the map rests;
+  storm cells, the nowcast and warnings come beside the loop's scans, and a
+  slow storm-cell server no longer holds the loop back.
 * **Kept connections.** Requests to the same server go over one connection
   instead of opening a new one (and its encryption handshake) each time: each
   map piece, listing or scan after the first comes 0.1 to 0.3 seconds sooner.
