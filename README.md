@@ -223,8 +223,8 @@ One radar at a time, at full resolution: a NEXRAD (WSR-88D) or an airport TDWR.
 
 * **Map settings**: the radar site (`◀` `▶` step through the nearest; *Auto*
   follows the one nearest the map's middle; *Home* and the ★ starred ones; the
-  Sites card lists them all), site radar or the national mosaic, smoothing and
-  opacity.
+  Sites card lists them all), site radar or the national mosaic (NOAA's, in
+  cells of about a kilometer, read back to dBZ), smoothing and opacity.
 * **Products** (`p` `P`): Level 3's REF reflectivity, VEL velocity, SRM
   storm-relative velocity, SW spectrum width, CC correlation coefficient, ZDR
   differential reflectivity, KDP specific differential phase, HC hydrometeor

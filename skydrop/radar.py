@@ -38,6 +38,12 @@ L3_ARCHIVE_START = 1583020800      # 2020-03-01: the Level 3 bucket's history be
 CONUS = (-127.0, 22.0, -64.0, 51.0)
 ZOOMS = [15, 30, 60, 120, 240, 480, 960]   # miles across
 FILE_MAX = 200 * 1024 * 1024               # an opened radar file can't be bigger than this
+WORLD = 2 * math.pi * R                    # Web Mercator, edge to edge (meters)
+SCALE_STEPS = 32        # map scales per doubling: every view snaps to one, so map pieces drawn at it fit any view
+PIECE = 512             # the map's lines come in pieces of 512 x 512 pixels, kept for the next view
+PIECE_WORKERS = 16      # pieces downloaded at once
+PIECE_BYTES = 64 * 1024 * 1024
+GRID_BYTES = 128 * 1024 * 1024             # mosaic pictures kept (on their own lon/lat grid)
 
 
 def pmap(fn, items, workers=4):
@@ -134,7 +140,8 @@ class View:
         # the map's colors follow the theme: (top, bottom, water, counties, roads, states, glow, tile tint)
         self.mapcolors = tuple(tuple(c) for c in (mapcolors or MAP_COLORS))
         self.cx, self.cy = merc(lat, lon)
-        self.mpp = span_mi * 1609.344 / self.w / max(0.2, math.cos(math.radians(lat)))
+        mpp = span_mi * 1609.344 / self.w / max(0.2, math.cos(math.radians(lat)))
+        self.mpp = 2.0 ** (round(math.log2(mpp) * SCALE_STEPS) / SCALE_STEPS)   # within 1.1% of span_mi
         self.mpp_y = self.mpp * yscale
         self.mi_per_px = span_mi / self.w
         self._extents()
@@ -301,6 +308,10 @@ class Result:
         self.attrib_box = None    # the map credit's box (pixels)
         self.patches = []         # [(box, the map under it)]: a moved picture redraws its time card and credit
         self.file = None          # an opened file: {path, name, kind, site, lat, lon, time, product}
+        self.grids = []           # the mosaic behind each frame on its own grid (hover reads dBZ from it)
+        self.levels = {}          # time -> the mosaic's levels in the picture (the nowcast reads them once)
+        self.base_waiting = []    # map pieces still downloading when this was drawn
+        self.base_have = 0        # map pieces drawn (the picture changes when more come)
 
     def nbytes(self):
         return sum(img.size[0] * img.size[1] * 3 for _t, img in self.frames)
@@ -405,6 +416,200 @@ def dbz_map(img, maxdim=200):
 
 
 # ----------------------------------------------------------------------------
+# national mosaics on their own lon/lat grid
+# ----------------------------------------------------------------------------
+
+# (west, north, cell size in degrees, columns, rows) of each mosaic's grid
+MRMS_GRID = (-130.0, 55.0, 0.01, 7000, 3500)     # NOAA MRMS (opengeo)
+IEM_GRID = (-126.0, 50.0, 0.005, 12000, 5400)    # IEM NEXRAD composite
+
+# MRMS reflectivity colours back to dBZ: the ramp the layer is drawn with (its legend up to
+# 37.5 dBZ and above 52, and the colours its pictures carry in between), read in 0.5 dBZ steps.
+_MRMS_RAMP = ((-30.0, (141, 129, 127)), (-27.3, (141, 129, 127)), (-22.3, (151, 146, 84)),
+              (-12.3, (210, 212, 180)), (-5.7, (167, 173, 180)), (-1.9, (143, 152, 180)), (3.5, (93, 114, 166)),
+              (7.6, (68, 96, 160)), (12.6, (94, 174, 206)), (17.6, (81, 214, 159)), (22.6, (14, 213, 20)),
+              (27.8, (11, 134, 15)), (32.5, (9, 95, 9)), (37.5, (255, 226, 0)), (42.5, (255, 177, 0)),
+              (47.5, (255, 0, 0)), (48.0, (247, 0, 0)), (51.5, (193, 0, 0)), (52.0, (185, 0, 0)),
+              (52.5, (162, 16, 17)), (57.4, (177, 0, 0)), (57.5, (255, 253, 255)), (62.4, (228, 119, 252)),
+              (63.4, (232, 116, 253)), (67.4, (255, 117, 255)), (67.5, (171, 0, 252)), (72.4, (91, 0, 211)),
+              (80.0, (91, 0, 211)))
+_MRMS_STEPS = 221                                # -30 to 80 dBZ
+_mrms_ref = []                                   # [(rgb, level)] of every step
+_mrms_level = {}                                 # colour -> level, as read so far
+_OPAQUE = [0] * 128 + [255] * 128
+_ECHO = [0] + [255] * 255
+_HOLE = [255] + list(range(1, 256))
+
+
+def level_dbz(level):
+    """dBZ of a mosaic level (as Level 3 reflectivity: 0 no echo, else 2 + 2 * (dBZ + 32))."""
+    return (level - 2) / 2.0 - 32.0 if level and level >= 2 else None
+
+
+_LEVEL_WET = [0] * 256       # level -> dBZ for the nowcast's wet map (18 dBZ and up)
+for _lv in range(2, 256):
+    _d = level_dbz(_lv)
+    _LEVEL_WET[_lv] = min(80, int(_d)) if _d >= 18 else 0
+
+
+def _ramp(d):
+    pts = _MRMS_RAMP
+    if d <= pts[0][0]:
+        return pts[0][1]
+    for (d0, c0), (d1, c1) in zip(pts, pts[1:]):
+        if d <= d1:
+            t = (d - d0) / (d1 - d0) if d1 > d0 else 1.0
+            return tuple(int(round(a + (b - a) * t)) for a, b in zip(c0, c1))
+    return pts[-1][1]
+
+
+def _mrms_level_of(rgb):
+    """The level of the step whose colour is nearest this one."""
+    hit = _mrms_level.get(rgb)
+    if hit is None:
+        if not _mrms_ref:
+            _mrms_ref.extend((_ramp(-30.0 + 0.5 * p), 6 + p) for p in range(_MRMS_STEPS))   # -30 dBZ is level 6
+        hit = min(_mrms_ref, key=lambda e: sum((a - b) ** 2 for a, b in zip(e[0], rgb)))[1]
+        if len(_mrms_level) < 20000:
+            _mrms_level[rgb] = hit
+    return hit
+
+
+def mrms_levels(img):
+    """An MRMS reflectivity picture (RGBA) as levels ('L'). Its pictures carry about 150 colours,
+    so a palette of the picture's own colours (max coverage) holds each exactly."""
+    idx = img.convert("RGB").quantize(colors=256, method=1)
+    pal = idx.getpalette() or []
+    lut = [_mrms_level_of(tuple(pal[3 * i:3 * i + 3])) if 3 * i + 2 < len(pal) else 0 for i in range(256)]
+    lv = gfx.Image.frombytes("L", img.size, idx.tobytes()).point(lut)
+    return gfx.ImageChops.darker(lv, img.getchannel("A").point(_OPAQUE))
+
+
+class _GridLevels:
+    """What palettes.lut needs to colour mosaic levels."""
+    values = [None, None] + [level_dbz(i) for i in range(2, 256)]
+    code = 0
+    rf_level = None
+
+
+class Grid:
+    """A box of a national mosaic on its own lon/lat grid: levels ('L') or colours ('RGBA'),
+    with the box's west and north edges and the cell size (degrees)."""
+    __slots__ = ("img", "west", "north", "cell")
+
+    def __init__(self, img, west, north, cell):
+        self.img, self.west, self.north, self.cell = img, west, north, cell
+
+    def nbytes(self):
+        return self.img.size[0] * self.img.size[1] * len(self.img.getbands())
+
+    def level_at(self, lat, lon):
+        """The level of the cell holding this point (None off the box, or for colours)."""
+        if self.img.mode != "L":
+            return None
+        x = int(math.floor((lon - self.west) / self.cell))
+        y = int(math.floor((self.north - lat) / self.cell))
+        if 0 <= x < self.img.size[0] and 0 <= y < self.img.size[1]:
+            return self.img.getpixel((x, y))
+        return None
+
+    def mesh(self, view, strip=16):
+        """MESH data drawing this box into a north-up view (the rows follow Mercator in strips)."""
+        c0 = (math.degrees(view.x0 / R) - self.west) / self.cell
+        c1 = (math.degrees(view.x1 / R) - self.west) / self.cell
+        ys = list(range(0, view.h, strip)) + [view.h]
+        rows = [(self.north - inv_merc(0.0, view.y1 - y * view.mpp_y)[0]) / self.cell for y in ys]
+        return [((0, ys[k], view.w, ys[k + 1]), (c0, rows[k], c0, rows[k + 1], c1, rows[k + 1], c1, rows[k]))
+                for k in range(len(ys) - 1)]
+
+    def render(self, view, lut=None, smooth=True):
+        """(RGBA picture for a north-up view, its levels or None). Smooth blends values, not
+        colours: between echoes the values glide, and an echo's edge follows its cells' outline
+        with the corners rounded (half the blend of echo and none) instead of stair steps."""
+        size, mesh = (view.w, view.h), self.mesh(view)
+        if not smooth:
+            out = self.img.transform(size, gfx.MESH, mesh, gfx.NEAREST)
+            return (nexrad.colorize(out, lut), out) if out.mode == "L" else (out, None)
+        echo = self.img.point(_ECHO) if self.img.mode == "L" else self.img.getchannel("A").point(_OPAQUE)
+        cover = echo.transform(size, gfx.MESH, mesh, gfx.BILINEAR)
+        cpx = self.cell / max(1e-9, math.degrees((view.x1 - view.x0) / R) / view.w)   # a cell, in pixels
+        if cpx >= 3:      # big cells: round the outline's corners too
+            cover = cover.filter(gfx.ImageFilter.GaussianBlur(0.3 * cpx))
+        cover = cover.point(_OPAQUE)
+        if self.img.mode == "L":
+            lv = self.img
+            # cells without echo take their weakest neighbour's value, so edges don't fade to -32 dBZ
+            weak = lv.point(_HOLE).filter(gfx.ImageFilter.MinFilter(3))
+            vals = gfx.Image.composite(lv, weak, echo).transform(size, gfx.MESH, mesh, gfx.BILINEAR)
+            levels = gfx.ImageChops.darker(vals, cover)
+            return nexrad.colorize(levels, lut), levels
+        # colours (precipitation type, other mosaics): blended with their alpha, the same outline
+        out = self.img.convert("RGBa").transform(size, gfx.MESH, mesh, gfx.BILINEAR).convert("RGBA")
+        out.putalpha(cover)
+        return out, None
+
+
+def grid_box(view, grid, margin=0.25):
+    """What to fetch of a mosaic's grid for a north-up view: (k, cell size, box, need). The
+    grid is thinned 2**k times (k = 0 unless the view's pixels are coarser than the cells);
+    box (col0, row0, col1, row1) is the view and a margin, snapped to 64 cells so views near
+    each other ask for the same box; need is the part the view itself covers. None off the grid."""
+    west, north, cell0, cols0, rows0 = grid
+    lo0, la0, lo1, la1 = view.lonlat_bounds()
+    f = (lo1 - lo0) / max(1, view.w) / cell0
+    k = 0 if f <= 1 else min(3, int(math.ceil(math.log2(f) - 1e-6)))
+    cell = cell0 * 2 ** k
+    cols, rows = cols0 >> k, rows0 >> k
+    need = ((lo0 - west) / cell, (north - la1) / cell, (lo1 - west) / cell, (north - la0) / cell)
+    if need[2] <= 0 or need[3] <= 0 or need[0] >= cols or need[1] >= rows:
+        return None
+    mx, my = (need[2] - need[0]) * margin, (need[3] - need[1]) * margin
+    if max(need[2] - need[0] + 2 * mx, need[3] - need[1] + 2 * my) > 3800:
+        mx = my = 0.0
+    box = (max(0, int(math.floor((need[0] - mx) / 64)) * 64), max(0, int(math.floor((need[1] - my) / 64)) * 64),
+           min(cols, int(math.ceil((need[2] + mx) / 64)) * 64), min(rows, int(math.ceil((need[3] + my) / 64)) * 64))
+    need = (max(0, int(math.floor(need[0]))), max(0, int(math.floor(need[1]))),
+            min(cols, int(math.ceil(need[2]))), min(rows, int(math.ceil(need[3]))))
+    return k, cell, box, need
+
+
+class _Job:
+    """fn(*args) on a daemon thread; result() waits for it and returns it (or raises its error)."""
+
+    def __init__(self, fn, *args):
+        self._out = (False, RuntimeError("not finished"))
+        self._thread = threading.Thread(target=self._run, args=(fn, args), daemon=True)
+        self._thread.start()
+
+    def _run(self, fn, args):
+        try:
+            self._out = (True, fn(*args))
+        except Exception as e:  # handed to whoever waits for it
+            self._out = (False, e)
+
+    def result(self):
+        self._thread.join()
+        ok, value = self._out
+        if not ok:
+            raise value
+        return value
+
+
+def _pieces(view, scale):
+    """The map pieces under a north-up view at scale (1, or 2 for text pictures): the scale's
+    step, the view's top-left pixel and size in the pieces' pixels, and the pieces' (i, j)."""
+    q = int(round(math.log2(view.mpp / scale) * SCALE_STEPS))
+    r = 2.0 ** (q / SCALE_STEPS)
+    px0 = int(round((view.x0 + WORLD / 2) / r))
+    py0 = int(round((WORLD / 2 - view.y1) / r))
+    pw, ph = int(round(view.w * scale)), int(round(view.h * view.yscale * scale))
+    rows = int(WORLD / (PIECE * r)) + 1
+    ij = [(i, j) for i in range(px0 // PIECE, (px0 + pw - 1) // PIECE + 1)
+          for j in range(max(0, py0 // PIECE), min(rows, (py0 + ph - 1) // PIECE + 1))]
+    return q, px0, py0, pw, ph, ij
+
+
+# ----------------------------------------------------------------------------
 # the manager
 # ----------------------------------------------------------------------------
 
@@ -440,8 +645,24 @@ class RadarManager:
         self.l2_index = OrderedDict()      # volume url/key -> {moment: [angles]}, vcp
         self.hold_until = 0.0              # no new pictures until then (the map is moving)
         self._preview = None               # (view key, Result) shown while that view is drawn
+        self._standin = None               # (view key, the map from pieces here) filling a preview's edges
+        self._standin_want = None          # the view a stand-in map is wanted for next
         self._file = None                  # ((path, (size, mtime)), bytes) of the radar file open
         self.opened = []                   # the warnings of an opened warning text (Open file)
+        # the map's lines in pieces (see _basemap): key -> 'L' ink, or None for a blank piece
+        self.piece_lock = threading.Lock()
+        self.piece_ready = threading.Condition(self.piece_lock)
+        self.pieces = OrderedDict()
+        self.piece_bytes = 0
+        self.piece_queue = []              # [(key, url)] waiting, most wanted first
+        self.piece_busy = set()            # keys queued or downloading
+        self.piece_failed = {}             # key -> when its download failed
+        self.piece_error = ""
+        self.piece_workers = 0
+        self.piece_scales = {}             # (service, layers, dpi) -> scale steps with pieces here
+        self.grid_lock = threading.Lock()
+        self.grids = OrderedDict()         # (source, layer, time, k, box) -> Grid of a national mosaic
+        self.grid_bytes = 0
 
     def cfg(self):
         return self.store.cfg_copy()
@@ -521,6 +742,18 @@ class RadarManager:
             for box, patch in old.patches:
                 img.paste(patch, box[:2])
         frame = view.turn(img, ov, smooth, fill=view.mapcolors[1])
+        filled = False
+        if view.mode != "ascii" and not self._covers(ov, view):
+            # the old picture leaves part of this view empty: fill it with the map from pieces here
+            # (not in text mode, which tells echoes from the map by the plain map in p.base)
+            st = self._standin
+            if st is not None and st[0] == key:
+                cover = gfx.Image.new("L", (ov.w, ov.h), 255).transform(
+                    (view.w, view.h), gfx.AFFINE, view.affine_to(ov), gfx.NEAREST, fillcolor=0)
+                frame = gfx.Image.composite(frame.convert("RGB"), st[1].convert("RGB"), cover)
+                filled = True
+            else:
+                self._want_standin(view)
         p.base = view.turn(old.base, ov, False, fill=view.mapcolors[1]) if old.base is not None else None
         p.l3_frames = old.l3_frames[idx:idx + 1] if old.l3_frames else []
         p.labels = [(n, *move(x, y), a) for n, x, y, a in old.labels]
@@ -538,9 +771,64 @@ class RadarManager:
             self._attribution(frame, view, p)
             frame = frame.convert("RGB")
         p.frames = [(t, frame)]
-        p.sig = hashlib.md5(repr((old.sig, key)).encode()).hexdigest()[:16]
+        p.sig = hashlib.md5(repr((old.sig, key, filled)).encode()).hexdigest()[:16]
         self._preview = (key, p)
         return p
+
+    @staticmethod
+    def _covers(old, view):
+        """True when a picture of view `old` covers all of `view`."""
+        pts = [old.merc_to_px(*view.px_to_merc(x, y)) for x, y in ((0, 0), (view.w, 0), (0, view.h), (view.w, view.h))]
+        return all(-0.5 <= x <= old.w + 0.5 and -0.5 <= y <= old.h + 0.5 for x, y in pts)
+
+    def _want_standin(self, view):
+        """Draw the map for this view from the pieces here, on a thread (the newest view wins)."""
+        if view.basemap not in ("classic", "plain"):
+            return
+        with self.lock:
+            busy = self._standin_want is not None
+            self._standin_want = view
+        if not busy:
+            threading.Thread(target=self._standin_worker, daemon=True).start()
+
+    def _standin_worker(self):
+        while True:
+            with self.lock:
+                view = self._standin_want
+            try:
+                img = self._standin_map(view)
+            except Exception:  # a stand-in is only a nicety
+                img = None
+            with self.lock:
+                if img is not None:
+                    self._standin = (view.key(), img)
+                    if self._preview is not None and self._preview[0] == view.key():
+                        self._preview = None      # draw the preview again, filled
+                    self.version += 1
+                if self._standin_want is view:
+                    self._standin_want = None
+                    return
+
+    def _standin_map(self, view):
+        """The map for a view from the pieces already here (any scale), or None: no downloads."""
+        car = view.carrier()
+        small = car.mode != "pixels"
+        q, px0, py0, pw, ph, ij = _pieces(car, 2 if small else 1)
+        lines = self._map_lines(car, small)
+        with self.piece_lock:
+            if not any(self.piece_scales.get((svc, lay, dpi)) for svc, lay, dpi, *_r in lines):
+                return None
+        h = car.h
+        top, bot = car.mapcolors[0], car.mapcolors[1]
+        grad = gfx.Image.new("RGBA", (1, h))
+        grad.putdata([blend(top, bot, y / max(1, h - 1)) + (255,) for y in range(h)])
+        img = grad.resize((car.w, h), gfx.NEAREST)
+        for svc, lay, dpi, rgb, strength, glow in lines:
+            ink = self._stitch(car, (svc, lay, dpi), q, px0, py0, pw, ph, ij)
+            if glow:
+                img.alpha_composite(self._tint(ink.filter(gfx.ImageFilter.MaxFilter(3)), car.mapcolors[6], 0.3))
+            img.alpha_composite(self._tint(ink, rgb, strength))
+        return view.turn(img, car, fill=car.mapcolors[1])
 
     def site_refresh_s(self):
         """Site radar checks for a new scan at the app's refresh interval."""
@@ -578,8 +866,8 @@ class RadarManager:
         with self.lock:
             have = key in self.results
             gen = self.gen if gen is None else gen
-        if view.source == "site" and not have and not view.mini and view.frames > 1:
-            # First look at this product: show the newest scan right away, then the loop.
+        if not have and not view.mini and view.frames > 1:
+            # A new map or product: show the newest scan right away, then the loop.
             self._build_once(view, snap, quick=True, gen=gen)
         self._build_once(view, snap, gen=gen)
 
@@ -591,17 +879,21 @@ class RadarManager:
             tables = cfg.get("radar_tables") if isinstance(cfg.get("radar_tables"), dict) else {}
             palettes.configure(tables, lambda u: self.http.get_text(u, ttl=3600, disk_ttl=7 * 86400))
             car = view.carrier()          # a turned map is cut from a north-up one
-            self.status = "Loading map…"
-            base = view.turn(self._basemap(car, cfg, res), car)
+            # the map, the places to label it with and the radar load at the same time
             self.status = "Loading radar…"
+            mapjob = _Job(self._basemap, car, cfg, res, 0.8 if quick else 2.5, quick)
+            placejob = _Job(self._places, view, cfg) if view.labels and view.shows("labels") else None
             if view.source == "site":
                 frames = self._site_frames(view, cfg, res, limit=1 if quick else None)
                 if view.cells and not view.mini and not view.opt("file", ""):
                     self._storm_cells(view, cfg, res)
             else:
-                frames = self._radar_frames(car, cfg, res)
-                res.analysis = self._analyze(car, frames, snap)
+                frames = self._radar_frames(car, cfg, res, limit=1 if quick else None)
+                res.analysis = self._analyze(car, frames, snap, res.levels)
+                res.levels = {}
                 frames = [(t, view.turn(img, car)) for t, img in frames]
+            self.status = "Loading map…"
+            base = view.turn(mapjob.result(), car)
             res.empty = not frames
             times = [t for t, _ in frames]
             sat = {}
@@ -612,7 +904,8 @@ class RadarManager:
             rr = 8 if view.mode == "pixels" else 0.9
             boxes = [(mx - rr * (1 if view.mode == "pixels" else cw), my - rr * (1 if view.mode == "pixels" else ch),
                       mx + rr * (1 if view.mode == "pixels" else cw), my + rr * (1 if view.mode == "pixels" else ch))]
-            if view.labels and view.shows("labels"):
+            if placejob is not None:
+                placejob.result()
                 res.labels = self._place_labels(view, cfg, boxes)
             if view.stations and view.shows("labels"):
                 res.temps = self._station_temps(view, snap, boxes)
@@ -671,7 +964,7 @@ class RadarManager:
                 if self.gen != gen:
                     res.built_at = 0.0     # invalidated while building (a new warning): build again now
             sig.update(repr((key, res.labels, [(round(x), round(y), round(t, 1)) for x, y, t, _s in res.temps],
-                             res.warn_boxes, res.radar_src, res.base_src,
+                             res.warn_boxes, res.radar_src, res.base_src, res.base_have,
                              [round(t) for t, _i in frames], res.marks,
                              sorted((k, len(v)) for k, v in res.warn_hits.items()))).encode())
             res.sig = sig.hexdigest()[:16]
@@ -687,6 +980,11 @@ class RadarManager:
             self.status = ""
             self.last_error = ""
             LOG.resolve("radar")
+            if not quick:
+                if res.base_waiting:
+                    threading.Thread(target=self._redraw_when_pieces, args=(key, res, res.base_waiting),
+                                     daemon=True).start()
+                self._prefetch_ring(car, cfg)
         except Exception as e:  # keep the old result; report the problem; retry in a minute
             self.last_error = f"{type(e).__name__}: {e}"
             self.status = f"Radar problem: {e}"
@@ -1091,43 +1389,214 @@ class RadarManager:
         return crop.resize((view.w, view.h), gfx.LANCZOS)
 
     # -- map ----------------------------------------------------------------------
-    def _tiger(self, view, cfg, service, layers, scale=1, dpi=96):
-        # ArcGIS keeps pixels square (it widens the extent otherwise), so ask
-        # for square pixels and squash afterwards when cells aren't square.
-        base = S.url(cfg, "tigerweb")
-        w, h = int(view.w * scale), int(round(view.h * view.yscale * scale))
-        url = (f"{base}/arcgis/rest/services/TIGERweb/{service}/MapServer/export?bbox={view.bbox()}"
-               f"&bboxSR=3857&imageSR=3857&size={w},{h}&layers=show:{layers}&format=png32&transparent=true"
-               f"&dpi={dpi}&f=image")
-        img = self._img(url, ttl=86400 * 7, disk_ttl=86400 * 30)
-        if img.size != (view.w, view.h):
-            img = img.resize((view.w, view.h), gfx.LANCZOS)
-        return img
+    # The map's lines (water, counties, roads, states) are TIGERweb drawings in pieces of
+    # PIECE x PIECE pixels on a grid fixed to the world at one of SCALE_STEPS scales per doubling
+    # (every view snaps to one). A view stitches the pieces under it, so a moved map only
+    # downloads the pieces it didn't have, and all of them download at the same time.
+    def _piece_url(self, cfg, key):
+        service, layers, dpi, q, i, j = key
+        r = 2.0 ** (q / SCALE_STEPS)
+        x0, y1 = -WORLD / 2 + i * PIECE * r, WORLD / 2 - j * PIECE * r
+        return (f"{S.url(cfg, 'tigerweb')}/arcgis/rest/services/TIGERweb/{service}/MapServer/export"
+                f"?bbox={x0:.2f},{y1 - PIECE * r:.2f},{x0 + PIECE * r:.2f},{y1:.2f}&bboxSR=3857&imageSR=3857"
+                f"&size={PIECE},{PIECE}&layers=show:{layers}&format=png32&transparent=true&dpi={dpi}&f=image")
 
-    @staticmethod
-    def _tint(img, rgb, strength=1.0):
-        a = img.getchannel("A")
-        if strength != 1.0:
-            a = a.point(lambda v: int(v * strength))
-        out = gfx.Image.new("RGBA", img.size, rgb + (0,))
-        out.putalpha(a)
+    def _want_pieces(self, cfg, keys, urgent=True):
+        """Start downloading the pieces not here yet: urgent ones ahead of the queue; the others
+        (around the view) behind it, in place of any still waiting from an earlier view."""
+        now = time.time()
+        with self.piece_lock:
+            if urgent:        # wanted now: ones waiting behind the queue move to its front
+                want = set(keys)
+                ahead = [(k, u, True) for k, u, g in self.piece_queue if not g and k in want]
+                if ahead:
+                    self.piece_queue = [j for j in self.piece_queue if j[2] or j[0] not in want]
+            else:
+                ahead = []
+                stale = [k for k, _u, g in self.piece_queue if not g]
+                self.piece_queue = [j for j in self.piece_queue if j[2]]
+                self.piece_busy.difference_update(stale)
+            jobs = [(k, self._piece_url(cfg, k), urgent) for k in keys
+                    if k not in self.pieces and k not in self.piece_busy and now - self.piece_failed.get(k, 0) > 60]
+            self.piece_busy.update(k for k, _u, _g in jobs)
+            self.piece_queue = ahead + jobs + self.piece_queue if urgent else self.piece_queue + jobs
+            while self.piece_workers < PIECE_WORKERS and self.piece_workers < len(self.piece_queue):
+                self.piece_workers += 1
+                threading.Thread(target=self._piece_worker, daemon=True).start()
+
+    def _piece_worker(self):
+        while True:
+            with self.piece_lock:
+                if not self.piece_queue:
+                    self.piece_workers -= 1
+                    return
+                key, url, _urgent = self.piece_queue.pop(0)
+            ink, err = None, None
+            try:
+                ink = self._img(url, ttl=86400 * 7, disk_ttl=86400 * 30).getchannel("A")
+                if ink.size != (PIECE, PIECE):
+                    ink = ink.resize((PIECE, PIECE), gfx.LANCZOS)
+                if ink.getbbox() is None:
+                    ink = None        # nothing drawn here
+            except Exception as e:  # a failed piece leaves a gap; asked for again in a minute
+                err = e
+            with self.piece_lock:
+                self.piece_busy.discard(key)
+                if err is None:
+                    old = self.pieces.pop(key, None)
+                    self.piece_bytes += (PIECE * PIECE if ink is not None else 0) - \
+                        (PIECE * PIECE if old is not None else 0)
+                    self.pieces[key] = ink
+                    self.piece_scales.setdefault(key[:3], set()).add(key[3])
+                    while self.pieces and self.piece_bytes > PIECE_BYTES:
+                        _k, gone = self.pieces.popitem(last=False)
+                        self.piece_bytes -= PIECE * PIECE if gone is not None else 0
+                else:
+                    self.piece_failed[key] = time.time()
+                    self.piece_error = str(err)
+                    if len(self.piece_failed) > 2000:
+                        self.piece_failed.clear()
+                self.piece_ready.notify_all()
+
+    def _await_pieces(self, keys, until):
+        """Wait until every piece is here (or has failed), or until `until`: the keys still coming."""
+        with self.piece_lock:
+            while True:
+                waiting = [k for k in keys if k in self.piece_busy]
+                left = until - time.time()
+                if not waiting or left <= 0:
+                    return waiting
+                self.piece_ready.wait(min(0.2, left))
+
+    def _redraw_when_pieces(self, key, res, keys):
+        """Draw a map again once the pieces it went without have come."""
+        self._await_pieces(keys, time.time() + 60)
+        with self.lock:
+            if self.results.get(key) is res:
+                res.built_at = 0.0
+                self.version += 1
+
+    def _map_lines(self, view, small):
+        """(service, layers, dpi, colour, strength, glow) of the TIGERweb lines on this map."""
+        _top, _bot, c_water, c_county, c_road, c_state, _glow, _tint = view.mapcolors
+        out = []
+        if view.basemap in ("classic", "plain"):
+            out.append(("Hydro", "1", 96, c_water, 0.9, False))
+        out.append(("tigerWMS_Current", "82", 96 if small else 64, c_county, 0.7 if small else 0.9, False))
+        if view.span_mi <= 600:
+            out.append(("Transportation", "0,1,2", 96 if small else 72, c_road, 0.85 if small else 0.95, False))
+        out.append(("tigerWMS_Current", "80", 96 if small else 72, c_state, 1.0, not small))
         return out
 
-    def _basemap(self, view, cfg, res):
+    def _prefetch_ring(self, view, cfg):
+        """Download the pieces just outside the view, so the next move finds them here."""
+        small = view.mode != "pixels"
+        in_us = view.in_conus() or (view.lat > 17 and view.lon < -60)
+        if not (S.enabled(cfg, "tigerweb") and in_us):
+            return
+        q, _px0, _py0, _pw, _ph, ij = _pieces(view, 2 if small else 1)
+        if not ij:
+            return
+        i0, i1 = min(i for i, _j in ij), max(i for i, _j in ij)
+        j0, j1 = min(j for _i, j in ij), max(j for _i, j in ij)
+        ring = [(i, j) for i in range(i0 - 1, i1 + 2) for j in range(max(0, j0 - 1), j1 + 2)
+                if not (i0 <= i <= i1 and j0 <= j <= j1)]
+        self._want_pieces(cfg, [(svc, lay, dpi, q, i, j) for svc, lay, dpi, *_r in self._map_lines(view, small)
+                                for i, j in ring], urgent=False)
+
+    def _stitch(self, view, key0, q, px0, py0, pw, ph, ij, standin=True):
+        """One line layer under the view: the pieces' ink pasted together ('L', the view's size).
+        Where a piece isn't here, the same place drawn at another scale stands in (standin)."""
+        ink = gfx.Image.new("L", (pw, ph), 0)
+        with self.piece_lock:
+            got, missing = [], []
+            for i, j in ij:
+                k = key0 + (q, i, j)
+                if k in self.pieces:
+                    self.pieces.move_to_end(k)
+                    got.append((i, j, self.pieces[k]))
+                else:
+                    missing.append((i, j))
+        for i, j, piece in got:
+            if piece is not None:
+                ink.paste(piece, (i * PIECE - px0, j * PIECE - py0))
+        if (pw, ph) != (view.w, view.h):
+            ink = ink.resize((view.w, view.h), gfx.LANCZOS)
+        alt = self._alt_ink(view, key0, q) if missing and standin else None
+        if alt is not None:
+            sx, sy = view.w / float(pw), view.h / float(ph)
+            for i, j in missing:
+                box = (max(0, int((i * PIECE - px0) * sx)), max(0, int((j * PIECE - py0) * sy)),
+                       min(view.w, int(math.ceil(((i + 1) * PIECE - px0) * sx))),
+                       min(view.h, int(math.ceil(((j + 1) * PIECE - py0) * sy))))
+                if box[2] > box[0] and box[3] > box[1]:
+                    ink.paste(alt.crop(box), box[:2])
+        return ink
+
+    def _alt_ink(self, view, key0, q, cover=0.6):
+        """A line layer under the view from pieces at the nearest other scale that has most of
+        them here (resized: the lines a little thinner or thicker), or None."""
+        with self.piece_lock:
+            scales = sorted((s for s in self.piece_scales.get(key0, ()) if s != q), key=lambda s: abs(s - q))
+        for q2 in scales[:4]:
+            if abs(q2 - q) > 3 * SCALE_STEPS:
+                break
+            r2 = 2.0 ** (q2 / SCALE_STEPS)
+            px0, py0 = int(round((view.x0 + WORLD / 2) / r2)), int(round((WORLD / 2 - view.y1) / r2))
+            pw, ph = max(1, int(round((view.x1 - view.x0) / r2))), max(1, int(round((view.y1 - view.y0) / r2)))
+            if pw * ph > 4 * view.w * view.h * max(1.0, view.yscale):
+                continue
+            ij = [(i, j) for i in range(px0 // PIECE, (px0 + pw - 1) // PIECE + 1)
+                  for j in range(max(0, py0 // PIECE), (py0 + ph - 1) // PIECE + 1)]
+            with self.piece_lock:
+                have = sum(1 for i, j in ij if key0 + (q2, i, j) in self.pieces)
+            if have < cover * len(ij):
+                continue
+            ink = self._stitch(view, key0, q2, px0, py0, pw, ph, ij, standin=False)
+            return ink
+        return None
+
+    @staticmethod
+    def _tint(ink, rgb, strength=1.0):
+        """A layer's ink ('L') as its colour."""
+        if strength != 1.0:
+            ink = ink.point([int(v * strength) for v in range(256)])
+        out = gfx.Image.new("RGBA", ink.size, tuple(rgb[:3]) + (0,))
+        out.putalpha(ink)
+        return out
+
+    def _basemap(self, view, cfg, res, wait=30.0, quick=False):
+        """The map under the radar. It waits for its pieces `wait` seconds (less for a quick first
+        picture when pieces at another scale can stand in), then shows without them, and the
+        picture is drawn again when they come."""
         bkey = view.base_key()
         hit = self.base_cache.get(bkey)
         if hit is not None:
             res.base_src = hit[1]
             return hit[0].copy()
         w, h = view.w, view.h
-        img = gfx.Image.new("RGBA", (w, h))
-        d = gfx.ImageDraw.Draw(img)
-        top, bot, c_water, c_county, c_road, c_state, c_glow, tint = view.mapcolors
-        for y in range(h):
-            d.line([(0, y), (w, y)], fill=blend(top, bot, y / max(1, h - 1)) + (255,))
+        top, bot = view.mapcolors[0], view.mapcolors[1]
+        c_glow, tint = view.mapcolors[6], view.mapcolors[7]
+        grad = gfx.Image.new("RGBA", (1, h))
+        grad.putdata([blend(top, bot, y / max(1, h - 1)) + (255,) for y in range(h)])
+        img = grad.resize((w, h), gfx.NEAREST)
         src = []
         style = view.basemap
         small = view.mode != "pixels"
+        in_us = view.in_conus() or (view.lat > 17 and view.lon < -60)
+        lines, keys, waiting = [], [], []
+        until = time.time() + wait
+        if S.enabled(cfg, "tigerweb") and in_us:
+            lines = self._map_lines(view, small)
+            q, px0, py0, pw, ph, ij = _pieces(view, 2 if small else 1)
+            keys = [(svc, lay, dpi, q, i, j) for svc, lay, dpi, *_r in lines for i, j in ij]
+            self._want_pieces(cfg, keys)          # downloading while the background below loads
+            if quick:
+                with self.piece_lock:
+                    short = all(any(s != q and abs(s - q) <= 3 * SCALE_STEPS for s in self.piece_scales.get(k0, ()))
+                                for k0 in {k[:3] for k in keys if k not in self.pieces})
+                if short:
+                    until = time.time() + 0.3
         try:
             if style == "imagery" and S.enabled(cfg, "usgs_basemap"):
                 t = self._tiles(view, S.url(cfg, "usgs_basemap") +
@@ -1156,31 +1625,27 @@ class RadarManager:
                 src.append("© OpenStreetMap contributors")
         except ApiError as e:
             res.notes.append(f"background: {e}")
-        in_us = view.in_conus() or (view.lat > 17 and view.lon < -60)
-        if S.enabled(cfg, "tigerweb") and in_us:
-            scale = 2 if small else 1
-            try:
-                if style in ("classic", "plain"):
-                    water = self._tiger(view, cfg, "Hydro", "1", scale)
-                    img.alpha_composite(self._tint(water, c_water, 0.9))
-                counties = self._tiger(view, cfg, "tigerWMS_Current", "82", scale, dpi=96 if small else 64)
-                img.alpha_composite(self._tint(counties, c_county, 0.7 if small else 0.9))
-                if view.span_mi <= 600:
-                    roads = self._tiger(view, cfg, "Transportation", "0,1,2", scale, dpi=96 if small else 72)
-                    img.alpha_composite(self._tint(roads, c_road, 0.85 if small else 0.95))
-                states = self._tiger(view, cfg, "tigerWMS_Current", "80", scale, dpi=96 if small else 72)
-                st = self._tint(states, c_state)
-                if not small:
-                    glow = self._tint(states.filter(gfx.ImageFilter.MaxFilter(3)), c_glow, 0.3)
-                    img.alpha_composite(glow)
-                img.alpha_composite(st)
-                src.append("U.S. Census TIGERweb")
-            except ApiError as e:
-                res.notes.append(f"map lines: {e}")
+        failed = False
+        if lines:
+            waiting = self._await_pieces(keys, until)
+            with self.piece_lock:
+                failed = any(k not in self.pieces and k not in self.piece_busy for k in keys)
+                res.base_have = sum(1 for k in keys if k in self.pieces)
+                err = self.piece_error
+            for svc, lay, dpi, rgb, strength, glow in lines:
+                ink = self._stitch(view, (svc, lay, dpi), q, px0, py0, pw, ph, ij)
+                if glow:
+                    img.alpha_composite(self._tint(ink.filter(gfx.ImageFilter.MaxFilter(3)), c_glow, 0.3))
+                img.alpha_composite(self._tint(ink, rgb, strength))
+            src.append("U.S. Census TIGERweb")
+            if failed:
+                res.notes.append(f"map lines: {err or 'some pieces could not be downloaded'}")
         res.base_src = ", ".join(src)
-        self.base_cache[bkey] = (img.copy(), res.base_src)
-        while len(self.base_cache) > 6:
-            self.base_cache.popitem(last=False)
+        res.base_waiting = waiting
+        if not waiting and not failed:
+            self.base_cache[bkey] = (img.copy(), res.base_src)
+            while len(self.base_cache) > 6:
+                self.base_cache.popitem(last=False)
         return img
 
     # -- radar ----------------------------------------------------------------------
@@ -1210,36 +1675,92 @@ class RadarManager:
                 target = t - step_min * 60
         return sorted(out)
 
-    def _radar_frames(self, view, cfg, res):
+    def _grid(self, key, need, url, cell, west, north, levels):
+        """One frame of a national mosaic: a box of its grid (see grid_box), from memory when
+        a box already held covers what the view needs."""
+        with self.grid_lock:
+            for k in reversed(self.grids):
+                b = k[4]
+                if k[:4] == key[:4] and b[0] <= need[0] and b[1] <= need[1] and b[2] >= need[2] and b[3] >= need[3]:
+                    self.grids.move_to_end(k)
+                    return self.grids[k]
+        img = self._img(url, ttl=3600)
+        box = key[4]
+        g = Grid(mrms_levels(img) if levels else img, west + box[0] * cell, north - box[1] * cell, cell)
+        with self.grid_lock:
+            if key not in self.grids:
+                self.grids[key] = g
+                self.grid_bytes += g.nbytes()
+            while len(self.grids) > 1 and self.grid_bytes > GRID_BYTES:
+                _k, gone = self.grids.popitem(last=False)
+                self.grid_bytes -= gone.nbytes()
+        return g
+
+    def _grid_frames(self, view, res, src, layer, times, grid, levels, url_of):
+        """A national mosaic's frames for a north-up view, fetched on the mosaic's own grid (as
+        sharp as it is) and drawn smooth: [(time, RGBA)], or None when the view is off the grid.
+        levels: the colours are MRMS reflectivity, read back to dBZ and drawn with the
+        reflectivity colour table (the mosaic then has a dBZ legend, hover values and the
+        lowest dBZ shown from Settings); else the mosaic's own colours."""
+        gb = grid_box(view, grid)
+        if gb is None:
+            return None
+        k, cell, box, need = gb
+        west, north = grid[0], grid[1]
+        bbox = (f"{west + box[0] * cell:.3f},{north - box[3] * cell:.3f},"
+                f"{west + box[2] * cell:.3f},{north - box[1] * cell:.3f}")
+        pw, ph = box[2] - box[0], box[3] - box[1]
+        smooth = view.smooth and view.mode == "pixels"
+        lut = None
+        if levels:
+            table = palettes.load("ref")
+            res.table = table
+            lut = palettes.lut(_GridLevels, table, "value", min_value=view.min_dbz, opacity=view.opacity / 100.0)
+
+        def one(t):
+            try:
+                g = self._grid((src, layer, t, k, box), need, url_of(t, bbox, pw, ph), cell, west, north, levels)
+            except ApiError as e:
+                return t, e, None, None
+            img, lv = g.render(view, lut, smooth)
+            return (t, img, lv, g)
+
+        got = pmap(one, times, 8)
+        ok = [g for g in got if not isinstance(g[1], Exception)]
+        if not ok:
+            raise got[-1][1]
+        if levels:
+            res.grids = [g[3] for g in ok]
+            res.levels = {g[0]: g[2] for g in ok}
+        return [(g[0], g[1]) for g in ok]
+
+    def _radar_frames(self, view, cfg, res, limit=None):
+        """The mosaic's frames for a north-up view (limit: only the newest few)."""
         n = 1 if view.mini else view.frames
         if view.loop_min and not view.mini:
             n = max(1, min(n, view.loop_min // max(2, view.step) + 1))
         errors = []
         if view.end:
-            return self._archive_mosaic(view, cfg, res, n)
+            return self._archive_mosaic(view, cfg, res, n, limit)
         if view.in_conus() and S.enabled(cfg, "noaa_radar"):
             layer = "conus_pcpn_typ" if view.layer == "type" else "conus_bref_qcd"
             try:
-                times = self._pick_times(self._noaa_times(cfg, layer), n, view.step)
+                times = self._pick_times(self._noaa_times(cfg, layer), n, view.step)[-(limit or n):]
                 if times:
                     base = S.url(cfg, "noaa_radar")
 
-                    def one(t):
+                    def url_of(t, bbox, pw, ph):
                         stamp = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(t))
-                        url = (f"{base}/conus/{layer}/ows?service=WMS&version=1.1.1&request=GetMap&layers={layer}"
-                               f"&styles=&srs=EPSG:3857&bbox={view.bbox()}&width={view.w}&height={view.h}"
-                               f"&format=image/png&transparent=true&time={stamp}")
-                        try:
-                            return t, self._cached_frame(url)
-                        except ApiError as e:
-                            return t, e
+                        return (f"{base}/conus/{layer}/ows?service=WMS&version=1.1.1&request=GetMap&layers={layer}"
+                                f"&styles=&srs=EPSG:4326&bbox={bbox}&width={pw}&height={ph}"
+                                f"&format=image/png&transparent=true&time={stamp}")
 
-                    got = pmap(one, times, 4)
-                    frames = [(t, img) for t, img in got if not isinstance(img, Exception)]
-                    if not frames:
-                        raise got[-1][1]
-                    res.radar_src = "NOAA MRMS " + ("precipitation type" if layer == "conus_pcpn_typ" else "reflectivity")
-                    return frames
+                    frames = self._grid_frames(view, res, "noaa", layer, times, MRMS_GRID,
+                                               layer == "conus_bref_qcd", url_of)
+                    if frames:
+                        res.radar_src = "NOAA MRMS " + ("precipitation type" if layer == "conus_pcpn_typ"
+                                                        else "reflectivity")
+                        return frames
             except ApiError as e:
                 errors.append(f"NOAA: {e}")
         if S.enabled(cfg, "iem") and (view.in_conus() or view.lat > 15):
@@ -1247,15 +1768,28 @@ class RadarManager:
                 base = S.url(cfg, "iem")
                 now = int(time.time()) // 300 * 300
                 mins = sorted({min(50, round(k * view.step / 5) * 5) for k in range(n)}, reverse=True)
+                mins = mins[-(limit or n):]
+                by_t = {now - mm * 60: mm for mm in mins}
 
-                def one(mm):
-                    layer = "nexrad-n0q-900913" + (f"-m{mm:02d}m" if mm else "")
-                    url = (f"{base}/cgi-bin/wms/nexrad/n0q.cgi?service=WMS&version=1.1.1&request=GetMap"
-                           f"&layers={layer}&styles=&srs=EPSG:3857&bbox={view.bbox()}&width={view.w}"
-                           f"&height={view.h}&format=image/png&transparent=true&_t={now}")
-                    return now - mm * 60, self._cached_frame(url)
+                def layer_of(t):
+                    mm = by_t[t]
+                    return "nexrad-n0q-900913" + (f"-m{mm:02d}m" if mm else "")
 
-                frames = pmap(one, mins, 4)
+                def url_of(t, bbox, pw, ph):
+                    return (f"{base}/cgi-bin/wms/nexrad/n0q.cgi?service=WMS&version=1.1.1&request=GetMap"
+                            f"&layers={layer_of(t)}&styles=&srs=EPSG:4326&bbox={bbox}&width={pw}"
+                            f"&height={ph}&format=image/png&transparent=true&_t={now}")
+
+                frames = self._grid_frames(view, res, "iem", "n0q", sorted(by_t), IEM_GRID, False, url_of)
+                if frames is None:     # off the composite's grid (Alaska, Hawaii, Puerto Rico): the map's own
+
+                    def one(t):
+                        url = (f"{base}/cgi-bin/wms/nexrad/n0q.cgi?service=WMS&version=1.1.1&request=GetMap"
+                               f"&layers={layer_of(t)}&styles=&srs=EPSG:3857&bbox={view.bbox()}&width={view.w}"
+                               f"&height={view.h}&format=image/png&transparent=true&_t={now}")
+                        return t, self._cached_frame(url)
+
+                    frames = pmap(one, sorted(by_t), 4)
                 res.radar_src = "IEM NEXRAD composite"
                 res.notes += errors
                 return sorted(frames, key=lambda f: f[0])
@@ -1266,7 +1800,7 @@ class RadarManager:
                 j = self.http.get_json(f"{S.url(cfg, 'rainviewer')}/public/weather-maps.json", ttl=110)
                 host = j.get("host") or "https://tilecache.rainviewer.com"
                 past = (j.get("radar") or {}).get("past") or []
-                pick = self._pick_times([int(p["time"]) for p in past], n, view.step)
+                pick = self._pick_times([int(p["time"]) for p in past], n, view.step)[-(limit or n):]
                 paths = {int(p["time"]): p["path"] for p in past}
                 frames = []
                 for t in pick:
@@ -1280,7 +1814,7 @@ class RadarManager:
         res.notes += errors or ["every radar source is turned off"]
         return []
 
-    def _archive_mosaic(self, view, cfg, res, n):
+    def _archive_mosaic(self, view, cfg, res, n, limit=None):
         """The national composite at a past time (IEM keeps every 5 minutes since 1995)."""
         if not S.enabled(cfg, "iem"):
             res.notes.append("the archive mosaic comes from the Iowa Environmental Mesonet, which is turned off")
@@ -1288,22 +1822,27 @@ class RadarManager:
         base = S.url(cfg, "iem")
         end = int(view.end) // 300 * 300
         step = max(5, int(round(view.step / 5.0)) * 5)
-        times = sorted(end - k * step * 60 for k in range(n))
+        times = sorted(end - k * step * 60 for k in range(n))[-(limit or n):]
 
-        def one(t):
+        def url_of(t, bbox, pw, ph, srs="EPSG:4326"):
             stamp = time.strftime("%Y-%m-%dT%H:%M:00Z", time.gmtime(t))
-            url = (f"{base}/cgi-bin/wms/nexrad/n0q-t.cgi?service=WMS&version=1.1.1&request=GetMap"
-                   f"&layers=nexrad-n0q-wmst&styles=&srs=EPSG:3857&bbox={view.bbox()}&width={view.w}"
-                   f"&height={view.h}&format=image/png&transparent=true&time={stamp}")
-            try:
-                return t, self._cached_frame(url)
-            except ApiError as e:
-                return t, e
+            return (f"{base}/cgi-bin/wms/nexrad/n0q-t.cgi?service=WMS&version=1.1.1&request=GetMap"
+                    f"&layers=nexrad-n0q-wmst&styles=&srs={srs}&bbox={bbox}&width={pw}"
+                    f"&height={ph}&format=image/png&transparent=true&time={stamp}")
 
-        got = pmap(one, times, 4)
-        frames = [(t, img) for t, img in got if not isinstance(img, Exception)]
-        if not frames:
-            raise got[-1][1]
+        frames = self._grid_frames(view, res, "iem-t", "n0q", times, IEM_GRID, False, url_of)
+        if frames is None:
+
+            def one(t):
+                try:
+                    return t, self._cached_frame(url_of(t, view.bbox(), view.w, view.h, "EPSG:3857"))
+                except ApiError as e:
+                    return t, e
+
+            got = pmap(one, times, 4)
+            frames = [(t, img) for t, img in got if not isinstance(img, Exception)]
+            if not frames:
+                raise got[-1][1]
         res.radar_src = "IEM NEXRAD composite (archive)"
         return frames
 
@@ -2274,22 +2813,29 @@ class RadarManager:
         res.stamp_box = tuple(box)
 
     # -- nowcast ----------------------------------------------------------------------
-    def _analyze(self, view, frames, snap):
-        """Nowcast from mosaic frames, reading reflectivity back from the colours."""
+    def _analyze(self, view, frames, snap, levels=None):
+        """Nowcast from mosaic frames: from their levels (MRMS reflectivity, levels: time ->
+        'L' picture), else reading reflectivity back from the colours."""
         valid = [(t, img) for t, img in frames if img is not None]
         if not valid:
             return {}
 
-        def wet_map(img):
+        def wet_map(t, img):
+            lv = (levels or {}).get(t)
+            if lv is not None:
+                w, h = lv.size
+                f = min(1.0, 200 / max(w, h))
+                small = lv.resize((max(1, int(w * f)), max(1, int(h * f))), gfx.NEAREST) if f < 1 else lv
+                return _despeckle(small.point(_LEVEL_WET)), f
             m, f = dbz_map(img)
             return _despeckle(m.point(lambda v: v if v >= 18 else 0)), f
 
         t_last, last = valid[-1]
-        dmap, f = wet_map(last)
+        dmap, f = wet_map(t_last, last)
         old = None
         if len(valid) >= 3:
             t_old, img_old = valid[max(0, len(valid) - 4)]
-            old = (t_old, wet_map(img_old)[0])
+            old = (t_old, wet_map(t_old, img_old)[0])
         return self._nowcast(view, t_last, dmap, old, f, len(valid))
 
     def _analyze_l3(self, view, cfg, res):

@@ -905,7 +905,7 @@ def radar_legend(width, ascii_only=False, res=None, imperial=True):
     """One colour-bar line for the product on the map (or the mosaic's dBZ scale)."""
     table = getattr(res, "table", None) if res is not None else None
     prod = getattr(res, "product", None) if res is not None else None
-    if table is None or prod is None:
+    if table is None:
         if ascii_only:
             return [[("  light ", "dim"), (".:-=+*#%@", "accent"), (" intense", "dim")]]
         segs = [("  light ", "dim")]
@@ -913,7 +913,7 @@ def radar_legend(width, ascii_only=False, res=None, imperial=True):
             segs.append(("██", ("rgb", rgb, None, "")))
         segs.append((" intense", "dim"))
         return [clip(segs, width)]
-    if prod.kind == "class":
+    if prod is not None and prod.kind == "class":
         segs = [("  ", "dim")]
         for v_, rgba in palettes.legend_stops(table, "class"):
             abbr = nexrad.HC_CLASSES.get(int(v_), ("?", ""))[0]

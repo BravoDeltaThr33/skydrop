@@ -178,6 +178,15 @@ def inspect_lines(res, point, F, width, v):
                                        (l3.height_ft or 0) * 0.3048)
             line += f", beam {hb:.1f} km up" if units["tops"] == "km" else f", beam {hb * 3280.84:,.0f} ft up"
         out.append(clip([("  " + line, "dim")], width))
+    elif getattr(res, "grids", None):        # the mosaic, read back to dBZ on its own grid
+        from .radar import intensity_word, level_dbz
+        grids = res.grids
+        g = grids[max(0, min(len(grids) - 1, getattr(res, "shown", len(grids) - 1)))]
+        dbz = level_dbz(g.level_at(lat, lon))
+        if dbz is not None and dbz >= res.view.min_dbz:
+            out.append([("  ", "dim"), (f"{dbz:.1f} dBZ", "value"), (f"  {intensity_word(dbz)}", "dim")])
+        else:
+            out.append([("  no precipitation here", "dim")])
     elif res.frames:
         img = res.frames[getattr(res, "shown", -1)][1]
         px, py = res.view.to_px(lat, lon)

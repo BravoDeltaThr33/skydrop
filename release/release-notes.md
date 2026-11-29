@@ -26,6 +26,9 @@ time Windows SmartScreen may say it protected your PC: choose **More info**, the
   products, 3- and 24-hour rainfall) and the extra low tilts.
 * **Archive** (`A`): any past time, warnings included. **Open file** (`O`): a
   Level 2 or Level 3 file, or a saved warning text.
+* **The national mosaic is sharp and smooth at every zoom**, in the reflectivity
+  color table with a dBZ legend, and **the map moves quickly**: a pan or zoom
+  shows at once and is redrawn in under a second (about 5 seconds before).
 * **The map turns**, zooms at the mouse, marks its center and copies a place;
   **panes** can stack, and each has its own product, tilt, background and
   smoothing.

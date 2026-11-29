@@ -978,7 +978,6 @@ def render(l3, view, lut, smooth=False):
     """Draw a decoded product for this view as an RGBA image.
 
     lut: (rgb bytes for 256 levels, alpha list of 256)."""
-    rgb, alpha = lut
     cell = 4 if view.w < 400 else 8 if view.w < 1200 else 12
     if l3.raster is not None:
         rows, width, _cs, _x0, _y0 = l3.raster
@@ -1002,7 +1001,13 @@ def render(l3, view, lut, smooth=False):
         levels = gfx.Image.composite(near, soft, keep)
     else:
         levels = near
-    pimg = gfx.Image.frombytes("P", size, levels.tobytes())
+    return colorize(levels, lut)
+
+
+def colorize(levels, lut):
+    """Levels ('L') coloured with a lookup from palettes.lut: an RGBA picture."""
+    rgb, alpha = lut
+    pimg = gfx.Image.frombytes("P", levels.size, levels.tobytes())
     pimg.putpalette(rgb)
     out = pimg.convert("RGB")
     out.putalpha(levels.point(alpha))

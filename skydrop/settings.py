@@ -173,7 +173,8 @@ FIELDS = [
     ("fld", "radar_layer", "Mosaic layer", "choice:reflectivity,type,satellite,radar+sat",
      "For the national mosaic: reflectivity is classic radar; type colors rain, snow and ice; satellite adds "
      "GOES infrared clouds."),
-    ("fld", "radar_smooth", "Smoothing", ONOFF, "Blend neighbouring radar bins for a smoother picture."),
+    ("fld", "radar_smooth", "Smoothing", ONOFF,
+     "Blend neighbouring radar bins (and the mosaic's cells) for a smoother picture."),
     ("fld", "radar_rf_smooth", "Range folding", ONOFF,
      "Show range folding (where a radar can't tell how far away an echo is) while smoothing, in its purple."),
     ("fld", "radar_cells", "Storm tracks", ONOFF,

@@ -1,5 +1,5 @@
-8025fd698c9ae1141eefebdab5845a7da06d949d5d3ada5d4d6e947943c4b411  skydrop-3.19.0-linux.tar.gz
-c8554b94dcdb597cfe1184adf738bb94d3526182b6ef57d55519bbcd6cdee736  skydrop_3.19.0_all.deb
-3c246673bc9d79a42c38d32983ce793ecfdacd59f2a010934610e0ed22b4d136  skydrop-3.19.0-macos.zip
-b24cb4bdb971dbd7ceb808e837e4b65bab2a121c608bc1be2e42dcffce1a970f  skydrop-3.19.0-windows.zip
+1ca5d0532d24b67d303afb26219e3cd7eaf15dd9a0f2d36a4844dbe4ece58a03  skydrop-3.19.0-linux.tar.gz
+326fc012672722b6344abccba4a491a6fe4d9966f42b53bae89c49f0a32015d0  skydrop_3.19.0_all.deb
+b2ae017f17e681de88f91bfa38bcf276086b29de915e81549e4b931cdbf90d31  skydrop-3.19.0-macos.zip
+36c1c76fa3aec820877b50c42732c8411b274cf83e14ae3452f9d566f0ccd42c  skydrop-3.19.0-windows.zip
 edacedc2718b383338d7133607a3bc8bd6970be9fb3b5dc73d047f83f3b31b76  skydrop-3.19.0-windows.exe

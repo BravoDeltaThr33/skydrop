@@ -31,6 +31,20 @@ keys, and an alert list with every warning's text.
   longitude and the radar's clock, in the time zone and 12- or 24-hour clock you
   pick. Your own map tile address, the map text size and the attribution are
   settings.
+* **The national mosaic is sharp and smooth at every zoom.** It comes on its
+  own grid (cells of about a kilometer) instead of as a picture the map's size
+  drawn square by square, and is read back to dBZ: it is drawn with the
+  reflectivity color table, blended from cell to cell with rounded edges
+  (Smoothing off shows the cells), has a dBZ legend and the dBZ under the mouse,
+  and *Hide below* applies to it. Precipitation type, the archive and the backup
+  mosaic are drawn smooth too.
+* **The map moves quickly.** A pan or zoom took about 5 seconds to redraw.
+  Now the old picture moves into place at once, filled out with the map
+  already at hand, and the new one follows in under a second (about a second
+  at a zoom not seen before). The map's lines come in pieces that the next
+  view reuses, loading alongside the radar; pieces from the zoom you came from
+  stand in until the new ones arrive; and the mosaic is fetched with room
+  around the view.
 * **Panes**: 1, 2 side by side, 2 stacked or 4; click one (or `V`) to steer it
   from the toolbox; each has its own product, tilt, background and smoothing;
   drag the divider to resize them.

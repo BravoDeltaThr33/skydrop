@@ -3,8 +3,9 @@ saved in tests/data), a real Level 3 file, Open file for radar files and saved w
 (warntext), the GPS readers (a fake gpsd, NMEA through a pseudo terminal), the alarm's
 warning types and places (alerts.alarm_place, at_place, alarm_events), its own sound file,
 Settings > Radar's groups and new field types, the key layouts (skydrop, WASD, your own),
-loop frames that blend their layers, nothing in the app naming another radar app, and the
-.deb's file times."""
+loop frames that blend their layers, nothing in the app naming another radar app, the
+.deb's file times, the map drawn from pieces kept for the next view, and the national mosaic
+read on its own grid and drawn smooth."""
 
 import calendar
 import gzip
@@ -35,6 +36,7 @@ from skydrop import VERSION, alerts, gps, guide, level2, nexrad, radarcards, sou
 from skydrop import settings as ST  # noqa: E402
 from skydrop import sources as S  # noqa: E402
 from skydrop.config import DEFAULTS  # noqa: E402
+from skydrop import radar as RD  # noqa: E402
 from skydrop.radar import RadarManager, View, layer_order, threat_of, warn_look  # noqa: E402
 from skydrop.radarapp import (ACTION_NAMES, RADAR_ACTIONS, ZOOMS, RadarScreen, clipboard_ok, key_name,  # noqa: E402
                               parse_when)
@@ -419,7 +421,7 @@ class TestFrameLayers(unittest.TestCase):
         self.assertEqual(a, 255)
         self.assertLess(r, 120)                 # see-through: the map shows under the fill
         self.assertGreater(r, 20)
-        self.assertGreater(img.getpixel((60, 90))[0], 200)       # the outline is solid
+        self.assertGreater(max(img.getpixel((x, 90))[0] for x in range(57, 63)), 200)   # the outline is solid
 
     def test_opened_warnings_always_draw(self):
         view = _view(warn=("SV",), opened=("tor.txt", ("TO",)))
@@ -845,3 +847,239 @@ class TestDebTimes(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def _png(img):
+    buf = io.BytesIO()
+    img.save(buf, "PNG")
+    return buf.getvalue()
+
+
+class PieceServer:
+    """TIGERweb export as the map pieces ask for it: ink on every 64th pixel column of the
+    world at the piece's scale (so stitched pieces show whether they line up)."""
+
+    def __init__(self):
+        self.urls = []
+        self.lock = threading.Lock()
+
+    def get_image(self, url, headers=None, **kw):
+        with self.lock:
+            self.urls.append(url)
+        q = dict(p.split("=", 1) for p in url.split("?", 1)[1].split("&"))
+        x0, _y0, x1, _y1 = (float(v) for v in q["bbox"].split(","))
+        w, h = (int(v) for v in q["size"].split(","))
+        r = (x1 - x0) / w
+        px0 = int(round((x0 + RD.WORLD / 2) / r))
+        img = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+        for x in range(w):
+            if (px0 + x) % 64 == 0:
+                img.paste((0, 0, 0, 255), (x, 0, x + 1, h))
+        return _png(img)
+
+
+class TestMapPieces(unittest.TestCase):
+    def manager(self, http):
+        return RadarManager(types.SimpleNamespace(http=http))
+
+    def test_views_snap_to_a_scale_step(self):
+        for lat, span, w in ((32.8, 120, 1460), (45.1, 37, 300), (25.0, 2700, 900)):
+            v = View(lat, -96.8, span, w, 400)
+            step = math.log2(v.mpp) * RD.SCALE_STEPS
+            self.assertAlmostEqual(step, round(step), places=6)
+            exact = span * 1609.344 / w / math.cos(math.radians(lat))
+            self.assertLess(abs(v.mpp / exact - 1), 0.011)
+        # a small move north keeps the scale, so the pieces drawn for one view fit the next
+        self.assertEqual(View(32.80, -96.8, 120, 1460, 920).mpp, View(32.95, -96.8, 120, 1460, 920).mpp)
+
+    def test_pieces_line_up_and_a_move_downloads_only_new_ones(self):
+        http = PieceServer()
+        m = self.manager(http)
+        view = View(32.8, -96.8, 120, 700, 450)
+        res = RD.Result(view)
+        img = m._basemap(view, {}, res, wait=20)
+        self.assertEqual(img.size, (700, 450))
+        self.assertEqual(res.base_waiting, [])
+        first = len(http.urls)
+        q, px0, py0, pw, ph, ij = RD._pieces(view, 1)
+        self.assertEqual(first, len(ij) * len(m._map_lines(view, False)))
+        ink = m._stitch(view, ("tigerWMS_Current", "82", 64), q, px0, py0, pw, ph, ij)
+        cols = [x for x in range(view.w) if ink.getpixel((x, view.h // 2)) > 128]
+        self.assertTrue(cols)
+        self.assertTrue(all((px0 + x) % 64 == 0 for x in cols))      # every piece in its place
+        # the same map moved a little: only the pieces it didn't have are downloaded
+        lat, lon = view.from_px(view.w / 2 + 150, view.h / 2)
+        moved = View(lat, lon, 120, 700, 450)
+        m._basemap(moved, {}, RD.Result(moved), wait=20)
+        new = len(http.urls) - first
+        _q, _x, _y, _w, _h, ij2 = RD._pieces(moved, 1)
+        self.assertEqual(new, len(set(ij2) - set(ij)) * len(m._map_lines(view, False)))
+        self.assertLess(new, first)
+
+    def test_pieces_at_another_scale_stand_in(self):
+        http = PieceServer()
+        m = self.manager(http)
+        view = View(32.8, -96.8, 120, 600, 400)
+        m._basemap(view, {}, RD.Result(view), wait=20)
+        closer = View(32.8, -96.8, 85, 600, 400)               # one zoom step in: no pieces at its scale
+        q, px0, py0, pw, ph, ij = RD._pieces(closer, 1)
+        key0 = ("tigerWMS_Current", "80", 72)
+        self.assertFalse(any(key0 + (q, i, j) in m.pieces for i, j in ij))
+        ink = m._stitch(closer, key0, q, px0, py0, pw, ph, ij)
+        self.assertIsNotNone(ink.getbbox())                       # drawn from the other scale's pieces
+        bare = m._stitch(closer, key0, q, px0, py0, pw, ph, ij, standin=False)
+        self.assertIsNone(bare.getbbox())
+
+    def test_a_slow_piece_is_drawn_without_and_the_map_again_when_it_comes(self):
+        gate = threading.Event()
+
+        class Slow(PieceServer):
+            def get_image(self, url, headers=None, **kw):
+                if "Hydro" in url:
+                    gate.wait(10)
+                return PieceServer.get_image(self, url, headers, **kw)
+
+        m = self.manager(Slow())
+        view = View(32.8, -96.8, 120, 600, 400)
+        res = RD.Result(view)
+        t = time.time()
+        m._basemap(view, {}, res, wait=0.3)
+        self.assertLess(time.time() - t, 3.0)
+        self.assertTrue(res.base_waiting)
+        self.assertNotIn(view.base_key(), m.base_cache)          # an unfinished map isn't kept
+        key = view.key()
+        res.built_at = time.time()
+        m.results[key] = res
+        th = threading.Thread(target=m._redraw_when_pieces, args=(key, res, res.base_waiting))
+        th.start()
+        gate.set()
+        th.join(15)
+        self.assertEqual(res.built_at, 0.0)                       # drawn again with the water
+
+    def test_a_moved_picture_is_filled_out_with_the_map_at_hand(self):
+        for mode in ("pixels", "sextants"):
+            m = self.manager(PieceServer())
+            view = View(32.8, -96.8, 120, 300, 200, mode=mode)
+            lat, lon = view.from_px(view.w / 2 + 100, view.h / 2)
+            moved = View(lat, lon, 120, 300, 200, mode=mode)
+            for v in (view, moved):
+                m._basemap(v, {}, RD.Result(v), wait=20)         # the pieces are here
+            old = RD.Result(view)
+            old.frames = [(time.time(), Image.new("RGB", (view.w, view.h), (200, 0, 0)))]
+            old.sig = "old"
+            m.results[view.key()] = old
+            first = m.preview(moved)                              # at once: the old picture, moved
+            edge = [first.frames[0][1].getpixel((x, 100)) for x in range(230, 290)]
+            self.assertEqual(len(set(edge)), 1, mode)             # the part it didn't have is plain
+            until = time.time() + 10
+            while (m._standin is None or m._standin[0] != moved.key()) and time.time() < until:
+                time.sleep(0.02)
+            filled = m.preview(moved)                             # then filled out from the pieces
+            self.assertNotEqual(filled.sig, first.sig, mode)      # so the screen draws it again
+            edge = [filled.frames[0][1].getpixel((x, 100)) for x in range(230, 290)]
+            self.assertGreater(len(set(edge)), 1, mode)           # the map's lines
+            self.assertEqual(filled.frames[0][1].getpixel((100, 100)), (200, 0, 0), mode)
+
+
+class GridServer:
+    """MRMS (opengeo WMS, EPSG:4326) as the mosaic boxes ask for it: one 40 dBZ cell per box,
+    the rest clear."""
+
+    def __init__(self, color):
+        self.color = color
+        self.urls = []
+
+    def get_image(self, url, headers=None, **kw):
+        self.urls.append(url)
+        q = dict(p.split("=", 1) for p in url.split("?", 1)[1].split("&"))
+        img = Image.new("RGBA", (int(q["width"]), int(q["height"])), (255, 255, 255, 0))
+        img.putpixel((img.size[0] // 2, img.size[1] // 2), self.color + (255,))
+        return _png(img)
+
+
+class TestMosaicGrid(unittest.TestCase):
+    def test_mrms_colours_read_back_to_their_dbz(self):
+        steps = [-27.0 + 0.5 * k for k in range(199)]           # -27 to 72 dBZ (the ramp is flat above)
+        img = Image.new("RGBA", (len(steps), 2), (255, 255, 255, 0))
+        for x, d in enumerate(steps):
+            img.putpixel((x, 0), RD._ramp(d) + (255,))
+        lv = RD.mrms_levels(img)
+        got = [RD.level_dbz(lv.getpixel((x, 0))) for x in range(len(steps))]
+        self.assertEqual([abs(g - d) <= 0.5 for g, d in zip(got, steps)], [True] * len(steps))
+        self.assertGreater(sum(g == d for g, d in zip(got, steps)), 0.95 * len(steps))
+        self.assertEqual({lv.getpixel((x, 1)) for x in range(len(steps))}, {0})     # clear: no echo
+        # the colours the layer's pictures carry above 37.5 dBZ
+        for rgb, dbz in (((255, 177, 0), 42.5), ((255, 89, 0), 45.0), ((255, 0, 0), 47.5), ((216, 0, 0), 50.0)):
+            one = Image.new("RGBA", (1, 1), rgb + (255,))
+            self.assertEqual(RD.level_dbz(RD.mrms_levels(one).getpixel((0, 0))), dbz)
+
+    def view_and_grid(self, cells):
+        """A north-up view 10 cells across, and a grid holding these {(col, row): dBZ}."""
+        view = View(35.0, -100.0, 120, 200, 200)
+        lo0, la0, lo1, la1 = view.lonlat_bounds()
+        cell = (lo1 - lo0) / 10
+        img = Image.new("L", (10, 14), 0)
+        for (c, r), d in cells.items():
+            img.putpixel((c, r), int(2 + 2 * (d + 32)))
+        return view, RD.Grid(img, lo0, la1 + 2 * cell, cell)
+
+    def test_smooth_blends_values_and_keeps_the_edges_where_the_cells_are(self):
+        view, g = self.view_and_grid({(4, 6): 20.0, (5, 6): 40.0, (4, 7): 20.0, (5, 7): 40.0})
+        lut = RD.palettes.lut(RD._GridLevels, RD.palettes.load("ref"), "value", min_value=5.0)
+        img, lv = g.render(view, lut, smooth=True)
+        near, nlv = g.render(view, lut, smooth=False)
+        self.assertEqual(img.size, (200, 200))
+        vals = {RD.level_dbz(v) for v in set(lv.tobytes()) if v}
+        self.assertTrue(any(20 < d < 40 for d in vals))           # between the two: values in between
+        self.assertGreaterEqual(min(vals), 20.0)                  # the edge doesn't fade below the echo
+        self.assertEqual({RD.level_dbz(v) for v in set(nlv.tobytes()) if v}, {20.0, 40.0})
+        covered = sum(1 for v in lv.tobytes() if v)
+        square = sum(1 for v in nlv.tobytes() if v)
+        self.assertLess(abs(covered - square), 0.2 * square)      # about the cells' own outline...
+        self.assertLess(covered, square)                          # ...with the corners rounded off
+        x0, y0, x1, y1 = nlv.getbbox()
+        self.assertEqual(lv.getpixel((x0, y0)), 0)
+
+    def test_the_box_is_snapped_holds_the_view_and_follows_the_zoom(self):
+        near = View(35.0, -97.0, 60, 1460, 920)
+        k, cell, box, need = RD.grid_box(near, RD.MRMS_GRID)
+        self.assertEqual(k, 0)
+        self.assertTrue(all(v % 64 == 0 for v in box[:2]))
+        self.assertTrue(box[0] <= need[0] and box[1] <= need[1] and box[2] >= need[2] and box[3] >= need[3])
+        wide = View(38.0, -96.0, 2700, 1460, 920)
+        self.assertGreaterEqual(RD.grid_box(wide, RD.MRMS_GRID)[0], 1)
+        self.assertIsNone(RD.grid_box(View(21.3, -157.8, 120, 400, 300), RD.MRMS_GRID))   # Hawaii: off the grid
+
+    def test_a_held_box_serves_moves_inside_it(self):
+        http = GridServer((255, 177, 0))
+        m = RadarManager(types.SimpleNamespace(http=http))
+        view = View(35.0, -97.0, 60, 600, 400)
+        res = RD.Result(view)
+        url = lambda t, bbox, pw, ph: f"https://x/ows?bbox={bbox}&width={pw}&height={ph}"  # noqa: E731
+        frames = m._grid_frames(view, res, "noaa", "conus_bref_qcd", [1000.0, 1600.0], RD.MRMS_GRID, True, url)
+        self.assertEqual(len(frames), 2)
+        self.assertEqual(len(http.urls), 2)
+        self.assertIs(res.table, RD.palettes.load("ref"))         # the dBZ legend
+        self.assertEqual(len(res.grids), 2)
+        lat, lon = view.from_px(view.w / 2 + 60, view.h / 2)
+        moved = View(lat, lon, 60, 600, 400)
+        m._grid_frames(moved, RD.Result(moved), "noaa", "conus_bref_qcd", [1000.0, 1600.0], RD.MRMS_GRID, True, url)
+        self.assertEqual(len(http.urls), 2)                        # nothing new to fetch
+
+    def test_hover_reads_the_dbz_from_the_grid(self):
+        from skydrop.screens2 import inspect_lines
+        view, g = self.view_and_grid({(5, 6): 42.5})
+        res = RD.Result(view)
+        res.frames, res.grids = [(1000.0, Image.new("RGB", (200, 200)))], [g]
+        lat, lon = g.north - 6.5 * g.cell, g.west + 5.5 * g.cell
+        v = types.SimpleNamespace(cfg={}, fmt=types.SimpleNamespace(imp=True), layout={})
+        text = "".join(t for line in inspect_lines(res, (lat, lon), v.fmt, 80, v) for t, _s in line)
+        self.assertIn("42.5 dBZ", text)
+        text = "".join(t for line in inspect_lines(res, (lat + 2 * g.cell, lon), v.fmt, 80, v) for t, _s in line)
+        self.assertIn("no precipitation here", text)
+
+    def test_the_mosaic_legend_is_in_dbz(self):
+        from skydrop import ui
+        res = types.SimpleNamespace(table=RD.palettes.load("ref"), product=None)
+        text = "".join(t for t, _s in ui.radar_legend(60, False, res)[0])
+        self.assertIn("dBZ", text)
