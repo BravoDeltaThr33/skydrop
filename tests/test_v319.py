@@ -105,8 +105,7 @@ class TestVersion(unittest.TestCase):
         with open(os.path.join(ROOT, "README.md"), encoding="utf-8") as fh:
             readme = fh.read()
         for words in ("Level 2", "TDWR", "WASD", "Settings > Radar > Keys", "saved warning text", "Layers card",
-                      "Own sound file", "gpsd", "Map settings", "Products", "Elevation", "Timeline", "Layers",
-                      "Panes and tools"):
+                      "Own sound file", "gpsd", "Product", "Elevation", "Loop", "Layers", "Tools"):
             self.assertIn(words, readme)
 
     def test_no_other_radar_app_named(self):
@@ -677,10 +676,11 @@ class TestOwnSound(unittest.TestCase):
 
 # ---------------------------------------------------------------------------- settings
 class TestRadarSettings(unittest.TestCase):
-    def test_fourteen_groups(self):
+    def test_the_groups(self):
         subs = [it[1] for it in ST.FIELDS if it[0] == "sub"]
         self.assertEqual(subs, ["Site and products", "Map", "Panes", "Timeline", "Layers", "Warnings", "Placefiles",
-                                "Markers", "Color tables", "Units", "Hover text", "Location (GPS)", "Time", "Keys"])
+                                "Markers", "Color tables", "Units", "Hover text", "Toolbox", "Location (GPS)", "Time",
+                                "Keys"])
         self.assertEqual(set(subs), set(ST.SUB_HELP))
         for it in ST.FIELDS:
             if ST.SECTION_OF.get(it) == "Radar" and it[0] in ("fld", "card"):

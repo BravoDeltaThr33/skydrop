@@ -257,11 +257,12 @@ ANSI16 = [(0, 0, 0), (170, 0, 0), (0, 170, 0), (170, 110, 0), (0, 0, 170), (170,
           (255, 255, 85), (85, 85, 255), (255, 85, 255), (85, 255, 255), (255, 255, 255)]
 
 
-# relative humidity along the whole spectrum (the Now screen's humidity line): red for the
-# driest air, then orange, yellow, green, cyan and blue, to violet for the most humid
-HUMIDITY_STOPS = ((0.0, (255, 54, 54)), (100 / 6, (255, 140, 0)), (200 / 6, (255, 228, 0)),
-                  (50.0, (48, 220, 72)), (400 / 6, (0, 212, 232)), (500 / 6, (64, 132, 255)),
-                  (100.0, (192, 96, 255)))
+# relative humidity along the whole spectrum (the Now screen's humidity line): cool for dry
+# air, warm for humid air: violet for the driest, then blue, cyan, green, yellow and orange,
+# to red for the most humid
+HUMIDITY_STOPS = ((0.0, (192, 96, 255)), (100 / 6, (64, 132, 255)), (200 / 6, (0, 212, 232)),
+                  (50.0, (48, 220, 72)), (400 / 6, (255, 228, 0)), (500 / 6, (255, 140, 0)),
+                  (100.0, (255, 54, 54)))
 # a style for every 5%, rh0 (0%) to rh20 (100%), each made to stand out on the theme's cards
 HUMIDITY_STYLES = tuple(f"rh{k}" for k in range(21))
 
@@ -478,8 +479,8 @@ def blend(a, b, t):
 
 
 def humidity_rgb(rh, *backs):
-    """The color of a relative humidity (%) along the spectrum: red for the driest air, then
-    orange, yellow, green, cyan and blue, to violet for the most humid. Given the colors
+    """The color of a relative humidity (%) along the spectrum: violet for the driest air,
+    then blue, cyan, green, yellow and orange, to red for the most humid. Given the colors
     it's drawn on (a card, the page), a color that wouldn't stand out from each of them (a
     contrast under 3) is made lighter on dark ones, darker on light ones."""
     rh = max(0.0, min(100.0, float(rh)))

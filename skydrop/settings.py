@@ -282,6 +282,11 @@ FIELDS = [
      "Where: in the radar sidebar, in a box by the mouse once it rests, or both."),
     ("fld", "radar_hover_wrap", "Hover width", "int:20:80", "The hover box's width in characters."),
     ("fld", "radar_pf_shadow", "Placefile shadow", ONOFF, "A dark shadow under placefile text, to read it on any map."),
+    ("sub", "Toolbox"),
+    ("fld", "radar_rolled", "Rolled up", "sections",
+     "The sidebar cards rolled up into their title bars, separated by commas: radar, product, tilt "
+     "(Elevation), loop, map, layers, tools, inspect, mouse (Under the mouse), cells, alerts, nowcast. On the "
+     "Radar screen a click on a card's title bar (its arrow, ▾) rolls it up or down again."),
     ("sub", "Location (GPS)"),
     ("fld", "gps", "GPS", "choice:off,gpsd,serial,windows",
      "Where your position comes from: gpsd (Linux, macOS), a GPS on a serial or USB port that speaks NMEA (any "
@@ -431,8 +436,8 @@ SECTION_HELP = {
     "Warnings crawl": "The crawl of watches, warnings and storm reports along the bottom: what it covers and "
                       "how fast it moves.",
     "Radar": "Everything about the Radar screen, in groups: the site and products, the map, the panes, the "
-             "timeline, layers, warnings, placefiles, markers, color tables, units, hover text, the GPS, times "
-             "and keys.",
+             "timeline, layers, warnings, placefiles, markers, color tables, units, hover text, the toolbox, the "
+             "GPS, times and keys.",
     "Station feed": "How far around the ZIP code live stations are gathered from, and how many.",
     "Voice and sound": "The speech engine, Piper voice and speaking rate, the audio player, and narration for "
                        "Local on the 8s.",
@@ -460,6 +465,7 @@ SUB_HELP = {
     "Color tables": "Each product's colors, built in or your own.",
     "Units": "The radar's own units for speed, distance, echo tops and rain.",
     "Hover text": "What shows under the mouse, and where.",
+    "Toolbox": "Which of the sidebar's cards are rolled up into their title bars.",
     "Location (GPS)": "A GPS for your position on the map (and for an alarm that follows you).",
     "Time": "The time zone and clock of radar times.",
     "Keys": "The radar's keys: skydrop's or the WASD layout, and your own for any action.",
@@ -608,6 +614,13 @@ def parse_field(item, raw):
         if bad:
             return None, f"{label}: {bad[0]} isn't a radar ID (4 characters, such as KFWS)."
         return ",".join(dict.fromkeys(ids)), None
+    if typ == "sections":
+        ids = [x.strip().lower() for x in re.split(r"[,\s]+", raw) if x.strip()]
+        known = [sid for sid, _t in ui.RADAR_SECTIONS]
+        bad = [x for x in ids if x not in known]
+        if bad:
+            return None, f"{label}: {bad[0]} isn't one of the cards ({', '.join(known)})."
+        return ",".join(sid for sid in known if sid in ids), None
     if typ == "radarsite0":
         val = raw.upper()
         if val and not re.fullmatch(r"[KTPR][A-Z0-9]{3}", val):

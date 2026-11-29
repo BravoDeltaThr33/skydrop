@@ -8,6 +8,8 @@ import io
 import os
 import re
 import struct
+import tempfile
+import time
 import zlib
 
 try:
@@ -247,22 +249,74 @@ def iterm_image(img, cols, rows):
 # kitty graphics protocol
 # ----------------------------------------------------------------------------
 
-def kitty_transmit(image_id, img):
-    """Upload an image (kept by the terminal until deleted)."""
+KITTY_FILE_PREFIX = "skydrop-tty-graphics-protocol-"   # the terminal deletes such a file once read
+_kitty_files = []                                      # [(when written, path)] the terminal may not have read
+
+
+def kitty_transmit(image_id, img, folder=None, z=False):
+    """Upload an image (kept by the terminal until deleted). With a folder, the pixels go as
+    they are in a temporary file there that the terminal reads and deletes (only when it runs
+    on this computer: the quickest by far); z: the terminal takes compressed pixels (no PNG
+    to make or decode); else a PNG, which any terminal with kitty pictures reads."""
     if img.mode not in ("RGB", "RGBA"):
         img = img.convert("RGB")
-    data = base64.standard_b64encode(png_bytes(img))
+    fmt = 32 if img.mode == "RGBA" else 24
+    w, h = img.size
+    if folder:
+        try:
+            return _kitty_file(image_id, img, fmt, folder)
+        except OSError:
+            pass                    # a full or missing folder: send the picture itself
+    if z:
+        data = base64.standard_b64encode(zlib.compress(img.tobytes(), 1))
+        head = f"a=t,f={fmt},o=z,s={w},v={h},t=d,i={image_id},q=2"
+    else:
+        data = base64.standard_b64encode(png_bytes(img))
+        head = f"a=t,f=100,t=d,i={image_id},q=2"
     chunks = [data[i:i + 4096] for i in range(0, len(data), 4096)] or [b""]
     out = []
     for k, chunk in enumerate(chunks):
         more = 1 if k < len(chunks) - 1 else 0
         if k == 0:
-            out.append(f"\x1b_Ga=t,f=100,t=d,i={image_id},q=2,m={more};")
+            out.append(f"\x1b_G{head},m={more};")
         else:
             out.append(f"\x1b_Gm={more};")
         out.append(chunk.decode("ascii"))
         out.append("\x1b\\")
     return "".join(out)
+
+
+def _kitty_file(image_id, img, fmt, folder):
+    kitty_sweep(time.time())
+    fd, path = tempfile.mkstemp(prefix=KITTY_FILE_PREFIX, suffix=".rgb", dir=folder)
+    try:
+        with os.fdopen(fd, "wb") as fh:
+            fh.write(img.tobytes())
+    except OSError:
+        try:
+            os.unlink(path)
+        except OSError:
+            pass
+        raise
+    _kitty_files.append((time.time(), path))
+    w, h = img.size
+    name = base64.standard_b64encode(path.encode("utf-8")).decode("ascii")
+    return f"\x1b_Ga=t,f={fmt},t=t,s={w},v={h},i={image_id},q=2;{name}\x1b\\"
+
+
+def kitty_sweep(now=None, age=20.0):
+    """Delete our picture files the terminal left (it deletes each once it has read it):
+    those older than `age` seconds, or every one (now=None, when the app quits)."""
+    keep = []
+    for when, path in _kitty_files:
+        if now is not None and now - when < age:
+            keep.append((when, path))
+            continue
+        try:
+            os.unlink(path)
+        except OSError:
+            pass                    # read and deleted by the terminal, as it should be
+    _kitty_files[:] = keep
 
 
 def kitty_place(image_id, placement_id, cols, rows):

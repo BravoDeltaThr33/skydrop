@@ -19,6 +19,11 @@ RADAR_GUIDE = [
         ("Your location", "the orange diamond. The yellow outline is your ZIP code."),
     ]),
     ("The toolbox", [
+        ("Cards", "the sidebar is a stack of cards: Radar (which radar, or the mosaic), Product, Elevation, "
+                  "Loop, Map (background, opacity, smoothing, turn, panes), Layers and Tools, then what's under "
+                  "the mouse, storm cells, alerts in view and the nowcast."),
+        ("▾ ▸", "a click on a card's title bar (its arrow) rolls the card up into the bar, which then sums it "
+                "up, and down again. They stay as you leave them (Settings > Radar > Toolbox)."),
         ("Chips", "pick one of several: product, elevation, panes, site radar or mosaic. The filled, "
                   "brightly colored chip is the one in use; click another to switch."),
         ("■ □", "switches: the layers, smoothing, Auto and Inspect. ■ is on, □ is off; click to flip."),
@@ -27,7 +32,7 @@ RADAR_GUIDE = [
         ("Auto", "on: the radar nearest the middle of the map is used, and it changes as you pan. Turn it "
                  "off, or step with ◀ ▶, to stay on one radar."),
         ("Home ★", "Home goes to your home radar (Settings > Radar); ★ lists your starred radars."),
-        ("Cards", "lists that open over the map: Sites (every radar, with a filter), Layers, Alerts, "
+        ("Lists", "cards that open over the map: Sites (every radar, with a filter), Layers, Alerts, "
                   "Placefiles, Markers, Radar data, Keys, Color tables, Warning colors and GPS. Arrows or a "
                   "click pick a row, enter does its main thing, letters do the rest, / finds, Esc closes. What "
                   "a card changes is saved at once."),

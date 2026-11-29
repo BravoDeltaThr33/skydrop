@@ -45,24 +45,25 @@ class TestVersion(unittest.TestCase):
 
 
 class TestColors(unittest.TestCase):
+    # since 3.20.0 the spectrum runs cool to warm: violet for the driest air, red for the most humid
     def test_the_whole_spectrum_in_order(self):
         hues = []
         for rh in range(0, 101, 5):
             r, g, b = (c / 255 for c in T.humidity_rgb(rh))
             hues.append(colorsys.rgb_to_hsv(r, g, b)[0])
-        self.assertEqual(hues, sorted(hues))                           # red, orange, yellow ... violet
+        self.assertEqual(hues, sorted(hues, reverse=True))             # violet, blue, cyan ... red
         self.assertEqual(len(set(hues)), len(hues))
-        self.assertLess(hues[0], 0.02)                                 # red
-        self.assertTrue(0.12 < hues[7] < 0.2)                          # yellow at 35%
+        self.assertGreater(hues[0], 0.72)                              # violet
+        self.assertTrue(0.55 < hues[3] < 0.67)                         # blue at 15%
         self.assertTrue(0.28 < hues[10] < 0.42)                        # green at 50%
-        self.assertTrue(0.55 < hues[17] < 0.67)                        # blue at 85%
-        self.assertGreater(hues[20], 0.72)                             # violet
+        self.assertTrue(0.12 < hues[13] < 0.2)                         # yellow at 65%
+        self.assertLess(hues[20], 0.02)                                # red
 
     def test_ends(self):
         r, g, b = T.humidity_rgb(0)
-        self.assertTrue(r > g + 150 and r > b + 150)                   # the driest air red
+        self.assertTrue(b > g + 120 and r > g + 60)                    # the driest air violet
         r, g, b = T.humidity_rgb(100)
-        self.assertTrue(b > g + 120 and r > g + 60)                    # the most humid violet
+        self.assertTrue(r > g + 150 and r > b + 150)                   # the most humid red
         self.assertEqual(T.humidity_rgb(-20), T.humidity_rgb(0))
         self.assertEqual(T.humidity_rgb(140), T.humidity_rgb(100))
 
@@ -75,9 +76,9 @@ class TestColors(unittest.TestCase):
                 self.assertGreaterEqual(T.contrast(fg, th.pal["bg"]), 3.0, f"{name}:{style}")
             self.assertGreater(len(set(colors)), 15, name)
             r, g, b = colors[0]
-            self.assertTrue(r > g + 100 and r > b + 100, name)         # still red on a light card
+            self.assertTrue(b > g + 80 and r > g + 40, name)           # still violet on a light card
             r, g, b = colors[-1]
-            self.assertTrue(b > g + 80 and r > g + 40, name)           # and violet
+            self.assertTrue(r > g + 100 and r > b + 100, name)         # and red
 
     def test_a_background_of_your_own(self):
         th = T.Theme("weatherstar", background="#06102A")
@@ -86,9 +87,9 @@ class TestColors(unittest.TestCase):
 
     def test_sixteen_colors(self):
         th = T.Theme("weatherstar")
-        self.assertIn(th.spec("rh0")[3], (1, 9))                       # red
+        self.assertIn(th.spec("rh0")[3], (4, 5, 12, 13))               # blue to violet
         self.assertIn(th.spec("rh10")[3], (2, 10))                     # green
-        self.assertIn(th.spec("rh20")[3], (4, 5, 12, 13))              # blue to violet
+        self.assertIn(th.spec("rh20")[3], (1, 9))                      # red
 
     def test_style_of(self):
         self.assertEqual(T.humidity_style(0), "rh0")
@@ -223,9 +224,9 @@ class TestPicture(unittest.TestCase):
         img = self.image(line=[5, 20, 40, 60, 80, 95], line_color=color)
         self.assertTrue(self.where(img, T.humidity_rgb(5), 30))
         self.assertTrue(self.where(img, T.humidity_rgb(95), 30))
-        red = self.where(img, T.humidity_rgb(5), 30)
-        violet = self.where(img, T.humidity_rgb(95), 30)
-        self.assertLess(max(x for x, _y in red), min(x for x, _y in violet))
+        dry = self.where(img, T.humidity_rgb(5), 30)
+        humid = self.where(img, T.humidity_rgb(95), 30)
+        self.assertLess(max(x for x, _y in dry), min(x for x, _y in humid))
 
     def test_edged_and_out_of_the_band(self):
         img = self.image(line=[30, 50, 70, 50, 30, 10], line_color=lambda v: self.MAGENTA, band=3,

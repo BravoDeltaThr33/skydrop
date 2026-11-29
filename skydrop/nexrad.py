@@ -974,6 +974,9 @@ def _mesh(view, l3, nrows, daz, cell):
     return mesh
 
 
+_SPECIAL = [255 if v < 2 else 0 for v in range(256)]
+
+
 def render(l3, view, lut, smooth=False):
     """Draw a decoded product for this view as an RGBA image.
 
@@ -991,12 +994,13 @@ def render(l3, view, lut, smooth=False):
     size = (view.w, view.h)
     near = src.transform(size, gfx.MESH, mesh, gfx.NEAREST)
     if smooth:
-        soft = src.transform(size, gfx.MESH, mesh, gfx.BILINEAR)
         # Blend only between real values: next to "below threshold", range folding or
         # missing data the levels keep their own colour (a blend there would invent
-        # values, such as strong inbound velocity at the edge of every echo).
-        special = src.point([255 if v < 2 else 0 for v in range(256)])
-        edge = special.transform(size, gfx.MESH, mesh, gfx.BILINEAR)
+        # values, such as strong inbound velocity at the edge of every echo). The levels
+        # and that mask go through the mesh together, as two bands of one picture.
+        special = src.point(_SPECIAL)
+        soft, edge, _same = gfx.Image.merge("RGB", (src, special, special)).transform(
+            size, gfx.MESH, mesh, gfx.BILINEAR).split()
         keep = edge.point([0 if v == 0 else 255 for v in range(256)])
         levels = gfx.Image.composite(near, soft, keep)
     else:
@@ -1045,7 +1049,9 @@ def list_keys(http, base, site3, awips, since, ttl=30, until=None):
     today = time.gmtime(now)[:3]
     for y, mo, d in days:
         prefix = f"{site3}_{awips}_{y:04d}_{mo:02d}_{d:02d}_"
-        after = time.strftime(f"{site3}_{awips}_%Y_%m_%d_%H_%M_%S", time.gmtime(since))
+        # from the start of since's 10 minutes: the same address for a while, so a pan or
+        # zoom finds the listing here (until its ttl) rather than asking again each second
+        after = time.strftime(f"{site3}_{awips}_%Y_%m_%d_%H_%M_%S", time.gmtime(since // 600 * 600))
         token = None
         old = (y, mo, d) != today and until < now - 3600
         for _page in range(6):

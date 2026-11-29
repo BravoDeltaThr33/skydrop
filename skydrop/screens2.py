@@ -568,90 +568,146 @@ def key_hint(v, *actions):
     return " / ".join(out) if len(actions) <= 2 else " ".join(out)
 
 
+TOOL_CAP = 9                        # the toolbox's caption column: "Level 3" and two spaces
+
+
+def loop_text(minutes):
+    """A loop's length, short: 30 min, 2 h."""
+    m = float(minutes)
+    return f"{m:g} min" if m < 120 else f"{m / 60.0:g} h"
+
+
 def toolbox(v, m, res, sw, loc, compact=False):
-    """The radar toolbox: map settings, products, elevation, timeline, layers and panes,
-    for the active pane. Choices are chips (the chosen one filled in the accent color),
-    switches are check boxes, one-shot keys are keycaps. Returns (lines, hits) with hits
-    (row, x0, x1, action)."""
+    """The radar toolbox for the active pane, as cards: Radar (which radar, or the national
+    mosaic), Product, Elevation, Loop, Map, Layers and Tools. A card's title bar has an arrow:
+    a click on the bar rolls the card up into it (a short summary shows there instead) and
+    down again; the cards rolled up are kept in radar_rolled. In a card the captions share a
+    column and the controls after them line up. Choices are chips (the chosen one filled in
+    the accent color), switches are check boxes, one-shot keys are keycaps. Returns (lines,
+    hits) with hits (row, x0, x1, action)."""
     from . import nexrad
     from .config import on
+    from .radarapp import when_text
     st = v.radar_state
     cfg = v.cfg
     out, hits = [], []
     asc = v.ascii
     width = sw - 1                      # the last column holds the scroll arrows
+    cw = TOOL_CAP if width >= 40 else 0     # a narrow sidebar puts captions in line, before the controls
     pane = min(st.get("pane") or 0, (st.get("panes") or 1) - 1)
     many = (st.get("panes") or 1) > 1
+    shut = ui.rolled_sections(cfg)
 
-    def add(items, **kw):
-        lines, hh = ui.buttons(items, width, ascii_only=asc, **kw)
+    def head(sid, title, note="", summary=""):
+        """A card's title bar, a click on which rolls the card up or down: True when it's rolled up
+        (the card's lines are then left out)."""
+        rolled = sid in shut
+        hits.append((len(out), 0, sw, f"fold:{sid}"))
+        out.append(ui.section(title, sw, summary if rolled else note, roll=rolled))
+        return rolled
+
+    def row(caption, items, full=False, keep=False, pad=0, even=False, **kw):
+        """Controls after a caption in the caption column (full: across the card, no caption); rows
+        they wrap onto start under the first control. With no caption column the caption goes
+        before the controls (`pad` wide, so a few rows of them line up), or for a grid of them
+        on a line of its own (keep) or not at all. even: when they wrap, the same number of
+        controls on each row (two and two, not three and a lone one)."""
+        indent = 2 if full or not cw else 2 + cw
+        if caption and not cw:
+            if not kw.get("grid"):
+                items = [(caption.ljust(pad), "lbl", None)] + list(items)
+            elif keep:
+                out.append([("  ", "text"), (caption, "btnlbl")])
+        lines, hh = ui.buttons(items, width, indent=indent, ascii_only=asc, **kw)
+        if even and len(lines) > 1:
+            per = -(-len(items) // len(lines))
+            lines, hh = [], []
+            for i in range(0, len(items), per):
+                part, ph = ui.buttons(items[i:i + per], width, indent=indent, ascii_only=asc, **kw)
+                hh += [(len(lines) + r, x0, x1, a) for r, x0, x1, a in ph]
+                lines += part
+        lines = lines or [[(" " * indent, "text")]]
+        if caption and cw and not full:
+            lines[0] = [("  ", "text"), (caption, "btnlbl"), (" " * (cw - len(caption)), "text")] + lines[0][1:]
         base = len(out)
         out.extend(lines)
         hits.extend((base + r, x0, x1, a) for r, x0, x1, a in hh)
 
-    def gap():
-        if not compact:
-            out.append([])
+    def text(caption, segs):
+        """Facts after a caption, in the controls' column: the last ones are left off, not cut,
+        when they don't fit."""
+        line = [("  ", "text"), (caption.ljust(cw) if cw else caption + " " if caption else "", "btnlbl")]
+        for k, seg in enumerate(segs):
+            if k and seglen(line) + len(seg[0]) > width:
+                break
+            line.append(seg)
+        out.append(clip(line, width))
+
+    def pane_note(*bits):
+        return " · ".join(x for x in ((f"pane {pane + 1}" if many else ""),) + bits if x)
 
     left, right = ("◀", "▶") if not asc else ("<", ">")
     minus = "−" if not asc else "-"
     site_mode = ui.radar_source(v, m) == "site"
     smooth = ui.pane_value(v, pane, "smooth")
-    # -- map settings
-    guide_key = key_hint(v, "guide")
-    out.append(ui.section("Map settings" + (f" · pane {pane + 1}" if many else ""), sw,
-                          f"{guide_key} guide" if guide_key else "guide"))
-    add([("Site radar", "sel" if site_mode else "opt", "source:site"),
-         ("Mosaic", "opt" if site_mode else "sel", "source:mosaic")] +
-        ([("Smooth", "on" if smooth else "off", "toggle:smooth")] if compact else []))
-    gap()
-    avail = None
+    avail, site, name, info, scan = None, "--", "", {}, {}
     if site_mode:
         site = (res.view.site if res is not None and res.view.source == "site" else None) or \
             ui.radar_site(v, m, st.get("lat") or loc["lat"], st.get("lon") or loc["lon"]) or "--"
         info = (res.site if res is not None and res.site else None) or {}
         name = (info.get("name") or "").title()
-        home = str(cfg.get("radar_home_site") or "").strip().upper()
-        add([("Radar", "lbl", None), (left, "act", "site:prev"), (site, "val", "site:menu"),
-             (right, "act", "site:next"), ("Auto", "off" if st.get("site") else "on", "site:auto"),
-             ("Home", "sel" if home and site == home else "opt", "site:home"), ("Sites…", "act", "site:menu")])
         scan = (res.scan if res is not None and res.view.source == "site" else None) or {}
-        kind = "TDWR" if info.get("type") == "TDWR" else ""
-        if name and not (compact and scan.get("time")):
-            out.append(clip([("  " + name, "label")] + ([(f"  {kind}", "dim")] if kind else []), sw))
-        if scan.get("time"):
-            age = max(0, int((time.time() - scan["time"]) / 60))
-            dot = "good" if age < 5 else "warn" if age < 30 else "bad"
-            archive = res.view.end is not None or bool(res.file)
-            out.append(clip(([("  " + name + " ", "label")] if compact and name else [("  ", "text")]) +
-                            [("● " if not asc else "* ", "dim" if archive else dot), ("" if compact else "scan ", "dim"),
-                             (rtime(v, scan["time"], site, date=archive), "value")] +
-                            ([] if archive else [(f"  {age} min ago" if age else "  just now", "dim")]), sw))
-        if scan.get("vcp"):
-            precip = scan.get("mode") == "precip"
-            l2 = res.l2 if res is not None else {}
-            out.append(clip([("  VCP ", "dim"), (str(scan["vcp"]), "value"),
-                             (" · precipitation mode" if precip else " · clear air mode", "good" if precip else "dim")] +
-                            ([(" · live" if l2.get("live") else "", "good")] if l2 else []), sw))
-        if not compact and (scan.get("vol_num") or scan.get("seq")):
-            bits = []
-            if scan.get("vol_num"):
-                bits.append(f"volume {scan['vol_num']}")
-            if scan.get("el_num"):
-                bits.append(f"elevation #{scan['el_num']}")
-            if scan.get("seq"):
-                bits.append(f"seq {scan['seq']}")
-            if scan.get("gen") and scan.get("time") and abs(scan["gen"] - scan["time"]) > 30:
-                bits.append(f"made {rtime(v, scan['gen'], site)}")
-            out.append(clip([("  " + " · ".join(bits), "faint")], sw))
         if v.radar is not None and site != "--":
             avail = v.radar.site_products(site, end=res.view.end if res is not None else None)
-    else:
-        out.append(clip([("  NOAA MRMS national mosaic", "label")], sw))
-    op = int(cfg.get("radar_opacity") or 90)
-    add(([] if compact else [("Smooth", "on" if smooth else "off", "toggle:smooth")]) +
-        [("Opacity", "lbl", None), (minus, "act", "opacity:-"), (f"{op}%", "val", None), ("+", "act", "opacity:+")])
-    # -- products
+
+    # -- Radar: which radar, or the national mosaic
+    if not head("radar", "Radar", key_hint(v, "site:next", "site:prev") if site_mode else "",
+                (f"{site}  {name}" if name else site) if site_mode else "national mosaic"):
+        row("Source", [("Site radar", "sel" if site_mode else "opt", "source:site"),
+                       ("Mosaic", "opt" if site_mode else "sel", "source:mosaic")])
+        if site_mode:
+            home = str(cfg.get("radar_home_site") or "").strip().upper()
+            row("Radar", [(left, "act", "site:prev"), (site, "val", "site:menu"), (right, "act", "site:next")])
+            tdwr = info.get("type") == "TDWR"
+            after = ([("  " + name, "label")] if name else []) + ([("  TDWR", "dim")] if tdwr else [])
+            if after and seglen(out[-1]) + seglen(after) <= width:
+                out[-1] = out[-1] + after       # the radar's name after its arrows, when there's room
+            elif after:
+                text("", [(name or "TDWR", "label")] + ([("  TDWR", "dim")] if tdwr and name else []))
+            row("", [("Auto", "off" if st.get("site") else "on", "site:auto"),
+                     ("Home", "sel" if home and site == home else "opt", "site:home"), ("Sites…", "act", "site:menu"),
+                     ("Data…", "act", "card:data")], even=True)
+            if scan.get("time"):
+                age = max(0, int((time.time() - scan["time"]) / 60))
+                dot = "good" if age < 5 else "warn" if age < 30 else "bad"
+                archive = res.view.end is not None or bool(res.file)
+                text("Scan", [("● " if not asc else "* ", "dim" if archive else dot),
+                              (rtime(v, scan["time"], site, date=archive), "value")] +
+                     ([] if archive else [(f"  {age} min ago" if age else "  just now", "dim")]))
+            if scan.get("vcp"):
+                precip = scan.get("mode") == "precip"
+                l2 = res.l2 if res is not None else {}
+                text("VCP", [(str(scan["vcp"]), "value"),
+                             (" · precipitation mode" if precip else " · clear air mode", "good" if precip else "dim")] +
+                     ([(" · live", "good")] if l2 and l2.get("live") else []))
+            if not compact and (scan.get("vol_num") or scan.get("seq")):
+                bits = []
+                if scan.get("vol_num"):
+                    bits.append(f"volume {scan['vol_num']}")
+                if scan.get("el_num"):
+                    bits.append(f"elevation #{scan['el_num']}")
+                if scan.get("seq"):
+                    bits.append(f"seq {scan['seq']}")
+                if scan.get("gen") and scan.get("time") and abs(scan["gen"] - scan["time"]) > 30:
+                    bits.append(f"made {rtime(v, scan['gen'], site)}")
+                text("", [(" · ".join(bits), "faint")])
+        else:
+            row("", [("NOAA MRMS national mosaic" if width >= 46 else "NOAA MRMS mosaic", "lbl", None),
+                     ("Data…", "act", "card:data")])
+        if st.get("file"):
+            text("File", [(str(st["file"]).replace("\\", "/").rsplit("/", 1)[-1], "value"), ("  Esc goes back", "dim")])
+
+    # -- Product (and the Elevation card for the products that have tilts)
     if site_mode:
         cur = ui.pane_value(v, pane, "product")
         cat = nexrad.category_of(cur)
@@ -663,117 +719,116 @@ def toolbox(v, m, res, sw, loc, compact=False):
                 return True
             return any(a in avail for ids in p.tilts for a in ids)
 
-        out.append(ui.section("Products", sw, key_hint(v, "product:next", "product:prev")))
-        chips = []
-        for c in nexrad.CATEGORIES:
-            pick = cur if cur in c[2] else next((k for k in c[2] if has(k)), c[2][0])
-            kind = "sel" if c is cat else ("opt" if any(has(k) for k in c[2]) else "na")
-            chips.append((c[0], kind, f"product:{pick}"))
-        add(chips, grid=5)
-        if len(cat[2]) > 1 and not prod.level2:
-            gap()
-            add([("↳" if not asc else ">", "lbl", None)] +
-                [(nexrad.VARIANT_NAMES.get(k, k), "sel" if k == cur else ("opt" if has(k) else "na"), f"product:{k}")
-                 for k in cat[2]])
-        gap()
-        add([("Level 2", "lbl", None)] + [(nexrad.PRODUCT_BY_KEY[k].moment, "sel" if k == cur else "opt",
-                                           f"product:{k}") for k in nexrad.L2_PRODUCTS])
-        el = (res.scan or {}).get("elevation") if res is not None and res.view.source == "site" else None
-        out.append(clip([("  " + prod.name, "value")] + ([(f"  {el:.1f}° scan", "dim")] if el else []), sw))
+        if not head("product", "Product", pane_note(key_hint(v, "product:next", "product:prev")),
+                    pane_note(prod.name)):
+            chips = []
+            for c in nexrad.CATEGORIES:
+                pick = cur if cur in c[2] else next((k for k in c[2] if has(k)), c[2][0])
+                kind = "sel" if c is cat else ("opt" if any(has(k) for k in c[2]) else "na")
+                chips.append((c[0], kind, f"product:{pick}"))
+            row("Level 3", chips, grid=4)       # base, dual-pol, derived: a row each
+            if len(cat[2]) > 1 and not prod.level2:
+                row("↳" if not asc else ">", [(nexrad.VARIANT_NAMES.get(k, k), "sel" if k == cur else
+                                               ("opt" if has(k) else "na"), f"product:{k}") for k in cat[2]])
+            row("Level 2", [(nexrad.PRODUCT_BY_KEY[k].moment, "sel" if k == cur else "opt", f"product:{k}")
+                            for k in nexrad.L2_PRODUCTS], keep=True, grid=4)
+            el = (res.scan or {}).get("elevation") if res is not None and res.view.source == "site" else None
+            text("", [(prod.name, "value")] + ([(f"  {el:.1f}° scan", "dim")] if el else []))
         tilt = ui.pane_value(v, pane, "tilt")
+        keys = key_hint(v, "tilt:up", "tilt:down")
         if prod.level2:
             angles = list((res.l2 or {}).get("angles") or []) if res is not None and res.view.product == cur else []
-            out.append(ui.section("Elevation", sw, " · ".join(x for x in ("degrees", key_hint(v, "tilt:up", "tilt:down"))
-                                                               if x)))
-            if angles:
-                want = tilt / 10.0
-                near = min(angles, key=lambda a: abs(a - want))
-                chips = [(f"{a:.1f}", "sel" if a == near else "opt", f"tilt:{int(round(a * 10))}") for a in angles]
-                add(chips, **({} if ui.fits(chips, width) else {"grid": max(4, (width - 2) // 6)}))
-            else:
-                out.append(clip([(f"  {tilt / 10.0:.1f}°  ", "value"), ("the volume's angles show once it loads", "dim")],
-                                sw))
+            near = min(angles, key=lambda a: abs(a - tilt / 10.0)) if angles else tilt / 10.0
+            if not head("tilt", "Elevation", pane_note("degrees", keys), pane_note(f"{near:.1f}°")):
+                if angles:
+                    row("Tilt", [(f"{a:.1f}", "sel" if a == near else "opt", f"tilt:{int(round(a * 10))}")
+                                 for a in angles], grid=5)
+                else:
+                    text("Tilt", [(f"{tilt / 10.0:.1f}°  ", "value"), ("the volume's angles show once it loads", "dim")])
         elif len(prod.tilts) > 1:
-            out.append(ui.section("Elevation", sw, " · ".join(x for x in ("degrees", key_hint(v, "tilt:up", "tilt:down"))
-                                                               if x)))
             cur_t = min(tilt, len(prod.tilts) - 1)
-
-            def tilt_has(k):
-                return avail is None or any(a in avail for a in prod.tilts[k])
-            tilts = [(nexrad.tilt_label(prod, k).rstrip("°"),
-                      "sel" if k == cur_t else ("opt" if tilt_has(k) else "na"), f"tilt:{k}")
-                     for k in nexrad.SLOT_ORDER if k < len(prod.tilts)]
-            add(tilts, **({} if ui.fits(tilts, width) else {"grid": (len(tilts) + 1) // 2}))
+            if not head("tilt", "Elevation", pane_note("degrees", keys), pane_note(nexrad.tilt_label(prod, cur_t))):
+                def tilt_has(k):
+                    return avail is None or any(a in avail for a in prod.tilts[k])
+                row("Tilt", [(nexrad.tilt_label(prod, k).rstrip("°"),
+                              "sel" if k == cur_t else ("opt" if tilt_has(k) else "na"), f"tilt:{k}")
+                             for k in nexrad.SLOT_ORDER if k < len(prod.tilts)], grid=5)
     else:
-        out.append(ui.section("Mosaic layer", sw, key_hint(v, "layer:next")))
         layer = st.get("layer") or "reflectivity"
-        add([(lab, "sel" if layer == key else "opt", f"layer:{key}") for key, lab in
-             (("reflectivity", "Reflectivity"), ("type", "Precip type"), ("radar+sat", "Radar+sat"),
-              ("satellite", "Satellite"))])
-    # -- timeline
+        layers = (("reflectivity", "Reflectivity"), ("type", "Precip type"), ("radar+sat", "Radar+sat"),
+                  ("satellite", "Satellite"))
+        if not head("product", "Product", key_hint(v, "layer:next"), dict(layers).get(layer, layer)):
+            row("Layer", [(lab, "sel" if layer == key else "opt", f"layer:{key}") for key, lab in layers], grid=2)
+
+    # -- Loop: now or the archive, the loop's buttons, length and speed
     play = st.get("playing")
     n_fr = st.get("nframes") or 0
     at_end = st.get("frame") is None or st.get("frame") >= n_fr - 1
     archive = bool(st.get("archive"))
-    out.append(ui.section("Timeline", sw, "looping" if play else "latest scan" if at_end and not archive
-                          else "looking back"))
-    add([("Live", "opt" if archive else "sel", "archive:off"), ("Archive", "sel" if archive else "opt", "archive:on")])
-    if archive:
-        from .radarapp import when_text
-        add([(when_text(st.get("atime")) + " UTC", "val", "archive:set"), ("Set…", "act", "archive:set"),
-             ("Now", "act", "archive:now")])
-        add([("−1d" if not asc else "-1d", "act", "archive:-1d"), ("−1h" if not asc else "-1h", "act", "archive:-1h"),
-             ("−10m" if not asc else "-10m", "act", "archive:-10m"), ("+10m", "act", "archive:+10m"),
-             ("+1h", "act", "archive:+1h"), ("+1d", "act", "archive:+1d")])
-    gap()
-    add([("|◀" if not asc else "|<", "act", "time:begin"), (left, "act", "time:back"),
-         (("❚❚" if not asc else "||") if play else right, "sel" if play else "act", "time:play"),
-         (right, "act", "time:next"), ("▶|" if not asc else ">|", "act", "time:end")])
-    gap()
-    from .radarapp import fmt_minutes
-    loop = cfg.get("radar_loop_min") or 30
-    speed = cfg.get("radar_loop_speed") or 5
-    delay = (cfg.get("radar_loop_delay") if cfg.get("radar_loop_delay") is not None else 2500)
-    add([("Loop", "lbl", None), (minus, "act", "loop:-"), (fmt_minutes(loop).replace(" minutes", " min"), "val", None),
-         ("+", "act", "loop:+"), ("Speed", "lbl", None), (minus, "act", "speed:-"), (f"{float(speed):g}", "val", None),
-         ("+", "act", "speed:+")])
-    add([("End pause", "lbl", None), (minus, "act", "delay:-"), (f"{float(delay) / 1000:g} s", "val", None),
-         ("+", "act", "delay:+"), ("Frames", "lbl", None), (minus, "act", "frames:-"),
-         (str(cfg.get("radar_frames") or 20), "val", None), ("+", "act", "frames:+")])
-    # -- layers
-    out.append(ui.section("Layers", sw, key_hint(v, "toggle:cells", "toggle:warnings", "toggle:labels", "toggle:temps",
-                                                 "toggle:range", "toggle:sites", "toggle:markers", "toggle:placefiles")))
+    when = when_text(st.get("atime")) + "Z" if archive and st.get("atime") else ""
+    if not head("loop", "Loop", "looping" if play else "latest scan" if at_end and not archive else "looking back",
+                ("Archive " + when if archive else "Live") + (" · looping" if play else "")):
+        row("View", [("Live", "opt" if archive else "sel", "archive:off"),
+                     ("Archive", "sel" if archive else "opt", "archive:on")])
+        if archive:
+            row("When", [(when or "--", "val", "archive:set"), ("Set…", "act", "archive:set"), ("Now", "act", "archive:now")])
+            row("", [("−1d" if not asc else "-1d", "act", "archive:-1d"), ("−1h" if not asc else "-1h", "act", "archive:-1h"),
+                     ("−10m" if not asc else "-10m", "act", "archive:-10m"), ("+10m", "act", "archive:+10m"),
+                     ("+1h", "act", "archive:+1h"), ("+1d", "act", "archive:+1d")], grid=3)
+        row("Play", [("|◀" if not asc else "|<", "act", "time:begin"), (left, "act", "time:back"),
+                     (("❚❚" if not asc else "||") if play else right, "sel" if play else "act", "time:play"),
+                     (right, "act", "time:next"), ("▶|" if not asc else ">|", "act", "time:end")])
+        speed = cfg.get("radar_loop_speed") or 5
+        delay = (cfg.get("radar_loop_delay") if cfg.get("radar_loop_delay") is not None else 2500)
+        for cap, kind, val in (("Length", "loop", loop_text(cfg.get("radar_loop_min") or 30)),
+                               ("Speed", "speed", f"{float(speed):g}"),
+                               ("Pause", "delay", f"{float(delay) / 1000:g} s"),
+                               ("Frames", "frames", str(cfg.get("radar_frames") or 20))):
+            row(cap, [(minus, "act", f"{kind}:-"), (val.center(6), "val", None), ("+", "act", f"{kind}:+")], pad=6)
+
+    # -- Map: how the map and the radar on it are drawn, and the panes
+    base = ui.pane_value(v, pane, "basemap")
+    op = int(cfg.get("radar_opacity") or 90)
+    rot = float(st.get("rot") or 0.0)
+    panes = st.get("panes") or 1
+    stacked = panes == 2 and on(cfg, "radar_pane_stack")
+    if not head("map", "Map", pane_note(), " · ".join([BASEMAP_SHORT.get(base, base), f"{op}%"] +
+                                                      ([f"{rot:.0f}°"] if rot else []) +
+                                                      ([f"{panes} panes"] if panes > 1 else []))):
+        row("Style", [(left, "act", "pbase:prev"), (BASEMAP_SHORT.get(base, base), "val", None),
+                      (right, "act", "pbase:next")])
+        row("Opacity", [(minus, "act", "opacity:-"), (f"{op}%".center(6), "val", None), ("+", "act", "opacity:+"),
+                        ("Smooth", "on" if smooth else "off", "toggle:smooth")], pad=7)
+        row("Turn", [("↺" if not asc else "<", "act", "rotate:left"), (f"{rot:.0f}°".center(6), "val", None),
+                     ("↻" if not asc else ">", "act", "rotate:right"), ("North up", "act" if rot else "dis", "rotate:north")],
+            pad=7)
+        row("Panes", [("1", "sel" if panes == 1 else "opt", "panes:1"), ("2", "sel" if panes == 2 and not stacked else "opt",
+                                                                       "panes:2"),
+                      ("2↕" if not asc else "2v", "sel" if stacked else "opt", "panes:2s"),
+                      ("4", "sel" if panes == 4 else "opt", "panes:4")])
+
+    # -- Layers: what's drawn over the radar, and the cards that list them
     lay = [("Tracks", "cells"), ("Past", "past"), ("Forecast", "fcst"), ("Warnings", "warnings"),
            ("Cities", "labels"), ("Temps", "temps"), ("Range", "range"), ("Sites", "sites"), ("Markers", "markers"),
            ("Placefiles", "placefiles")]
-    add([(lab, "on" if st.get(key, True) else "off", f"toggle:{key}") for lab, key in lay
-         if site_mode or key not in ("cells", "range", "past", "fcst")], grid=3)
-    gap()
-    add([("Layers…", "act", "card:layers"), ("Alerts…", "act", "card:alerts"), ("Placefiles…", "act", "card:placefiles"),
-         ("Markers…", "act", "card:markers")])
-    # -- panes and tools
-    out.append(ui.section("Panes and tools", sw, " · ".join(x for x in (key_hint(v, "panes:cycle"), key_hint(v, "inspect"))
-                                                           if x)))
-    panes = st.get("panes") or 1
-    stacked = panes == 2 and on(cfg, "radar_pane_stack")
-    add([("Panes", "lbl", None), ("1", "sel" if panes == 1 else "opt", "panes:1"),
-         ("2", "sel" if panes == 2 and not stacked else "opt", "panes:2"),
-         ("2↕" if not asc else "2v", "sel" if stacked else "opt", "panes:2s"), ("4", "sel" if panes == 4 else "opt", "panes:4")])
-    base = ui.pane_value(v, pane, "basemap")
-    add([(f"Pane {pane + 1} map" if many else "Background", "lbl", None), (left, "act", "pbase:prev"),
-         (BASEMAP_SHORT.get(base, base), "val", None), (right, "act", "pbase:next")])
-    rot = float(st.get("rot") or 0.0)
-    add([("Turn", "lbl", None), ("↺" if not asc else "<", "act", "rotate:left"), (f"{rot:.0f}°", "val", None),
-         ("↻" if not asc else ">", "act", "rotate:right"), ("North up", "act" if rot else "dis", "rotate:north")])
-    gap()
-    add([("Inspect", "on" if st.get("inspect_on") else "off", "inspect"),
-         ("Crosshair", "on" if on(cfg, "radar_crosshair") else "off", "toggle:crosshair"),
-         ("Follow GPS", "on" if on(cfg, "radar_follow_gps") else "off", "gps:follow")])
-    add([("Copy lat/lon", "act", "copy"), ("Open file…", "act", "open"), ("Data…", "act", "card:data"),
-         ("Guide", "act", "guide")])
-    if st.get("file"):
-        out.append(clip([("  Showing ", "dim"), (str(st["file"]).rsplit("/", 1)[-1], "value"),
-                         ("  Esc goes back", "dim")], sw))
+    lay = [(lab, key) for lab, key in lay if site_mode or key not in ("cells", "range", "past", "fcst")]
+    n_on = sum(1 for _lab, key in lay if st.get(key, True))
+    if not head("layers", "Layers", key_hint(v, "toggle:cells", "toggle:warnings", "toggle:labels", "toggle:temps",
+                                             "toggle:range", "toggle:sites", "toggle:markers", "toggle:placefiles"),
+                f"{n_on} of {len(lay)} on"):
+        row("", [(lab, "on" if st.get(key, True) else "off", f"toggle:{key}") for lab, key in lay], full=True, grid=3)
+        row("", [("Layers…", "act", "card:layers"), ("Placefiles…", "act", "card:placefiles"),
+                 ("Markers…", "act", "card:markers")], full=True)
+
+    # -- Tools
+    guide_key = key_hint(v, "guide")
+    tools_on = [n_ for n_, ok in (("Inspect", st.get("inspect_on")), ("Crosshair", on(cfg, "radar_crosshair")),
+                                  ("Follow GPS", on(cfg, "radar_follow_gps"))) if ok]
+    if not head("tools", "Tools", f"{guide_key} guide" if guide_key else "", " · ".join(tools_on)):
+        row("", [("Inspect", "on" if st.get("inspect_on") else "off", "inspect"),
+                 ("Crosshair", "on" if on(cfg, "radar_crosshair") else "off", "toggle:crosshair"),
+                 ("Follow GPS", "on" if on(cfg, "radar_follow_gps") else "off", "gps:follow")], full=True, grid=3)
+        row("", [("Copy lat/lon", "act", "copy"), ("Open file…", "act", "open"), ("Guide", "act", "guide")], full=True)
     return out, hits
 
 
@@ -783,87 +838,104 @@ BASEMAP_SHORT = {"classic": "Classic", "imagery": "Imagery", "topo": "Topo", "os
 
 def radar_sidebar(m, v, res, side_w, inspect, F, loc, height=None, main_res=None, results=None):
     """The radar's sidebar as cards `side_w` wide: the toolbox, then what's under the
-    cursor, storm cells, alerts in view and the nowcast. Its click targets go in
-    st["_side_hits"] as (row, x0, x1, action), rows and columns those of the cards."""
+    cursor, storm cells, alerts in view and the nowcast, each of them rolling up into its
+    title bar like the toolbox's. Its click targets go in st["_side_hits"] as (row, x0, x1,
+    action), rows and columns those of the cards."""
     st = v.radar_state
     span = st.get("span") or 120
     sw = side_w - 2                     # built two cells narrower: the cards' edges take them
     side, hits = toolbox(v, m, res, sw, loc, compact=bool(height) and height < 56)
     site_mode = res is not None and res.view.source == "site"
+    shut = ui.rolled_sections(v.cfg)
+
+    def head(sid, title, note="", summary=None):
+        """A card's title bar (see toolbox): True when the card is rolled up."""
+        rolled = sid in shut
+        hits.append((len(side), 0, sw, f"fold:{sid}"))
+        side.append(ui.section(title, sw, (note if summary is None else summary) if rolled else note, roll=rolled))
+        return rolled
+
     if inspect is not None and res is not None:
-        side.append(ui.section("Inspect", sw, "x or Esc to stop" if st.get("inspect_on") else "click the map"))
-        side += inspect_lines(res, inspect, F, sw, v)
+        if not head("inspect", "Inspect", "x or Esc to stop" if st.get("inspect_on") else "click the map", ""):
+            side.extend(inspect_lines(res, inspect, F, sw, v))
     hover = st.get("hover")
     hres = res
     if results and st.get("hover_pane") is not None and st["hover_pane"] < len(results):
         hres = results[st["hover_pane"]] or res
     if hover is not None and hres is not None and hover != inspect and \
             str(v.cfg.get("radar_hover_where") or "sidebar") in ("sidebar", "both"):
-        side.append(ui.section("Under the mouse", sw))
-        side += site_hover_lines(v, st.get("hover_site"), sw) + inspect_lines(hres, hover, F, sw, v)
+        if not head("mouse", "Under the mouse"):
+            side.extend(site_hover_lines(v, st.get("hover_site"), sw) + inspect_lines(hres, hover, F, sw, v))
     cells_at = cells_rows = None
     if site_mode and res.view.cells:
-        side.append(ui.section("Storm cells", sw, f"{len(res.cells)} tracked" if res.cells else ""))
-        if res.cells:
-            cells_rows = storm_rows(res, F, sw)
-            cells_at = len(side)
-            side += cells_rows
-        else:
-            side.append([("  No storm cells tracked.", "good")])
+        note = f"{len(res.cells)} tracked" if res.cells else ""
         if res.tvs:
-            side.append(clip([("  ▼ ", "bad"), (f"{len(res.tvs)} tornado vortex signature"
-                                                  f"{'s' if len(res.tvs) != 1 else ''}", "bad")], sw))
-        if res.meso:
-            strong = [x for x in res.meso if "weak" not in x["kind"]]
-            side.append(clip([("  ◎ ", "warn"), (f"{len(res.meso)} mesocyclone detection"
-                                                  f"{'s' if len(res.meso) != 1 else ''}"
-                                                  + (f" ({len(strong)} strong)" if strong else ""), "warn")], sw))
+            note += (" · " if note else "") + f"{len(res.tvs)} TVS"
+        if not head("cells", "Storm cells", f"{len(res.cells)} tracked" if res.cells else "", note or "none"):
+            if res.cells:
+                cells_rows = storm_rows(res, F, sw)
+                cells_at = len(side)
+                side += cells_rows
+            else:
+                side.append([("  No storm cells tracked.", "good")])
+            if res.tvs:
+                side.append(clip([("  ▼ ", "bad"), (f"{len(res.tvs)} tornado vortex signature"
+                                                      f"{'s' if len(res.tvs) != 1 else ''}", "bad")], sw))
+            if res.meso:
+                strong = [x for x in res.meso if "weak" not in x["kind"]]
+                side.append(clip([("  ◎ ", "warn"), (f"{len(res.meso)} mesocyclone detection"
+                                                      f"{'s' if len(res.meso) != 1 else ''}"
+                                                      + (f" ({len(strong)} strong)" if strong else ""), "warn")], sw))
     # alerts in view: click one to go there
     from .alerts import rings_center, threat_text
     area = [a for a in m.get("area_alerts") or [] if a.get("rings") and a.get("dist") is not None
             and a["dist"] <= span * 0.75]
     warns = area or [w for w in m.get("sbw") or [] if w.get("dist") is not None and w["dist"] <= span * 0.7]
-    side.append(ui.section("Alerts in view", sw, "click to go" if warns else ""))
-    if warns:
-        for w in warns[:8]:
-            if area:
-                rgb, name, tag = w["rgb"], w["event"].replace(" Warning", ""), threat_text(w)
-                c = rings_center(w["rings"])
-                inside = w.get("in_zip") or w.get("inside")
-                exp = w.get("end")
-            else:
-                from .radar import warning_style
-                rgb, _f, _x, tag = warning_style(w)
-                name = w["name"].replace(" Warning", "")
-                c = rings_center(w["rings"]) if w.get("rings") else None
-                inside = w.get("inside")
-                exp = w.get("expire")
-            where = "covers you" if inside else f"{F.dist(w['dist'])} {compass(w.get('bearing'))}"
-            line = clip([("  ▌", ("rgb", rgb, None, "b")), (name, "value"), (f"  {where}", "bad" if inside else "dim")], sw)
-            if c:
-                hits.append((len(side), 0, sw, f"go:{c[0]:.4f},{c[1]:.4f}"))
-            side.append(line)
-            sub = (f"until {F.time(exp)}" if exp else "") + (f" · {tag}" if tag else "")
-            if sub:
-                side.append(clip([("    " + sub, "bad" if "OBSERVED" in tag or "EMERGENCY" in tag else "faint")], sw))
-    else:
-        side.append([("  none", "good")])
-    side.append(ui.section("Nowcast", sw, "estimate"))
-    if res and res.analysis:
-        for txt, sty in summary_lines(res, F):
-            side += wrap(txt, sw, sty, 2)
-    elif v.radar is not None and v.radar.busy():
-        side.append([("  " + (v.radar.status or "Loading radar…"), "dim")])
-    elif v.radar is None:
-        side.append([("  The radar needs Pillow.", "warn")])
-    elif site_mode and res.product is not None and res.product.key not in ("ref", "cr"):
-        side.append([("  Shown with reflectivity (REF).", "dim")])
-    else:
-        side.append([("  " + (v.radar.last_error or "No radar data yet."), "warn" if v.radar.last_error else "dim")])
-    if res and res.notes:
-        side.append([])
-        for n_ in res.notes[:3]:
-            side += wrap(n_, sw, "warn", 2)
+    if not head("alerts", "Alerts in view", "click to go" if warns else "", f"{len(warns)} in view" if warns else "none"):
+        if warns:
+            for w in warns[:8]:
+                if area:
+                    rgb, name, tag = w["rgb"], w["event"].replace(" Warning", ""), threat_text(w)
+                    c = rings_center(w["rings"])
+                    inside = w.get("in_zip") or w.get("inside")
+                    exp = w.get("end")
+                else:
+                    from .radar import warning_style
+                    rgb, _f, _x, tag = warning_style(w)
+                    name = w["name"].replace(" Warning", "")
+                    c = rings_center(w["rings"]) if w.get("rings") else None
+                    inside = w.get("inside")
+                    exp = w.get("expire")
+                where = "covers you" if inside else f"{F.dist(w['dist'])} {compass(w.get('bearing'))}"
+                line = clip([("  ▌", ("rgb", rgb, None, "b")), (name, "value"), (f"  {where}", "bad" if inside else "dim")],
+                            sw)
+                if c:
+                    hits.append((len(side), 0, sw, f"go:{c[0]:.4f},{c[1]:.4f}"))
+                side.append(line)
+                sub = (f"until {F.time(exp)}" if exp else "") + (f" · {tag}" if tag else "")
+                if sub:
+                    side.append(clip([("    " + sub, "bad" if "OBSERVED" in tag or "EMERGENCY" in tag else "faint")], sw))
+        else:
+            side.append([("  none", "good")])
+        lines, hh = ui.buttons([("All alerts…", "act", "card:alerts")], sw - 1, ascii_only=v.ascii)
+        hits.extend((len(side) + r, x0, x1, a) for r, x0, x1, a in hh)
+        side.extend(lines)
+    if not head("nowcast", "Nowcast", "estimate", ""):
+        if res and res.analysis:
+            for txt, sty in summary_lines(res, F):
+                side += wrap(txt, sw, sty, 2)
+        elif v.radar is not None and v.radar.busy():
+            side.append([("  " + (v.radar.status or "Loading radar…"), "dim")])
+        elif v.radar is None:
+            side.append([("  The radar needs Pillow.", "warn")])
+        elif site_mode and res.product is not None and res.product.key not in ("ref", "cr"):
+            side.append([("  Shown with reflectivity (REF).", "dim")])
+        else:
+            side.append([("  " + (v.radar.last_error or "No radar data yet."), "warn" if v.radar.last_error else "dim")])
+        if res and res.notes:
+            side.append([])
+            for n_ in res.notes[:3]:
+                side += wrap(n_, sw, "warn", 2)
     over = len(side) + sum(isinstance(ln, ui.Head) for ln in side) - (height or 10 ** 6)
     if over > 0 and cells_rows and len(cells_rows) > 3:
         # the most threatening cells (they're sorted that way) and a count of the rest

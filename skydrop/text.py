@@ -458,12 +458,21 @@ def on_panel(line, how="onpanel"):
     return out
 
 
-def card(title, body, width, note="", ascii_only=False, height=0, style="card", title_style="title"):
+def card(title, body, width, note="", ascii_only=False, height=0, style="card", title_style="title",
+         rolled=False):
     """A box with rounded corners (square ones when Settings says so) `width` columns wide:
     the title set in its top edge with a short note after it when there's room, the body a
     cell in from each side, padded to `height` lines inside. A title style with a
-    background of its own (an alert's colour) gets a cell of padding either side."""
+    background of its own (an alert's colour) gets a cell of padding either side.
+    rolled: the card rolled up into its title bar, one line (the note says what's in it)."""
     b = BOX_ASCII if ascii_only else BOX
+    if rolled:
+        ends = ("-", "-") if ascii_only else ("╶", "╴")
+        head = [(ends[0] + b["h"] + " ", style), (title, title_style)]
+        if note and seglen(head) + 2 + len(note) + 3 <= width:
+            head.append(("  " + note, "dim"))
+        head.append((" " + b["h"] * max(0, width - seglen(head) - 2) + ends[1], style))
+        return [on_panel(clip(head, width))]
     inner = max(1, width - 4)
     chip = isinstance(title_style, tuple) and len(title_style) > 2 and title_style[2] is not None
     room = width - (6 if chip else 5)            # the title never pushes the corner off the edge

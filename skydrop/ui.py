@@ -204,18 +204,38 @@ def sidebar_split(W, want=48, min_main=72, min_side=34):
 
 class Head(list):
     """A section's heading: the top edge of a card once cardify draws it (plain text, the
-    title and a note, anywhere else)."""
+    title and a note, anywhere else). roll: None, or whether the card is rolled up into its
+    title bar (its title then starts with an arrow to click: ▾ open, ▸ rolled up)."""
 
-    def __init__(self, title, note="", style="title", indent=None):
+    def __init__(self, title, note="", style="title", indent=None, roll=None):
         super().__init__([(title, style)] + ([("  " + note, "dim")] if note else []))
-        self.title, self.note, self.style, self.indent = title, note, style, indent
+        self.title, self.note, self.style, self.indent, self.roll = title, note, style, indent, roll
 
 
-def section(title, width=0, note="", style="title", indent=None):
+def section(title, width=0, note="", style="title", indent=None, roll=None):
     """The heading of a section: the lines after it, up to the next heading, go in a card
     under this title (see cardify). `indent`: how many leading cells its lines lose, when
-    not cardify's usual (0 keeps a table's selection marker column)."""
-    return Head(title, note, style, indent)
+    not cardify's usual (0 keeps a table's selection marker column). roll: see Head."""
+    return Head(title, note, style, indent, roll)
+
+
+def roll_arrow(rolled, ascii_only=False):
+    """The arrow in a card's title bar that rolls it up (▾) or down again (▸)."""
+    if ascii_only:
+        return ">" if rolled else "v"
+    return "▸" if rolled else "▾"
+
+
+# the Radar screen's sidebar cards, in order: each rolls up into its title bar (radar_rolled)
+RADAR_SECTIONS = [("radar", "Radar"), ("product", "Product"), ("tilt", "Elevation"), ("loop", "Loop"),
+                  ("map", "Map"), ("layers", "Layers"), ("tools", "Tools"), ("inspect", "Inspect"),
+                  ("mouse", "Under the mouse"), ("cells", "Storm cells"), ("alerts", "Alerts in view"),
+                  ("nowcast", "Nowcast")]
+
+
+def rolled_sections(cfg):
+    """The Radar sidebar's cards that are rolled up into their title bars."""
+    return {x.strip().lower() for x in str(cfg.get("radar_rolled") or "").split(",") if x.strip()}
 
 
 def zebra(line, width, n):
@@ -266,8 +286,15 @@ def cardify(lines, width, ascii_only=False, indent=2):
             body.pop()
         top = len(out)
         cut = indent if head.indent is None else head.indent
-        out += card(head.title, [dedent(lines[k], cut) for k in body], width, head.note, ascii_only,
-                    title_style=head.style)
+        title = head.title
+        if head.roll is not None:
+            title = roll_arrow(head.roll, ascii_only) + " " + title
+        if head.roll:
+            out += card(title, [], width, head.note, ascii_only, title_style=head.style, rolled=True)
+            body = []
+        else:
+            out += card(title, [dedent(lines[k], cut) for k in body], width, head.note, ascii_only,
+                        title_style=head.style)
         for k in range(i, j):
             where[k] = top
         for r, k in enumerate(body):

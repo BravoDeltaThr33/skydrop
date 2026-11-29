@@ -66,12 +66,12 @@ comes with Windows 11 and is in the Microsoft Store for Windows 10. On a Mac,
 ## Install
 
 Download your system's file from the [release](release) folder (version
-3.19.0). Running an installer again upgrades skydrop and keeps your settings.
+3.20.0). Running an installer again upgrades skydrop and keeps your settings.
 
 ### Debian, Ubuntu and Mint: the .deb
 
 ```bash
-cd ~/Downloads && sudo apt install ./skydrop_3.19.0_all.deb && skydrop --version
+cd ~/Downloads && sudo apt install ./skydrop_3.20.0_all.deb && skydrop --version
 ```
 
 apt adds Pillow, the DejaVu fonts, espeak-ng, an audio player and desktop
@@ -82,7 +82,7 @@ voice. Upgrade with a newer .deb; remove with `sudo apt remove skydrop`.
 ### Any Linux: the installer archive
 
 ```bash
-cd ~/Downloads && tar xzf skydrop-3.19.0-linux.tar.gz && cd skydrop-3.19.0 && ./install.sh && skydrop --version
+cd ~/Downloads && tar xzf skydrop-3.20.0-linux.tar.gz && cd skydrop-3.20.0 && ./install.sh && skydrop --version
 ```
 
 It installs in your home folder (only optional system packages need root): a
@@ -102,11 +102,11 @@ your PATH wins.
 
 ### macOS
 
-Unzip `skydrop-3.19.0-macos.zip` (double-click it if your browser hasn't), then
+Unzip `skydrop-3.20.0-macos.zip` (double-click it if your browser hasn't), then
 in Terminal:
 
 ```bash
-cd ~/Downloads/skydrop-3.19.0-macos && bash install.sh && ~/.local/bin/skydrop --version
+cd ~/Downloads/skydrop-3.20.0-macos && bash install.sh && ~/.local/bin/skydrop --version
 ```
 
 It installs as on Linux, in `~/.local/share/skydrop`, with the command in
@@ -115,13 +115,13 @@ the backup voice and notifications use `afplay`, `say` and Notification Center.
 
 ### Windows: the app
 
-1. Download `skydrop-3.19.0-windows.exe` and put it anywhere: your Desktop,
+1. Download `skydrop-3.20.0-windows.exe` and put it anywhere: your Desktop,
    Documents or a folder of its own.
 2. Double-click it. The app isn't signed with a paid certificate, so
    SmartScreen may say it protected your PC (choose **More info**, then **Run
    anyway**), and some antivirus programs distrust any unsigned PyInstaller
    program (use the installer below instead). To check the file,
-   `certutil -hashfile skydrop-3.19.0-windows.exe SHA256` should print the
+   `certutil -hashfile skydrop-3.20.0-windows.exe SHA256` should print the
    number in `SHA256SUMS.txt`.
 
 It draws skydrop as Ghostty does on Linux (JetBrains Mono, every picture, the
@@ -131,12 +131,12 @@ temporary folder for a second or two (removed when it closes); the window
 reopens at the size and place you left it. Settings > Display sets its font
 (JetBrains Mono or DejaVu Sans Mono) and size; its keys are under [Keys](#keys).
 The one-shot flags work from a Command Prompt or PowerShell
-(`skydrop-3.19.0-windows.exe --now`), but the prompt comes back before the
+(`skydrop-3.20.0-windows.exe --now`), but the prompt comes back before the
 output.
 
 ### Windows: the installer (the terminal version)
 
-1. Download `skydrop-3.19.0-windows.zip`, right-click it and choose **Extract
+1. Download `skydrop-3.20.0-windows.zip`, right-click it and choose **Extract
    All**.
 2. Double-click **install.cmd** in the extracted folder. If SmartScreen stops
    it, choose **More info**, then **Run anyway** (it's a plain script you can
@@ -212,7 +212,7 @@ terminal adds a sidebar with radar, stations, almanac and more.
 Its sections (Location, Display, Tornado alarm, Warnings crawl, Radar, Station
 feed, Voice and sound, OpenWeather, National Weather Service, Data sources)
 start closed, each title counting its settings and unsaved changes; Radar's
-are in 14 groups that open the same way, and its lists (radars, layers,
+are in 15 groups that open the same way, and its lists (radars, layers,
 placefiles, markers, colors, keys) open as cards. *Save and refresh*, *Test
 connections* and *Discard changes* stay at the foot. Its keys are under
 [Keys](#keys).
@@ -221,11 +221,15 @@ connections* and *Discard changes* stay at the foot. Its keys are under
 
 One radar at a time, at full resolution: a NEXRAD (WSR-88D) or an airport TDWR.
 
-* **Map settings**: the radar site (`◀` `▶` step through the nearest; *Auto*
-  follows the one nearest the map's middle; *Home* and the ★ starred ones; the
-  Sites card lists them all), site radar or the national mosaic (NOAA's, in
-  cells of about a kilometer, read back to dBZ), smoothing and opacity.
-* **Products** (`p` `P`): Level 3's REF reflectivity, VEL velocity, SRM
+The toolbox on the right is a stack of cards. A click on a card's title bar
+(its `▾`) rolls the card up into the bar, which then sums it up, and down
+again; they stay as you leave them (Settings > Radar > Toolbox).
+
+* **Radar**: site radar or the national mosaic (NOAA's, in cells of about a
+  kilometer, read back to dBZ); the radar (`◀` `▶` step through the nearest;
+  *Auto* follows the one nearest the map's middle; *Home* and the ★ starred
+  ones; the Sites card lists them all), its scan time and VCP.
+* **Product** (`p` `P`): Level 3's REF reflectivity, VEL velocity, SRM
   storm-relative velocity, SW spectrum width, CC correlation coefficient, ZDR
   differential reflectivity, KDP specific differential phase, HC hydrometeor
   classification, VIL, ET echo tops, rainfall (1, 3 and 24 hours, storm total)
@@ -233,17 +237,19 @@ One radar at a time, at full resolution: a NEXRAD (WSR-88D) or an airport TDWR.
   whole scan: REF, VEL, SW, ZDR, PHI, RHO and CFP at every tilt (4 to 20 MB a
   scan).
 * **Elevation** (`e` `E`): Level 3's 0.5° to 3.1°, Level 2's every angle.
-* **Timeline**: play, pause, step and jump (space `,` `.` `<` `>`), loop
-  length, speed (minutes of radar a second) and end pause; *Archive* (`A`)
-  shows another time (Level 3 back to 2020, Level 2 to the 1990s), and `O`
-  opens a Level 2 or Level 3 file, or a saved warning text, from disk or an
-  address.
+* **Loop**: Live or *Archive* (`A`), another time (Level 3 back to 2020, Level 2
+  to the 1990s); play, pause, step and jump (space `,` `.` `<` `>`), loop
+  length, speed (minutes of radar a second), end pause and frames.
+* **Map**: the background, opacity, smoothing and turn, and 1, 2 (side by side
+  or stacked) or 4 linked panes, each with its own product, tilt, background
+  and smoothing.
 * **Layers**: storm tracks (past and forecast), warnings by kind, watches,
   cities, station temperatures, range rings, radar sites, your markers and
   placefiles; the Layers card sets their order and which panes show each.
-* **Panes and tools**: 1, 2 (side by side or stacked) or 4 linked panes, each
-  with its own product, tilt, background and smoothing; inspect (`x`, or click
-  the map), and the guide card (`i`) explaining every color, symbol and key.
+* **Tools**: inspect (`x`, or click the map), the center crosshair, following
+  the GPS, copying a place, opening a file (`O`: Level 2 or Level 3, or a
+  saved warning text, from disk or an address) and the guide card (`i`)
+  explaining every color, symbol and key.
 
 The map turns (right-drag, `(` `)`, `^` for north up), zooms at the mouse with
 the wheel and pans with a drag; `C` marks its center and `X` copies a place.
@@ -583,10 +589,11 @@ Windows' own player on Windows.
 
 The mouse works too: click a tab, a row on Hourly, 10-Day or Stations for its
 details, or a section's title on Settings; scroll with the wheel; click or drag
-the scroll bar of Hourly's table. On Radar, click the toolbox buttons, click the
-map to inspect a point, drag to pan, scroll or double-click to zoom (a right
-double-click zooms out), right-drag to turn, middle-click for the nearest
-NEXRAD, drag a pane divider, and click a warning in the sidebar to go to it.
+the scroll bar of Hourly's table. On Radar, click the toolbox buttons (or a
+card's title to roll it up), click the map to inspect a point, drag to pan,
+scroll or double-click to zoom (a right double-click zooms out), right-drag to
+turn, middle-click for the nearest NEXRAD, drag a pane divider, and click a
+warning in the sidebar to go to it.
 
 ## Data sources
 
@@ -664,7 +671,7 @@ skydrop --licenses         the licenses of skydrop and of the fonts and code it 
 | `%LOCALAPPDATA%\skydrop\` | the program, its private Python, voices, this README and `uninstall.cmd` |
 | `%LOCALAPPDATA%\skydrop\cache\` | cached data, radar scans, speech audio, `skydrop.log` and `watch.log` |
 | `%LOCALAPPDATA%\skydrop\bin\skydrop.cmd` | the command |
-| `skydrop-3.19.0-windows.exe`, wherever you put it | the Windows app; while it runs, it is unpacked in a temporary folder (`%TEMP%\_MEI` and some digits) |
+| `skydrop-3.20.0-windows.exe`, wherever you put it | the Windows app; while it runs, it is unpacked in a temporary folder (`%TEMP%\_MEI` and some digits) |
 | the Run key under `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion` | starts the background tornado watch when you log in (only with Watch when closed on) |
 
 ## Troubleshooting

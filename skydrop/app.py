@@ -117,6 +117,8 @@ class App(RadarScreen):
         self.gmode, self.color_mode = "blocks", "256"
         self.renderer = Renderer(term, self.theme, "256", "blocks")
         self.radar = RadarManager(store) if gfx.HAVE_PIL else None
+        if self.radar is not None:
+            self.radar.notify = getattr(term, "wake", None)   # a new picture is drawn at once, not at the next tick
         self.radar_state = {"span": int(num(cfg.get("radar_span")) or 120), "lat": None, "lon": None, "frame": None,
                             "playing": True, "layer": cfg.get("radar_layer") or "reflectivity",
                             "labels": on(cfg, "radar_labels"), "temps": on(cfg, "radar_stations"),

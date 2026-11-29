@@ -282,12 +282,16 @@ class ImageRegistry:
 
 
 class _KittyLayer:
-    def __init__(self):
+    def __init__(self, caps=None):
         self.ids = OrderedDict()   # (key, w, h) -> image id
         self.sizes = {}            # image id -> bytes the terminal keeps for it
         self.placed = {}           # slot -> (image id, y, x, cols, rows)
         self.pids = {}
         self.next_id = 7000
+        # how pictures go: in temporary files when the terminal runs on this computer and
+        # reads them (no encoding at all), else compressed pixels or PNG through the terminal
+        self.folder = getattr(caps, "kitty_dir", "") or ""
+        self.z = bool(getattr(caps, "kitty_z", False))
 
     def reset(self, images=False):
         self.placed = {}
@@ -315,7 +319,7 @@ class _KittyLayer:
                     continue
                 iid = self.next_id
                 self.next_id += 1
-                out.append(gfx.kitty_transmit(iid, img))
+                out.append(gfx.kitty_transmit(iid, img, self.folder, self.z))
                 self.ids[ck] = iid
                 self.sizes[iid] = img.size[0] * img.size[1] * 4
             else:
@@ -443,7 +447,7 @@ class Renderer:
         self.prev_s = None
         self.sgr_cache = {}
         self.sgr_crt = False
-        self.kitty = _KittyLayer() if graphics == "kitty" else None
+        self.kitty = _KittyLayer(getattr(term, "caps", None)) if graphics == "kitty" else None
         self.sixel = _cell_layer(graphics)     # sixel or iTerm2 pictures
         self.frames = 0
         self.last_present = 0.0
@@ -464,7 +468,7 @@ class Renderer:
                 self.term.write(gfx.KITTY_CLEAR_ALL)
                 self.crt.lost()
             self.graphics = graphics
-            self.kitty = _KittyLayer() if graphics == "kitty" else None
+            self.kitty = _KittyLayer(getattr(self.term, "caps", None)) if graphics == "kitty" else None
             self.sixel = _cell_layer(graphics)
         if cfg is not None:
             self.crt_cfg = cfg
@@ -487,7 +491,7 @@ class Renderer:
         """Forget every image the terminal holds (after Ctrl-Z/fg or Ctrl-L) and redraw."""
         if self.graphics == "kitty":
             self.term.write(gfx.KITTY_CLEAR_ALL)
-            self.kitty = _KittyLayer()
+            self.kitty = _KittyLayer(getattr(self.term, "caps", None))
             self.crt.lost()
         elif self.graphics in ("sixel", "iterm"):
             self.sixel = _cell_layer(self.graphics)

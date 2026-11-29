@@ -17,6 +17,7 @@ from .util import num
 ZOOMS = [5, 7, 10, 15, 20, 30, 40, 60, 85, 120, 170, 240, 340, 480, 680, 960, 1360, 1920, 2700]
 ROT_STEP = 15.0
 WHEEL_GAP = 0.03       # seconds: wheel reports closer than this are one notch
+KEY_HOLD = 0.05        # seconds a pan, zoom or turn key holds the new picture back (keys in a row: one)
 
 # Every radar action: (action, what it does, skydrop keys, WASD keys). Settings > Radar >
 # Keys shows them all and takes your own key for any of them.
@@ -333,7 +334,7 @@ class RadarScreen:
         loc = (self.model or {}).get("loc") or {}
         kind, _, arg = action.partition(":")
         keep_frame = kind in ("time", "inspect", "guide", "toggle", "opacity", "speed", "frame", "copy", "card",
-                              "marker", "delay", "rotate", "pane", "split", "gps", "open")
+                              "marker", "delay", "rotate", "pane", "split", "gps", "open", "fold")
         pane = self.active_pane()
         if kind == "product":
             keys = [p.key for p in nexrad.PRODUCTS]
@@ -501,7 +502,7 @@ class RadarScreen:
                 st["rot"] = round((float(st.get("rot") or 0.0) + d) % 360.0, 1)
                 self.flash(f"Map turned: {st['rot']:.0f}° at the top" + ("  (^ turns north up)" if st["rot"] else ""))
             if self.radar is not None:
-                self.radar.hold(0.25)
+                self.radar.hold(KEY_HOLD)
         elif kind == "pan":
             self.pan(arg)
         elif kind == "center":
@@ -532,6 +533,12 @@ class RadarScreen:
                 if self.radar is not None:
                     self.radar.opened = []
                 self.flash(f"Back to {was}")
+        elif kind == "fold":
+            # a sidebar card's arrow: roll it up into its title bar, or down again (kept)
+            shut = ui.rolled_sections(self.cfg)
+            shut.symmetric_difference_update({arg})
+            self.cfg["radar_rolled"] = ",".join(sid for sid, _t in ui.RADAR_SECTIONS if sid in shut)
+            self.save_cfg("radar_rolled")
         elif kind == "gps":
             self.cfg["radar_follow_gps"] = "off" if on(self.cfg, "radar_follow_gps") else "on"
             self.save_cfg("radar_follow_gps")
@@ -637,7 +644,7 @@ class RadarScreen:
             st["lat"], st["lon"] = lat, lon
         st["span"] = new
         if self.radar is not None:
-            self.radar.hold(0.3)
+            self.radar.hold(KEY_HOLD)
 
     def pan(self, way):
         st = self.radar_state
@@ -653,7 +660,7 @@ class RadarScreen:
         st["lon"] = lon + ex * step_mi / (69.0 * max(0.2, math.cos(math.radians(lat))))
         st["frame"] = None
         if self.radar is not None:
-            self.radar.hold(0.3)
+            self.radar.hold(KEY_HOLD)
 
     def l2_angles(self, pane):
         """Elevations (degrees) of the Level 2 volume a pane shows, once it has loaded."""

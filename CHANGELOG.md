@@ -1,5 +1,41 @@
 # Changelog
 
+## 3.20.0
+
+The Radar screen's toolbox becomes cards that roll up, the radar redraws about
+twice as fast again (in kitty and Ghostty most of all), and the Now screen's
+humidity line is thinner, in colors that run from cool for dry air to warm for
+humid air.
+
+* **The toolbox** is a stack of cards in the order you'd reach for them: Radar
+  (site radar or the mosaic, the radar and its scan), Product, Elevation, Loop,
+  Map (background, opacity, smoothing, turn and panes), Layers and Tools. In
+  each card the captions share a column and the controls after them line up,
+  and no button sits alone on a line of its own.
+* **Cards roll up.** A click on a card's title bar (its `▾`) rolls the card up
+  into the bar, which then sums it up (*Product Reflectivity*, *Layers 8 of 10
+  on*), and a second click opens it again. The cards under the toolbox (under
+  the mouse, storm cells, alerts in view, the nowcast) roll up too. They stay
+  as you leave them; Settings > Radar > Toolbox lists the ones rolled up.
+* **Faster pans and zooms.** The new radar picture now comes in about a third
+  of a second (it took about a second), and the finished loop in 0.6 to 1.2
+  seconds on the mosaic and about 1.3 on a site radar (1 to 2 seconds and 3 to
+  4 before). A build for a view you've already left is dropped instead of
+  finished; keys and the wheel wait less before building; the map's pieces for
+  the next zoom in and out and the mosaic around the view are fetched ahead;
+  place names come from a wider area that the next views reuse; a site radar's
+  frames are drawn one after another, which is quicker than all at once; and a
+  picture is put on the screen the moment it's ready.
+* **Pictures in kitty and Ghostty** go through a temporary file that the
+  terminal reads itself, when skydrop runs on the same computer, instead of as
+  PNG through the terminal: handing a picture over takes 3 to 5 milliseconds
+  instead of 40 to 80. Over SSH they go as compressed pixels. `skydrop --probe`
+  says which.
+* **Humidity**: the line over the next 12 hours on the Now screen is about half
+  as thick, and its colors are reversed: violet for the driest air, then blue,
+  cyan, green, yellow and orange, to red for the most humid. Its legend and the
+  numbers beside it follow.
+
 ## 3.19.0
 
 The Radar screen becomes a full radar workstation: Level 2 data, the airport

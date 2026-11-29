@@ -35,6 +35,7 @@ def window_caps(cell, bg=vt.DEFAULT_BG):
     caps.name = NAME
     caps.xtversion = f"{NAME} {VERSION}"
     caps.kitty = True
+    caps.kitty_z = True                    # pixels as they are, compressed: no PNG to make or read
     caps.sixel = False
     caps.truecolor = True
     caps.colors = 256
