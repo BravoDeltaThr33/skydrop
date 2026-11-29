@@ -13,8 +13,8 @@ from .theme import blend, pop_style, temp_style
 from .wxmath import aqi_cat, moon_info, moon_name, sun_day
 
 
-_FAMILY = {"sel": "choice", "opt": "choice", "on": "switch", "off": "switch", "act": "keys", "val": "keys",
-           "lbl": "keys", "dis": "keys"}
+_FAMILY = {"sel": "choice", "opt": "choice", "na": "choice", "on": "switch", "off": "switch", "act": "keys",
+           "val": "keys", "lbl": "keys", "dis": "keys"}
 
 
 def control(label, kind, ascii_only=False):
@@ -23,6 +23,8 @@ def control(label, kind, ascii_only=False):
         return [(f" {label} ", "btnsel")]
     if kind == "opt":
         return [(f" {label} ", "btnopt")]
+    if kind == "na":      # a choice the radar doesn't have now: faint, still clickable
+        return [(f" {label} ", "btndis")]
     if kind == "on":
         return [("[x]" if ascii_only else "■", "tgonmk"), (f" {label}", "tgon")]
     if kind == "off":
@@ -44,17 +46,19 @@ def buttons(items, width, indent=2, gap=1, ascii_only=False, grid=0):
       'on' / 'off'   a switch, drawn as a check box (■ on, □ off) with no fill
       'act'          a one-shot key (◀ ▶ + −), drawn as a grey keycap
       'val' / 'lbl'  a value (bold) or a caption (dim) between keys
+      'na'           a choice the radar lacks right now (faint, still clickable)
       'dis'          unavailable
     Neighbours of the same kind sit one space apart, different kinds two, so each group
     reads as a unit. grid=N lines the items up in N columns (the layer switches).
     Returns (lines, hits); hits are (row, x0, x1, action) in the lines."""
     lines, hits = [], []
     if grid:   # chips in a grid share one width, so the columns line up like a keypad
-        chipw = max((len(str(lab)) for lab, kind, _a in items if kind in ("sel", "opt", "act")), default=0)
-        items = [(str(lab).center(chipw) if kind in ("sel", "opt", "act") else lab, kind, a) for lab, kind, a in items]
+        chipw = max((len(str(lab)) for lab, kind, _a in items if kind in ("sel", "opt", "na", "act")), default=0)
+        items = [(str(lab).center(chipw) if kind in ("sel", "opt", "na", "act") else lab, kind, a)
+                 for lab, kind, a in items]
     cells = [(control(label, kind, ascii_only), kind, action) for label, kind, action in items]
     if grid:
-        chips = all(kind in ("sel", "opt", "act") for _s, kind, _a in cells)
+        chips = all(kind in ("sel", "opt", "na", "act") for _s, kind, _a in cells)
         colw = max(seglen(c[0]) for c in cells) + (1 if chips else 2) if cells else 1
         cols = max(1, min(grid, (width - indent + 2) // colw))
         for i in range(0, len(cells), cols):
@@ -476,7 +480,90 @@ def radar_site(v, m, lat, lon):
     return best["id"]
 
 
-def radar_view(v, m, cols, rows, span=None, mini=False, lat=None, lon=None, product=None):
+def _plist(cfg, key, n):
+    xs = [x.strip() for x in str(cfg.get(key) or "").split(",")]
+    return (xs + [""] * n)[:n]
+
+
+def pane_products(v):
+    """Products for each pane: the chosen one first, then those set for panes 2 to 4."""
+    st = v.radar_state
+    main = st.get("product") or v.cfg.get("radar_product") or "ref"
+    extra = [x.strip() for x in str(v.cfg.get("radar_pane_products") or "vel,cc,zdr").split(",")]
+    extra = [x if x in nexrad.PRODUCT_BY_KEY else "" for x in extra][:3]
+    fills = [p for p in ("vel", "cc", "zdr", "ref", "srv", "kdp") if p != main and p not in extra]
+    out = [main]
+    for k in range(3):
+        x = extra[k] if k < len(extra) else ""
+        out.append(x or fills.pop(0))
+    return out
+
+
+def pane_value(v, k, what):
+    """Pane k's product, tilt, basemap (background) or smooth (smoothing)."""
+    st, cfg = v.radar_state, v.cfg
+    if what == "product":
+        return pane_products(v)[k] if k else (st.get("product") or cfg.get("radar_product") or "ref")
+    if what == "tilt":
+        if k == 0:
+            return int(st.get("tilt") or 0)
+        x = _plist(cfg, "radar_pane_tilts", 3)[k - 1]
+        return int(x) if x.lstrip("-").isdigit() else 0
+    if what == "basemap":
+        return _plist(cfg, "radar_pane_basemaps", 4)[k] or cfg.get("radar_basemap") or "classic"
+    if what == "smooth":
+        x = _plist(cfg, "radar_pane_smooth", 4)[k]
+        if x in ("on", "off"):
+            return x == "on"
+        from .config import on
+        return bool(st.get("smooth", on(cfg, "radar_smooth")))
+    return None
+
+
+def set_pane_value(v, k, what, value):
+    """Changes pane k's product, tilt, basemap or smooth (pane 1's product and tilt are the
+    toolbox's own). Returns the config keys changed."""
+    st, cfg = v.radar_state, v.cfg
+    if k == 0 and what in ("product", "tilt"):
+        st[what] = value
+        return []
+    key, n, at = {"product": ("radar_pane_products", 3, k - 1), "tilt": ("radar_pane_tilts", 3, k - 1),
+                  "basemap": ("radar_pane_basemaps", 4, k), "smooth": ("radar_pane_smooth", 4, k)}[what]
+    xs = _plist(cfg, key, n) if what != "product" else pane_products(v)[1:]
+    if what == "smooth":
+        value = "on" if value else "off"
+    xs[at] = str(value)
+    cfg[key] = ",".join(xs).rstrip(",") if what in ("basemap", "smooth") else ",".join(xs)
+    return [key]
+
+
+def layer_hidden(cfg, k):
+    """Layers the Layers card hides in pane k."""
+    panes = cfg.get("radar_layer_panes")
+    if not isinstance(panes, dict):
+        return ()
+    return tuple(sorted(key for key, which in panes.items() if str(k + 1) not in str(which)))
+
+
+def radar_zone(v, site=None):
+    """The zone radar times are shown in (Settings > Radar > Time): '' for the computer's."""
+    how = str(v.cfg.get("radar_tz") or "local")
+    if how == "utc":
+        return "UTC"
+    if how == "radar" and site and v.radar is not None:
+        z = v.radar.site_info(site).get("tz")
+        if z:
+            return z
+    tz = getattr(getattr(v, "fmt", None), "tz", None)
+    return getattr(tz, "key", "") or ""
+
+
+def radar_clock(v):
+    c = str(v.cfg.get("radar_clock") or "auto")
+    return c if c in ("12", "24") else "12"
+
+
+def radar_view(v, m, cols, rows, span=None, mini=False, lat=None, lon=None, product=None, pane=0):
     loc = m.get("loc") or {}
     if loc.get("lat") is None:
         return None
@@ -505,23 +592,48 @@ def radar_view(v, m, cols, rows, span=None, mini=False, lat=None, lon=None, prod
         ys = (rows * v.cell[1] / h) / (cols * v.cell[0] / w) if h and w else 1.0
     source = radar_source(v, m)
     site = radar_site(v, m, lat, lon) if source == "site" else None
-    prod = product or st.get("product") or cfg.get("radar_product") or "ref"
+    prod = product or pane_value(v, pane, "product") or "ref"
     if prod not in nexrad.PRODUCT_BY_KEY:
         prod = "ref"
-    tilt = st.get("tilt", 0) if not mini else 0
+    p = nexrad.PRODUCT_BY_KEY[prod]
+    tilt = pane_value(v, pane, "tilt") if not mini else 0
+    if p.level2 and tilt < 3:
+        tilt = nexrad.L2_TILT
     from .config import intval, on
+    archive = st.get("archive") and st.get("atime")
+    shown = st if not mini else {}
+    style = None
+    if not mini:
+        order = tuple(x.strip() for x in str(cfg.get("radar_layer_order") or "").split(",") if x.strip())
+        wc = cfg.get("radar_warn_colors")
+        style = {"text": str(cfg.get("radar_text_size") or "normal"), "attrib": on(cfg, "radar_attribution"),
+                 "above": on(cfg, "radar_labels_above"),
+                 "warn": tuple(x.strip().upper() for x in str(cfg.get("radar_warn_types") or "").split(",")
+                               if x.strip()), "watches": on(cfg, "radar_watches"),
+                 "order": order, "hide": layer_hidden(cfg, pane), "wire": on(cfg, "radar_wireframe"),
+                 "shadow": on(cfg, "radar_pf_shadow"),
+                 "wcolors": tuple(sorted((k, tuple(sorted(val.items()))) for k, val in wc.items()
+                                         if isinstance(val, dict))) if isinstance(wc, dict) else (),
+                 "sitespan": intval(cfg, "radar_site_span", 50, 5000),
+                 "mapurl": str(cfg.get("radar_map_url") or "").strip(),
+                 "tz": radar_zone(v, site), "clock": radar_clock(v), "file": st.get("file") or "",
+                 "opened": tuple(st.get("opened") or ())}
     return RadarView(lat, lon, span, w, h, ys, mode, layer=st.get("layer") or cfg.get("radar_layer") or "reflectivity",
-                     basemap=cfg.get("radar_basemap") or "classic",
-                     frames=1 if mini else intval(cfg, "radar_frames", 1, 30),
+                     basemap=pane_value(v, pane, "basemap") if not mini else (cfg.get("radar_basemap") or "classic"),
+                     frames=1 if mini else intval(cfg, "radar_frames", 1, 60),
                      step=intval(cfg, "radar_step", 2, 60),
                      labels=st.get("labels", True), stations=st.get("temps", True),
                      warnings=st.get("warnings", True), mini=mini, imperial=v.fmt.imp,
                      source=source, site=site, product=prod if not mini else "ref", tilt=tilt,
-                     smooth=st.get("smooth", on(cfg, "radar_smooth")), cells=st.get("cells", on(cfg, "radar_cells")),
+                     smooth=pane_value(v, pane, "smooth"), cells=st.get("cells", on(cfg, "radar_cells")),
                      min_dbz=intval(cfg, "radar_min_dbz", -30, 40), opacity=intval(cfg, "radar_opacity", 30, 100),
                      home=(loc["lat"], loc["lon"]),
                      layers=() if mini else tuple(k for k in ("range", "sites", "markers", "placefiles") if st.get(k)),
-                     mapcolors=tuple(v.theme.rgb(r) for r in MAP_ROLES))
+                     mapcolors=tuple(v.theme.rgb(r) for r in MAP_ROLES),
+                     loop_min=None if mini else intval(cfg, "radar_loop_min", 1, 2880),
+                     end=float(st["atime"]) if archive and not mini else None,
+                     rf=on(cfg, "radar_rf_smooth"), past=shown.get("past", True), fcst=shown.get("fcst", True),
+                     rot=0.0 if mini else float(st.get("rot") or 0.0), style=style)
 
 
 def _cell_bg(style):
@@ -649,12 +761,13 @@ def radar_text(res, frame_img, cols, rows, mode, show_labels=True, inspect=None)
 
 
 def radar_block(v, m, cols, rows, slot="radar", mini=False, frame=None, span=None, product=None, inspect=None,
-                at_time=None):
+                at_time=None, pane=0, cursor=None, crosshair=False, hover_box=None):
     """Picture lines for a radar map, plus the Result (or None while loading).
 
     frame picks the loop frame by index; at_time picks the frame closest to that time
-    (so extra panes stay in step with the main one)."""
-    view = radar_view(v, m, cols, rows, span=span, mini=mini, product=product)
+    (so extra panes stay in step with the main one). cursor marks where the mouse is in
+    another pane; crosshair marks the map's center."""
+    view = radar_view(v, m, cols, rows, span=span, mini=mini, product=product, pane=pane)
     if view is None or v.radar is None:
         out = [[(" " * cols, "text")] for _ in range(rows)]
         if v.radar is None and rows:
@@ -677,29 +790,115 @@ def radar_block(v, m, cols, rows, slot="radar", mini=False, frame=None, span=Non
     res.shown = idx
     t, img = res.frames[idx]
     # keyed by what's in the picture, so a rebuild that changed nothing reuses the drawn image
-    ikey = "" if inspect is None else f":{inspect[0]:.4f},{inspect[1]:.4f}"
-    key = f"radar:{slot}:{res.sig}:{int(t)}:{cols}x{rows}{ikey}"
+    marks = [("i", inspect), ("c", cursor), ("x", crosshair or None)]
+    mkey = "".join(f":{k}{p[0]:.4f},{p[1]:.4f}" if isinstance(p, tuple) else f":{k}" for k, p in marks if p)
+    if hover_box:
+        mkey += f":h{hover_box[0]:.4f},{hover_box[1]:.4f}:{hash(repr(hover_box[2])) & 0xffffff:x}"
+    size = intval_cfg(v.cfg, "radar_cursor_size", 1, 5, 2)
+    key = f"radar:{slot}:{res.sig}:{int(t)}:{cols}x{rows}{mkey}:{size}"
     show_labels = view.labels
     old = getattr(v, "last_radar", None)
     if slot == "radar" or old is None or old.view.mini or time.time() - old.built_at > 600:
-        v.last_radar = res  # the nowcast that speech and the ticker describe
+        if not res.preview:
+            v.last_radar = res  # the nowcast that speech and the ticker describe
+
+    def cross(d, x, y, r, gap, col):
+        for wd, c in ((5, (0, 0, 0)), (2, col)):
+            d.line([(x - r, y), (x - gap, y)], fill=c, width=wd)
+            d.line([(x + gap, y), (x + r, y)], fill=c, width=wd)
+            d.line([(x, y - r), (x, y - gap)], fill=c, width=wd)
+            d.line([(x, y + gap), (x, y + r)], fill=c, width=wd)
 
     def build(mode, w, h):
         if mode == "pixels":
-            if inspect is None:
+            if inspect is None and cursor is None and not crosshair and not hover_box:
                 return img
             pic = img.copy()
             d = gfx.ImageDraw.Draw(pic)
-            x, y = view.to_px(*inspect)
-            for wd, col in ((5, (0, 0, 0)), (2, (255, 255, 255))):
-                d.line([(x - 13, y), (x - 4, y)], fill=col, width=wd)
-                d.line([(x + 4, y), (x + 13, y)], fill=col, width=wd)
-                d.line([(x, y - 13), (x, y - 4)], fill=col, width=wd)
-                d.line([(x, y + 4), (x, y + 13)], fill=col, width=wd)
+            if crosshair:
+                cross(d, view.w / 2, view.h / 2, 16, 5, (255, 236, 120))
+            if cursor is not None:
+                x, y = view.to_px(*cursor)
+                r = 4 + 3 * size
+                d.ellipse([x - r, y - r, x + r, y + r], outline=(0, 0, 0), width=4)
+                d.ellipse([x - r, y - r, x + r, y + r], outline=(120, 255, 200), width=2)
+                d.ellipse([x - 1.5, y - 1.5, x + 1.5, y + 1.5], fill=(120, 255, 200))
+            if inspect is not None:
+                x, y = view.to_px(*inspect)
+                cross(d, x, y, 13, 4, (255, 255, 255))
+            if hover_box:
+                _hover_box_pixels(pic, view, hover_box, v.cell)
             return pic
-        return radar_text(res, img, w, h, mode, show_labels, inspect)
+        lines = radar_text(res, img, w, h, mode, show_labels, inspect)
+        grid = None
+        if hover_box:
+            grid = _lines_to_grid(lines, w)
+            x, y = view.to_px(hover_box[0], hover_box[1])
+            _hover_box_text(grid, int(x / (view.w / w)), int(y / (view.h / h)), hover_box[2], w, h, hover_box[3])
+        for pt, ch, col in ((cursor, "◎" if mode != "ascii" else "o", (120, 255, 200)),
+                            ((view.from_px(view.w / 2, view.h / 2) if crosshair else None),
+                             "✛" if mode != "ascii" else "+", (255, 236, 120))):
+            if pt is None:
+                continue
+            if grid is None:
+                grid = _lines_to_grid(lines, w)
+            x, y = view.to_px(*pt)
+            _stamp(grid, int(y / (view.h / h)), int(x / (view.w / w)), ch, col)
+        return _grid_to_lines(grid) if grid is not None else lines
 
     return v.images.block(slot, key, cols, rows, build), res
+
+
+def _hover_box_pixels(pic, view, box, cell):
+    """The words under the mouse in a box beside it, drawn into the picture."""
+    lat, lon, lines, bg, edge = box
+    x, y = view.to_px(lat, lon)
+    d = gfx.ImageDraw.Draw(pic, "RGBA")
+    size = max(10, min(15, int((cell[1] if cell and cell[1] else 18) * 0.62)))
+    fnt, bold = gfx.font(size, bold=False), gfx.font(size, bold=True)
+    pad, gap = 6, int(size * 1.35)
+    widths = [sum(gfx.text_width(d, t, bold if b else fnt) for t, _c, b in ln) for ln in lines]
+    bw, bh = max(widths or [0]) + 2 * pad, gap * len(lines) + 2 * pad - (gap - size) + 2
+    bx = x + 18 if x + 18 + bw < view.w else x - 18 - bw
+    by = y + 14 if y + 14 + bh < view.h else y - 14 - bh
+    bx, by = max(2, bx), max(2, by)
+    d.rounded_rectangle([bx, by, bx + bw, by + bh], 6, fill=tuple(bg) + (232,), outline=tuple(edge) + (230,))
+    for i, ln in enumerate(lines):
+        cx = bx + pad
+        for t, c, b in ln:
+            f = bold if b else fnt
+            gfx.draw_text(d, (cx, by + pad + i * gap), t, f, tuple(c) + (255,), anchor="la")
+            cx += gfx.text_width(d, t, f)
+
+
+def _hover_box_text(grid, cx, cy, lines, w, h, bg):
+    """The words under the mouse in a box beside it, in text drawing."""
+    bw = min(w - 2, max((sum(len(t) for t, _c, _b in ln) for ln in lines), default=0) + 2)
+    bh = len(lines)
+    x0 = cx + 2 if cx + 2 + bw <= w else cx - 1 - bw
+    y0 = cy + 1 if cy + 1 + bh <= h else cy - bh
+    x0, y0 = max(0, x0), max(0, y0)
+    bg = tuple(bg)
+    for r, ln in enumerate(lines):
+        row = y0 + r
+        if not 0 <= row < len(grid):
+            continue
+        col = x0
+        cells = [(" ", (200, 205, 230), False)]
+        for t, c, b in ln:
+            cells += [(ch, c, b) for ch in t]
+        cells += [(" ", (200, 205, 230), False)] * max(0, bw - len(cells))
+        for ch, c, b in cells[:bw]:
+            if 0 <= col < len(grid[row]):
+                grid[row][col] = (ch, ("rgb", tuple(c), bg, "b" if b else ""))
+            col += 1
+
+
+def intval_cfg(cfg, key, lo, hi, default):
+    try:
+        return max(lo, min(hi, int(float(cfg.get(key)))))
+    except (TypeError, ValueError):
+        return default
 
 
 def radar_legend(width, ascii_only=False, res=None, imperial=True):

@@ -23,7 +23,9 @@ from .util import num
 
 ONOFF = "choice:on,off"
 
-# ("sec", title) | ("fld", key, label, type, help) | ("btn", action, label, None, help) | ("src", id)
+# ("sec", title) | ("sub", title) | ("fld", key, label, type, help) | ("btn", action, label, None, help) |
+# ("card", card, label, None, help) | ("src", id). A "sub" titles a group of rows inside a section (the
+# Radar section has them), opened and closed on its own; a "card" row opens one of the radar cards.
 FIELDS = [
     ("sec", "Location"),
     ("fld", "zip", "ZIP code", "zip",
@@ -89,20 +91,44 @@ FIELDS = [
                                                    "Open-Meteo extends to 16)."),
     ("sec", "Tornado alarm"),
     ("fld", "tornado_alarm", "Tornado alarm", ONOFF,
-     "Sound an alarm when a new Tornado Warning covers your ZIP code (or upgrades to a Tornado Emergency). "
+     "Sound an alarm when a new warning of the chosen types (Tornado Warnings unless you add more) is issued "
+     "where the alarm listens (your ZIP code unless you pick another place), or is upgraded to an emergency. "
      "A red banner stays up until you press any key."),
+    ("fld", "alarm_types", "Warning types", "pick:atypes",
+     "The warnings that sound the full alarm: tornado, severe thunderstorm, flash flood, extreme wind, snow "
+     "squall, special marine and dust storm. Enter opens the list. Other warnings that cover your ZIP code "
+     "still get the Other warnings sound."),
+    ("fld", "alarm_where", "Where", "choice:zip,point,gps,radar,county,office,anywhere",
+     "Where a warning sounds the alarm. zip: it covers your ZIP code. point: it covers the Alarm point below. "
+     "gps: it covers where your GPS says you are (Settings > Radar > Location). radar: it comes within Radar "
+     "radius of the radar on the Radar screen. county: it covers the County below. office: the NWS office below "
+     "issued it. anywhere: every one in the country."),
+    ("fld", "alarm_point", "Alarm point", "point",
+     "For Where point: a latitude and longitude, such as 32.78, -96.80."),
+    ("fld", "alarm_radius", "Radar radius", "int:5:250",
+     "For Where radar: miles from the radar (5 to 250). The radar is the one on the Radar screen; the "
+     "background watch uses Radar site, then Home radar, then the radar nearest home."),
+    ("fld", "alarm_county", "County", "pick:county",
+     "For Where county: Enter lists your state's counties (s there picks another state, y your own). Empty "
+     "means your own county."),
+    ("fld", "alarm_office", "NWS office", "pick:office",
+     "For Where office: Enter lists every NWS office, nearest first (y there picks yours). Empty means the "
+     "office that serves your ZIP code."),
     ("fld", "tornado_alarm_sound", "Alarm sound", "choice:noaa,nwr,eas",
      "noaa: the SAME data bursts then the 1050 Hz tone, the way NOAA Weather Radio sounds; nwr: the tone alone; "
      "eas: the two-tone broadcast attention signal."),
+    ("fld", "alarm_sound_file", "Own sound file", "file",
+     "A sound of your own to play instead of the alarm sound: the path of a WAV file (MP3, OGG and others play "
+     "when your audio player reads them). Empty uses the Alarm sound."),
     ("fld", "tornado_alarm_repeat", "Repeat every", "int:0:30",
      "Minutes between repeats until you press a key; 0 plays it once."),
     ("fld", "tornado_alarm_voice", "Read it aloud", ONOFF, "Read the warning aloud after the alarm tone."),
     ("fld", "warning_alarm", "Other warnings", "choice:chime,nwr,off",
-     "Sound for other new warnings that cover your ZIP code (severe thunderstorm, flash flood, and so on)."),
+     "Sound for other new warnings that cover your ZIP code (the ones not set to sound the full alarm)."),
     ("fld", "auto_read_warnings", "Read warnings", ONOFF, "Also read those other warnings aloud."),
     ("fld", "background_watch", "Watch when closed", ONOFF,
-     "Keep watching for tornado warnings after skydrop closes, and from the moment you log in: a small "
-     "background watch sounds the same alarm and shows a desktop notification. Starts when you save."),
+     "Keep the alarm listening after skydrop closes, and from the moment you log in: a small background "
+     "watch sounds the same alarm and shows a desktop notification. Starts when you save."),
     ("btn", "test_alarm", "Test tornado alarm", None, "Play the tornado alarm exactly as it will sound, "
                                                        "with a test message instead of a warning. Key: A."),
     ("sec", "Warnings crawl"),
@@ -121,43 +147,162 @@ FIELDS = [
      "pace) or fast. Each warning's name, times and distance stay put while its counties scroll; with several "
      "warnings they take turns."),
     ("sec", "Radar"),
+    ("sub", "Site and products"),
     ("fld", "radar_source", "Radar source", "choice:site,mosaic",
-     "site shows one NEXRAD radar at full resolution with all its Level 3 products, like Supercell Wx; mosaic "
-     "is the national NOAA MRMS composite."),
+     "site shows one NEXRAD or TDWR radar at full resolution, with all its products; mosaic is the national "
+     "NOAA MRMS composite."),
     ("fld", "radar_site", "Radar site", "radarsite",
-     "auto follows the radar nearest the map center; type an ID such as KFWS to stay on one radar."),
-    ("fld", "radar_product", "Product", "choice:ref,vel,srv,cc,zdr,kdp,hc,hhc,et,vil,rate,p1h,pst,cr",
-     "ref reflectivity, vel velocity, srv storm-relative velocity, cc correlation coefficient, zdr differential "
-     "reflectivity, kdp specific differential phase, hc / hhc hydrometeor class, et echo tops, vil liquid water, "
-     "rate rain rate, p1h / pst rainfall totals, cr composite reflectivity. Press i on the Radar screen for more."),
-    ("fld", "radar_panes", "Panes", "choice:1,2,4", "One map, or two or four linked maps that pan and zoom together."),
-    ("fld", "radar_pane_products", "Pane products", "products",
-     "Products for the extra panes, in order, separated by commas (for example ref,vel,cc,zdr)."),
-    ("fld", "radar_smooth", "Smoothing", ONOFF, "Blend neighbouring radar bins for a smoother picture."),
-    ("fld", "radar_cells", "Storm tracks", ONOFF,
-     "Storm cell tracks and forecast positions, hail, mesocyclones and tornado vortex signatures."),
-    ("fld", "radar_min_dbz", "Hide below", "choice:-30,-10,0,5,10,15,20",
-     "Hide reflectivity weaker than this many dBZ (5 hides most clear-air clutter)."),
-    ("fld", "radar_opacity", "Opacity", "choice:30,40,50,60,70,80,90,100", "How solid the radar colors are, in percent."),
-    ("fld", "radar_hover", "Hover readout", ONOFF, "Show the value under the mouse pointer in the radar sidebar."),
-    ("fld", "placefiles", "Placefiles", "text",
-     "GRLevelX placefile addresses (spotters, lightning, storm attributes, station plots), separated by spaces "
-     "or commas. Local files work too, such as ~/wx/mine.txt. Toggle them with Placefiles on the Radar screen."),
-    ("fld", "map_markers", "Map markers", "text", "Your own pins, such as Work: 32.78, -96.80; Home: 32.84, -96.78"),
-    ("fld", "radar_span", "Map width", "choice:15,30,60,120,240,480,960", "Miles across the radar map; + and - "
-                                                                          "change it on the Radar screen."),
-    ("fld", "radar_frames", "Loop frames", "int:1:20", "Scans in the radar loop."),
-    ("fld", "radar_step", "Frame spacing", "choice:2,5,10,15,20,30", "Minutes between loop frames."),
-    ("fld", "radar_speed", "Loop speed", "int:1:10", "Frames per second."),
+     "auto follows the radar nearest the map center; type an ID such as KFWS (or a TDWR such as TDAL) to stay "
+     "on one radar."),
+    ("fld", "radar_home_site", "Home radar", "radarsite0",
+     "The radar the Home button (and the h key in the radar list) goes to. Empty means the one nearest home."),
+    ("fld", "radar_presets", "Starred radars", "sites",
+     "Radars to keep at hand, such as KFWS, KDYX: they head the radar list (s there shows only them). * in "
+     "the list stars or unstars one."),
+    ("card", "sites", "Radar list", None,
+     "Every radar, nearest the map center first, with a typed filter (/): enter shows one, c centers the map on "
+     "it, * stars it, h makes it the Home radar, a goes back to Auto."),
+    ("fld", "radar_center_new", "Center new radar", ONOFF, "Center the map on a radar when you pick it."),
+    ("fld", "radar_product", "Product", "choice:ref,ref8,tref,tzl,vel,vel8,tvel,srv,sw,cc,zdr,kdp,hc,hhc,et,et8,vil,vil8,rate,p1h,p3h,p24,pst,cr,l2ref,l2vel,l2sw,l2zdr,l2phi,l2rho,l2cfp",
+     "ref reflectivity, vel velocity, srv storm-relative velocity, sw spectrum width, cc correlation coefficient, "
+     "zdr differential reflectivity, kdp specific differential phase, hc / hhc hydrometeor class, et echo tops, "
+     "vil liquid water, rate rain rate, p1h p3h p24 pst rainfall totals, cr composite reflectivity; ref8 vel8 "
+     "et8 vil8 the older 8-bit ones; tref tzl tvel TDWR's own. The l2 ones are Level 2: every tilt, full "
+     "resolution, phi differential phase and cfp clutter filter power too (a scan is 4 to 20 MB). Press i on the "
+     "Radar screen for more."),
     ("fld", "radar_layer", "Mosaic layer", "choice:reflectivity,type,satellite,radar+sat",
      "For the national mosaic: reflectivity is classic radar; type colors rain, snow and ice; satellite adds "
      "GOES infrared clouds."),
-    ("fld", "radar_basemap", "Background", "choice:classic,imagery,topo,osm,plain",
-     "classic draws Census map lines on blue; imagery and topo use USGS; osm needs the OpenStreetMap source "
-     "turned on below."),
+    ("fld", "radar_smooth", "Smoothing", ONOFF, "Blend neighbouring radar bins for a smoother picture."),
+    ("fld", "radar_rf_smooth", "Range folding", ONOFF,
+     "Show range folding (where a radar can't tell how far away an echo is) while smoothing, in its purple."),
+    ("fld", "radar_cells", "Storm tracks", ONOFF,
+     "Storm cell tracks, hail, mesocyclones and tornado vortex signatures."),
+    ("fld", "radar_tracks_past", "Past positions", ONOFF, "A storm track's past positions."),
+    ("fld", "radar_tracks_fcst", "Forecast track", ONOFF, "A storm track's forecast positions, 15 to 60 minutes on."),
+    ("fld", "radar_min_dbz", "Hide below", "choice:-30,-10,0,5,10,15,20",
+     "Hide reflectivity weaker than this many dBZ (5 hides most clear-air clutter)."),
+    ("fld", "radar_opacity", "Opacity", "choice:30,40,50,60,70,80,90,100", "How solid the radar colors are, in percent."),
+    ("card", "data", "Radar data", None,
+     "The radar files behind each pane's picture: when each was scanned, where it came from and how big it "
+     "was; enter copies an address, o opens one."),
+    ("sub", "Map"),
+    ("fld", "radar_basemap", "Background", "choice:classic,imagery,topo,plain,osm,custom",
+     "classic draws Census map lines on blue; imagery and topo use USGS; plain is the theme's own color; osm "
+     "needs the OpenStreetMap source turned on in Data sources; custom uses Custom map below."),
+    ("fld", "radar_map_url", "Custom map", "tileurl",
+     "For Background custom: any map tile address with {z}, {x} and {y} in it, such as "
+     "https://tile.example.com/{z}/{x}/{y}.png (a keyed one of your own works too)."),
+    ("fld", "radar_span", "Map width", "choice:15,30,60,120,240,480,960",
+     "Miles across the radar map; + and - (or the wheel) change it on the Radar screen."),
+    ("fld", "radar_rotate", "Rotation", "int:0:359",
+     "Turn the map: the compass bearing at the top, 0 for north up. On the Radar screen right-drag turns it."),
+    ("fld", "radar_crosshair", "Crosshair", ONOFF, "A crosshair at the map's center."),
+    ("fld", "radar_cursor", "Pane cursor", "choice:off,ctrl,always",
+     "With several panes, a cursor in the others where the mouse is in one: off, while Ctrl is held, or always."),
+    ("fld", "radar_cursor_size", "Cursor size", "int:1:5", "How big that cursor is drawn (1 to 5)."),
+    ("fld", "radar_text_size", "Map text", "choice:small,normal,large", "The size of names and labels in the map."),
+    ("fld", "radar_attribution", "Map credit", ONOFF, "The credit for the map and radar data in the corner."),
     ("fld", "radar_labels", "City names", ONOFF, "Label towns on the map."),
     ("fld", "radar_stations", "Station temps", ONOFF, "Show live station temperatures on the map."),
+    ("fld", "radar_site_span", "Radar icons", "int:50:5000",
+     "Radar site icons show on maps narrower than this many miles across."),
+    ("fld", "radar_site_hover", "Radar hover", ONOFF, "Hover text for a radar site's icon: its name and distance."),
+    ("fld", "radar_wireframe", "Bin outlines", ONOFF,
+     "Outline every radar bin when zoomed in close (in pictures), to see what the radar measured."),
+    ("sub", "Panes"),
+    ("fld", "radar_panes", "Panes", "choice:1,2,4", "One map, or two or four linked maps that pan and zoom together."),
+    ("fld", "radar_pane_stack", "Stack two panes", ONOFF, "Two panes one above the other instead of side by side."),
+    ("fld", "radar_pane_products", "Pane products", "products",
+     "Products for panes 2 to 4, in order, separated by commas (for example vel,cc,zdr)."),
+    ("fld", "radar_pane_tilts", "Pane tilts", "tilts",
+     "Elevations for panes 2 to 4, separated by commas: 0 is the lowest; for Level 2 products tenths of a degree "
+     "(such as 5 for 0.5°). Empty follows pane 1."),
+    ("fld", "radar_pane_basemaps", "Pane backgrounds", "basemaps",
+     "Backgrounds for panes 1 to 4, separated by commas (classic, imagery, topo, plain, osm, custom); empty ones "
+     "use Background."),
+    ("fld", "radar_pane_smooth", "Pane smoothing", "onoffs",
+     "Smoothing for panes 1 to 4, separated by commas (on or off); empty ones use Smoothing."),
+    ("fld", "radar_split", "Divider across", "int:10:90", "Where the panes divide across, in percent of the width. "
+                                                       "Drag the divider to move it."),
+    ("fld", "radar_split_y", "Divider down", "int:10:90", "Where four panes divide down, in percent of the height."),
+    ("sub", "Timeline"),
+    ("fld", "radar_archive", "Archive view", ONOFF,
+     "Show the radar of another time instead of now: the loop ends at Archive time."),
+    ("fld", "radar_archive_time", "Archive time", "when",
+     "For the Archive view: the loop's end, YYYY-MM-DD HH:MM in UTC (Level 3 goes back to 2020, Level 2 to "
+     "the 1990s)."),
+    ("fld", "radar_loop_min", "Loop length", "int:1:2880", "Minutes of radar the loop covers (1 to 2880)."),
+    ("fld", "radar_loop_speed", "Loop speed", "float:1:99.99",
+     "Minutes of radar time per second of loop (1 to 99.99): 5 plays a 30-minute loop in 6 seconds."),
+    ("fld", "radar_loop_delay", "End pause", "int:0:15000", "How long the loop holds its last frame, in milliseconds."),
+    ("fld", "radar_frames", "Most scans", "int:1:60",
+     "The most scans in a loop; more are spread out evenly."),
+    ("fld", "radar_step", "Mosaic spacing", "choice:2,5,10,15,20,30", "Minutes between the national mosaic's frames."),
+    ("sub", "Layers"),
+    ("card", "layers", "Layers", None,
+     "Every map layer in drawing order, top first: K and J move one, enter turns it on or off, 1 to 4 per pane."),
+    ("fld", "radar_labels_above", "Names on top", ONOFF, "City names over the radar colors (off: under them)."),
+    ("sub", "Warnings"),
     ("fld", "radar_warnings", "Warning boxes", ONOFF, "Draw storm-based warning polygons and watches."),
+    ("fld", "radar_warn_types", "Warning types", "pick:wtypes",
+     "Which warnings the radar draws: tornado, severe thunderstorm, flash flood, extreme wind, snow squall, "
+     "special marine and dust storm. Enter opens the list."),
+    ("fld", "radar_watches", "Watches", ONOFF, "Tornado and severe thunderstorm watches on the radar."),
+    ("card", "wcolors", "Warning colors", None,
+     "Each warning type's line color, width, border and fill, for each threat level (a tornado warning's "
+     "considerable and catastrophic ones too)."),
+    ("fld", "radar_alert_action", "Alerts enter", "choice:go,view",
+     "What enter does in the Alerts list: go centers the map on the warning; view shows its full text."),
+    ("fld", "radar_alert_active", "Active alerts", ONOFF,
+     "The Alerts list shows the warnings in effect (off: the last six hours' too)."),
+    ("card", "alerts", "Alerts list", None,
+     "Every storm-based warning in the country, nearest the map center first, with its text and updates."),
+    ("sub", "Placefiles"),
+    ("card", "placefiles", "Placefiles", None,
+     "GRLevelX placefiles (spotters, lightning, storm attributes, station plots): an address or a file each, "
+     "on or off, its own name and zoom thresholds, in drawing order."),
+    ("sub", "Markers"),
+    ("card", "markers", "Markers", None,
+     "Your own map markers: a name, a place, a shape, a color or a picture each. On the Radar screen M adds "
+     "one where the mouse is."),
+    ("sub", "Color tables"),
+    ("card", "tables", "Color tables", None,
+     "Each product's colors: built in, or a GRLevelX color table from a file or an address, with a preview."),
+    ("sub", "Units"),
+    ("fld", "radar_unit_speed", "Speed", "choice:auto,kt,mph,m/s,km/h",
+     "Velocity and storm motion. auto follows Units (u)."),
+    ("fld", "radar_unit_dist", "Distance", "choice:auto,mi,km,nm", "Distances on the radar. auto follows Units (u)."),
+    ("fld", "radar_unit_tops", "Echo tops", "choice:auto,kft,km", "Echo tops and beam heights. auto follows Units (u)."),
+    ("fld", "radar_unit_rain", "Rainfall", "choice:auto,in,mm", "Rain rates and totals. auto follows Units (u)."),
+    ("sub", "Hover text"),
+    ("fld", "radar_hover", "Hover readout", ONOFF, "Show the value under the mouse pointer."),
+    ("fld", "radar_hover_where", "Hover shows", "choice:sidebar,box,both",
+     "Where: in the radar sidebar, in a box by the mouse once it rests, or both."),
+    ("fld", "radar_hover_wrap", "Hover width", "int:20:80", "The hover box's width in characters."),
+    ("fld", "radar_pf_shadow", "Placefile shadow", ONOFF, "A dark shadow under placefile text, to read it on any map."),
+    ("sub", "Location (GPS)"),
+    ("fld", "gps", "GPS", "choice:off,gpsd,serial,windows",
+     "Where your position comes from: gpsd (Linux, macOS), a GPS on a serial or USB port that speaks NMEA (any "
+     "system), or Windows' own location service."),
+    ("fld", "gps_host", "gpsd address", "text", "For gpsd: host:port, usually localhost:2947."),
+    ("fld", "gps_device", "Serial port", "text", "For a serial GPS: /dev/ttyUSB0, /dev/tty.usbserial-..., COM3."),
+    ("fld", "gps_baud", "Serial speed", "choice:4800,9600,19200,38400,57600,115200",
+     "For a serial GPS: its speed in baud (most say 4800 or 9600)."),
+    ("fld", "radar_follow_gps", "Follow GPS", ONOFF, "Keep the radar map centered on your GPS position (G)."),
+    ("card", "gps", "GPS status", None, "Where the GPS says you are, how many satellites, and how it's going."),
+    ("sub", "Time"),
+    ("fld", "radar_tz", "Radar times", "choice:local,radar,utc",
+     "The time zone of radar times: your computer's, the radar's own, or UTC."),
+    ("fld", "radar_clock", "Radar clock", "choice:auto,12,24", "12- or 24-hour radar times; auto follows the header's clock."),
+    ("sub", "Keys"),
+    ("fld", "radar_keys", "Key layout", "choice:skydrop,wasd",
+     "skydrop's own radar keys, or wasd: W A S D pan, Q E turn, = - zoom, [ ] tilt, ` and 1 to 0 Level 3 "
+     "products, F1 to F7 Level 2, arrows step the loop, Space plays, m adds a marker, z changes the "
+     "background. With wasd those keys are the radar's on the Radar screen: Tab and the tabs change screens, and "
+     "q (quit) and s (read aloud) work from the other screens."),
+    ("card", "keys", "Radar keys", None, "Every radar action and its key: enter sets your own, x clears it, u puts "
+                                        "the layout's back."),
     ("sec", "Station feed"),
     ("fld", "station_radius", "Radius", "int:1:100", "Miles around the ZIP code to gather stations from."),
     ("fld", "station_max", "Max stations", "int:5:120", "Most NWS stations to poll for live observations."),
@@ -252,25 +397,41 @@ FIELDS[_at:_at] = CRT_ROWS
 FIELD_BY_KEY = {it[1]: it for it in FIELDS if it[0] == "fld"}
 # Save, Test and Discard sit under every section, always in view
 GLOBAL_BUTTONS = ("save", "test", "revert")
-# each row's section (the section titles and those buttons have none)
+# each row's section (the section titles and those buttons have none), and its sub-group in
+# the sections that have them (a sub-group's own title row is in the section, not in a group)
 SECTION_OF = {}
+SUB_OF = {}
+_sub = None
 for _it in FIELDS:
     if _it[0] == "sec":
-        _sec = _it[1]
+        _sec, _sub = _it[1], None
     elif not (_it[0] == "btn" and _it[1] in GLOBAL_BUTTONS):
         SECTION_OF[_it] = _sec
+        if _it[0] == "sub":
+            _sub = _it[1]
+        elif _sub is not None:
+            SUB_OF[_it] = _sub
+
+
+def sub_key(it):
+    """The open/closed key of a sub-group row, or of the sub-group a row is in."""
+    sub = it[1] if it[0] == "sub" else SUB_OF.get(it)
+    return f"{SECTION_OF.get(it)}/{sub}" if sub else None
 SECTION_HELP = {
     "Location": "Where the weather is for: the ZIP code or a place, a display name, coordinates, the "
                 "country and the observation station.",
     "Display": "How skydrop looks: units, theme, background, corners, graphics and colors; the meters, the CRT "
                "effect, its phosphor, font and font size; the font of skydrop's own window; the ticker, clock, "
                "mouse, refresh, and how much the Hourly and 10-Day screens show.",
-    "Tornado alarm": "The alarm when a tornado warning covers your ZIP code, its sound and repeats, the sounds "
-                     "for other warnings, and the watch that keeps listening after skydrop closes.",
+    "Tornado alarm": "The alarm for a tornado warning (and the other kinds you add) where it listens: your ZIP "
+                     "code, a point, your GPS position, round a radar, a county, an NWS office or anywhere; its "
+                     "sound or your own, repeats and voice; the sounds for other warnings; and the watch that "
+                     "keeps listening after skydrop closes.",
     "Warnings crawl": "The crawl of watches, warnings and storm reports along the bottom: what it covers and "
                       "how fast it moves.",
-    "Radar": "The radar's source, site, product and panes; smoothing, storm tracks, placefiles and your map "
-             "markers; the map's width, background and labels; and the loop.",
+    "Radar": "Everything about the Radar screen, in groups: the site and products, the map, the panes, the "
+             "timeline, layers, warnings, placefiles, markers, color tables, units, hover text, the GPS, times "
+             "and keys.",
     "Station feed": "How far around the ZIP code live stations are gathered from, and how many.",
     "Voice and sound": "The speech engine, Piper voice and speaking rate, the audio player, and narration for "
                        "Local on the 8s.",
@@ -281,12 +442,34 @@ SECTION_HELP = {
     "Data sources": "Every data source skydrop reads, each on or off, with its address; deleted ones can be "
                     "restored here.",
 }
+SUB_HELP = {
+    "Site and products": "The radar source and site, the Home radar and starred radars, the radar list, the "
+                         "product, smoothing, storm tracks, what to hide and how solid the colors are, and the "
+                         "radar data behind the picture.",
+    "Map": "The background (or your own map), the width, rotation, crosshair and pane cursor, text size, the "
+           "credit, city names, station temps, radar icons and their hover text, and bin outlines.",
+    "Panes": "One, two or four maps, side by side or stacked, each pane's product, tilt, background and "
+             "smoothing, and where the dividers sit.",
+    "Timeline": "Now or the Archive view at a time you pick, the loop's length, speed and end pause, and how many "
+                "scans it holds.",
+    "Layers": "The Layers card: every map layer's drawing order, and which panes show it.",
+    "Warnings": "Warning boxes and which kinds, watches, the warning colors, and the Alerts list.",
+    "Placefiles": "The placefile list: GRLevelX overlays from an address or a file.",
+    "Markers": "Your own markers on the map.",
+    "Color tables": "Each product's colors, built in or your own.",
+    "Units": "The radar's own units for speed, distance, echo tops and rain.",
+    "Hover text": "What shows under the mouse, and where.",
+    "Location (GPS)": "A GPS for your position on the map (and for an alarm that follows you).",
+    "Time": "The time zone and clock of radar times.",
+    "Keys": "The radar's keys: skydrop's or the WASD layout, and your own for any action.",
+}
 LOCATION_KEYS = {"zip", "lat", "lon", "nws_station", "country"}
 CREDENTIAL_KEYS = {"owm_api_key", "nws_user_agent", "nws_api_key", "owm_daily_cap", "owm_onecall_version",
                    "owm_base_url", "nws_base_url", "nws_feature_flags"}
 DISPLAY_KEYS = {"theme", "graphics", "block_art", "color_mode", "mouse", "background", "rounded_borders"}
 RADAR_KEYS = {"radar_source", "radar_site", "radar_product", "radar_panes", "radar_smooth", "radar_cells",
-              "radar_labels", "radar_stations", "radar_warnings", "radar_layer", "radar_span"}
+              "radar_labels", "radar_stations", "radar_warnings", "radar_layer", "radar_span", "radar_archive",
+              "radar_archive_time", "radar_tracks_past", "radar_tracks_fcst", "radar_rotate"}
 PLACE_RE = re.compile(r"[^\W\d_][\w .'-]*(,\s*[^\W\d_][\w .'-]*){0,2}")  # any alphabet: Zürich, Montréal
 BUTTON_ROWS = [("test_alarm",), ("voice_dl", "voice_test"), ("restore",), ("save", "test", "revert")]
 # keyboard shortcuts for the buttons (shown on them), and the keys that also work
@@ -389,12 +572,75 @@ def parse_field(item, raw):
         if val is None:
             return None, "Type a color as #RRGGBB (or theme, or terminal)."
         return val, None
+    if typ.startswith("float:"):
+        _, lo, hi = typ.split(":")
+        lo, hi = float(lo), float(hi)
+        val = num(raw)
+        if val is None or not lo <= val <= hi:
+            return None, f"{label} must be a number from {lo:g} to {hi:g}."
+        return (int(val) if float(val).is_integer() else round(val, 2)), None
     if typ.startswith("choice:"):
         choices = typ.split(":", 1)[1].split(",")
         val = raw if raw in choices else choices[0]
-        if key in ("radar_span", "radar_step", "radar_panes", "radar_min_dbz", "radar_opacity"):
+        if key in ("radar_span", "radar_step", "radar_panes", "radar_min_dbz", "radar_opacity", "gps_baud"):
             return int(val), None
         return val, None
+    if typ.startswith("pick:"):
+        return raw, None              # set by its card; kept as it is
+    if typ == "point":
+        from .alerts import parse_point
+        if not raw:
+            return "", None
+        pt = parse_point(raw)
+        if pt is None:
+            return None, f"{label}: type a latitude and longitude, such as 32.78, -96.80."
+        return f"{pt[0]:.4f}, {pt[1]:.4f}", None
+    if typ == "file":
+        if not raw:
+            return "", None
+        if not os.path.isfile(os.path.expanduser(raw)):
+            return None, f"{label}: there's no file at {raw}."
+        return raw, None
+    if typ == "sites":
+        ids = [x.strip().upper() for x in re.split(r"[,\s]+", raw) if x.strip()]
+        bad = [x for x in ids if not re.fullmatch(r"[KTPR][A-Z0-9]{3}", x)]
+        if bad:
+            return None, f"{label}: {bad[0]} isn't a radar ID (4 characters, such as KFWS)."
+        return ",".join(dict.fromkeys(ids)), None
+    if typ == "radarsite0":
+        val = raw.upper()
+        if val and not re.fullmatch(r"[KTPR][A-Z0-9]{3}", val):
+            return None, "Radar IDs are 4 characters, such as KFWS (or leave it empty)."
+        return val, None
+    if typ == "when":
+        if not raw:
+            return "", None
+        try:
+            t = time.strptime(raw.replace("T", " ").rstrip("Z").strip()[:16], "%Y-%m-%d %H:%M")
+        except ValueError:
+            return None, f"{label}: type a date and time in UTC, such as 2025-05-16 23:00."
+        if t.tm_year < 1991:
+            return None, f"{label}: the radar archive starts in 1991."
+        return time.strftime("%Y-%m-%d %H:%M", t), None
+    if typ == "tileurl":
+        if not raw:
+            return "", None
+        if not re.fullmatch(r"https?://\S+", raw) or not all(k in raw for k in ("{z}", "{x}", "{y}")):
+            return None, f"{label}: an address starting https:// with {{z}}, {{x}} and {{y}} in it."
+        return raw, None
+    if typ in ("tilts", "basemaps", "onoffs"):
+        parts = [x.strip().lower() for x in raw.split(",")]
+        allowed = {"basemaps": ("classic", "imagery", "topo", "plain", "osm", "custom"), "onoffs": ("on", "off")}
+        for x in parts:
+            if not x:
+                continue
+            if typ == "tilts" and not re.fullmatch(r"\d{1,3}", x):
+                return None, f"{label}: whole numbers separated by commas, such as 0,1,5."
+            if typ != "tilts" and x not in allowed[typ]:
+                return None, f"{label}: {x} isn't one of {', '.join(allowed[typ])}."
+        while parts and not parts[-1]:
+            parts.pop()
+        return ",".join(parts[:4]), None
     if typ == "radarsite":
         val = raw.upper() or "AUTO"
         if val == "AUTO":
@@ -413,16 +659,18 @@ def parse_field(item, raw):
 
 
 UNITS = {"radar_opacity": "%", "radar_min_dbz": " dBZ", "radar_span": " mi across", "radar_step": " min apart",
-         "radar_frames": " scans", "radar_speed": " frames/s", "hourly_hours": " hours", "daily_days": " days",
+         "radar_frames": " scans", "hourly_hours": " hours", "daily_days": " days",
          "station_radius": " mi", "station_max": " stations", "local8s_seconds": " s a page",
-         "ticker_area": " mi"}
+         "ticker_area": " mi", "radar_loop_min": " min", "radar_loop_delay": " ms", "radar_rotate": "°",
+         "radar_site_span": " mi across", "radar_hover_wrap": " characters", "alarm_radius": " mi",
+         "radar_split": "%", "radar_split_y": "%", "gps_baud": " baud", "radar_loop_speed": " min/s"}
 
 
 def with_unit(key, val):
     """A setting's value with its unit, for display ('90%', '120 mi across')."""
     text = str(val)
     unit = UNITS.get(key)
-    if unit and text.lstrip("-").isdigit():
+    if unit and text.lstrip("-").replace(".", "", 1).isdigit():
         return text + unit
     return text
 
@@ -499,6 +747,8 @@ class Settings:
             elif it[0] == "btn" and it[1] in GLOBAL_BUTTONS:
                 tail.append(it)
             elif self.sections and self.sections[-1] in self.open and not (it[0] == "src" and it[1] in removed):
+                if it[0] != "sub" and SUB_OF.get(it) and sub_key(it) not in self.open:
+                    continue                       # in a closed sub-group
                 self.items.append(it)
                 self.sec_of.append(len(self.sections) - 1)
         for it in tail:
@@ -507,6 +757,8 @@ class Settings:
         if keep is not None:
             if keep in self.items:
                 self.focus = self.items.index(keep)
+            elif SUB_OF.get(keep) and ("sub", SUB_OF[keep]) in self.items:
+                self.focus = self.items.index(("sub", SUB_OF[keep]))
             elif SECTION_OF.get(keep) and ("sec", SECTION_OF[keep]) in self.items:
                 self.focus = self.items.index(("sec", SECTION_OF[keep]))
         self.focus = max(0, min(self.focus, len(self.items) - 1))
@@ -526,17 +778,35 @@ class Settings:
         self.build_items(keep=here if want or SECTION_OF.get(here) != title else ("sec", title))
         return True
 
-    def set_all(self, want):
-        """Open every section, or close them all."""
+    def toggle_sub(self, it, want=None):
+        """Open or close a sub-group (want: True, False, or None to flip it); the focus goes to
+        its title when its rows close. True when that changed anything."""
+        key = sub_key(it)
+        is_open = key in self.open
+        want = (not is_open) if want is None else want
+        if want == is_open:
+            return False
+        if want:
+            self.open.add(key)
+        else:
+            self.open.discard(key)
         here = self.items[self.focus] if self.items else None
-        self.open = set(self.sections) if want else set()
+        self.build_items(keep=here if want or SUB_OF.get(here) != it[1] else it)
+        return True
+
+    def set_all(self, want):
+        """Open every section (and every sub-group in them), or close them all."""
+        here = self.items[self.focus] if self.items else None
+        self.open = (set(self.sections) | {sub_key(x) for x in FIELDS if x[0] == "sub"}) if want else set()
         self.build_items(keep=here if want or SECTION_OF.get(here) is None else ("sec", SECTION_OF[here]))
 
     def reveal(self, it):
-        """Open the section `it` is in (if it's closed) and put the focus on it."""
+        """Open the section (and sub-group) `it` is in, and put the focus on it."""
         sec = SECTION_OF.get(it)
         if sec and sec not in self.open:
             self.open.add(sec)
+        if SUB_OF.get(it):
+            self.open.add(sub_key(it))
         self.build_items(keep=it)
         return it in self.items
 
@@ -570,7 +840,8 @@ class Settings:
         without throwing away other unsaved edits."""
         cfg = self.app.cfg
         for k in keys:
-            self.draft[k] = as_text(cfg.get(k, DEFAULTS.get(k)))
+            if k in FIELD_BY_KEY:          # lists and cards' own keys have no row to show
+                self.draft[k] = as_text(cfg.get(k, DEFAULTS.get(k)))
         self.bump()
 
     def dirty(self):
@@ -619,13 +890,13 @@ class Settings:
         return self.editing or self.finding
 
     def label_of(self, it):
-        if it[0] == "sec":
+        if it[0] in ("sec", "sub"):
             return it[1]
         return S.SOURCE_BY_ID[it[1]].name if it[0] == "src" else it[2]
 
     def section_step(self, step):
         """PgDn: the next section's title; PgUp: this section's title, then the one before."""
-        titles = [i for i, it in enumerate(self.items) if it[0] == "sec"]
+        titles = [i for i, it in enumerate(self.items) if it[0] in ("sec", "sub")]
         if step > 0:
             self.focus = next((i for i in titles if i > self.focus), len(self.items) - 1)
         else:
@@ -647,6 +918,15 @@ class Settings:
             self.focus = best[1]
 
     def step_number(self, it, step):
+        if it[3].startswith("float:"):
+            lo, hi = (float(x) for x in it[3].split(":")[1:3])
+            cur = num(self.draft.get(it[1]))
+            cur = cur if cur is not None else lo
+            vals = [v for v in (1, 2, 3, 5, 7.5, 10, 15, 20, 30, 45, 60, 99.99) if lo <= v <= hi] or [lo, hi]
+            nxt = next((v for v in vals if v > cur + 1e-6), hi) if step > 0 else \
+                next((v for v in reversed(vals) if v < cur - 1e-6), lo)
+            self.draft[it[1]] = str(int(nxt) if float(nxt).is_integer() else nxt)
+            return
         lo, hi = (int(x) for x in it[3].split(":")[1:3])
         cur = num(self.draft.get(it[1]))
         cur = int(cur) if cur is not None else lo
@@ -693,7 +973,7 @@ class Settings:
         removed = set(self.draft.get("__removed__", "").split(",")) - {""}
         pool = [it for it in FIELDS if not (it[0] == "src" and it[1] in removed)]
         hits = [it for it in pool if q in self.label_of(it).lower()]
-        more = [it for it in pool if it not in hits and it[0] != "sec" and
+        more = [it for it in pool if it not in hits and it[0] not in ("sec", "sub") and
                 (q in it[1].lower() or q in (SECTION_OF.get(it) or "").lower())]
         return hits + more
 
@@ -701,13 +981,15 @@ class Settings:
         """Focus a match, opening its section for it; a section opened for an earlier match
         closes again."""
         sec = SECTION_OF.get(it)
+        sub = sub_key(it) if it[0] != "sub" else None
         for other in list(self.find_opened):
-            if other != sec:
+            if other not in (sec, sub):
                 self.open.discard(other)
                 self.find_opened.discard(other)
-        if sec and sec not in self.open:
-            self.open.add(sec)
-            self.find_opened.add(sec)
+        for key in (sec, sub):
+            if key and key not in self.open:
+                self.open.add(key)
+                self.find_opened.add(key)
         self.build_items(keep=it)
 
     def find_key(self, k):
@@ -751,7 +1033,9 @@ class Settings:
                 it = self.items[i]
                 if it[0] == "sec":
                     self.toggle_section(it[1])
-                elif it[0] == "btn":
+                elif it[0] == "sub":
+                    self.toggle_sub(it)
+                elif it[0] in ("btn", "card") or (it[0] == "fld" and it[3].startswith("pick:")):
                     self.activate()
                 self.bump()
                 return True
@@ -765,13 +1049,21 @@ class Settings:
             if not self.toggle_section(it[1], want) and want and self.focus + 1 < len(self.items) and \
                     SECTION_OF.get(self.items[self.focus + 1]) == it[1]:
                 self.focus += 1                    # → on an open section: into it
+        elif it[0] == "sub" and k in (KEY_ENTER, " ", KEY_LEFT, KEY_RIGHT, "h", "l"):
+            # a sub-group's title, the same way
+            want = None if k in (KEY_ENTER, " ") else k in (KEY_RIGHT, "l")
+            if not self.toggle_sub(it, want) and want and self.focus + 1 < len(self.items) and \
+                    SUB_OF.get(self.items[self.focus + 1]) == it[1]:
+                self.focus += 1
         elif k in ("+", "="):
             self.set_all(True)
         elif k in ("-", "_"):
             self.set_all(False)
         elif k == "\x1b":
             sec = SECTION_OF.get(it) or (it[1] if it[0] == "sec" else None)
-            if not (sec and self.toggle_section(sec, False)):
+            if SUB_OF.get(it) and self.toggle_sub(("sub", SUB_OF[it]), False):
+                pass                               # out of the sub-group, onto its title
+            elif not (sec and self.toggle_section(sec, False)):
                 return False
         elif k in (KEY_DOWN, "j"):
             self.focus = min(len(self.items) - 1, self.focus + 1)
@@ -818,7 +1110,7 @@ class Settings:
                 self.cycle(it, step)
             elif it[0] == "fld" and it[3] == "color":
                 self.cycle_color(it, step)
-            elif it[0] == "fld" and it[3].startswith("int:"):
+            elif it[0] == "fld" and it[3].startswith(("int:", "float:")):
                 self.step_number(it, step)
             elif it[0] == "btn" and 0 <= self.focus + step < len(self.items) and \
                     self.items[self.focus + step][0] == "btn" and \
@@ -1002,6 +1294,82 @@ class Settings:
         """The size the font starts at (the terminal's own size, for its own font)."""
         return self.set_font_size(C.FONT_SIZES[C.font_of(self.app.cfg)][0])
 
+    def open_radar_card(self, which):
+        """A radar card (sites, layers, placefiles...) over Settings; what it changes is saved at once."""
+        from . import radarcards
+        if which in ("sites", "data", "layers") and self.app.radar is None:
+            self.say("The radar needs Pillow (pip install pillow); without it there's no radar to set up.", "bad")
+            return
+        card = radarcards.make(which, self.app, holder="settings")
+        if card is not None:
+            self.card = card
+            self.bump()
+
+    def card_summary(self, which):
+        """What a card row shows beside its name: how many things it holds, or what it's set to."""
+        cfg, app = self.app.cfg, self.app
+        if which == "sites":
+            stars = [x for x in str(cfg.get("radar_presets") or "").split(",") if x.strip()]
+            return f"every radar, nearest first · {len(stars)} starred" if stars else "every radar, nearest first"
+        if which == "placefiles":
+            from .placefile import entries
+            got = entries(cfg)
+            return f"{len(got)} placefile{'s' if len(got) != 1 else ''}, {sum(1 for e in got if e['on'])} on" \
+                if got else "none yet"
+        if which == "markers":
+            from .model import marker_entries
+            n = len(marker_entries(cfg))
+            return f"{n} marker{'s' if n != 1 else ''}" if n else "none yet (M on the Radar screen adds one)"
+        if which == "tables":
+            mine = cfg.get("radar_tables") if isinstance(cfg.get("radar_tables"), dict) else {}
+            n = sum(1 for v in mine.values() if v)
+            return f"{n} of your own" if n else "all built in"
+        if which == "wcolors":
+            mine = cfg.get("radar_warn_colors") if isinstance(cfg.get("radar_warn_colors"), dict) else {}
+            return f"{len(mine)} changed" if mine else "the standard colors"
+        if which == "keys":
+            mine = cfg.get("radar_keymap") if isinstance(cfg.get("radar_keymap"), dict) else {}
+            lay = "WASD layout" if str(cfg.get("radar_keys") or "") == "wasd" else "skydrop's layout"
+            return lay + (f", {len(mine)} of your own" if mine else "")
+        if which == "gps":
+            g = getattr(app, "gps", None)
+            if g is None:
+                return "not reading a GPS"
+            fix = g.fix or {}
+            return f"{fix['lat']:.4f}, {fix['lon']:.4f}" if fix.get("lat") is not None else (g.status or "starting…")
+        if which == "layers":
+            return "drawing order and panes"
+        if which == "data":
+            return "the scans behind the picture"
+        if which == "alerts":
+            return "every warning in the country"
+        return ""
+
+    def pick_text(self, it):
+        """What a row set by a card (warning types, county, office) shows."""
+        from .alerts import ALARM_KIND_NAMES, ALARM_KINDS, county_label, office3
+        key, which = it[1], it[3].split(":", 1)[1]
+        val = str(self.draft.get(key) or "")
+        if which in ("atypes", "wtypes"):
+            codes = [c for c in ALARM_KINDS if c in re.split(r"[^A-Z]+", val.upper())]
+            if not codes:
+                return "Tornado" if which == "atypes" else "(none)"
+            if len(codes) == len(ALARM_KINDS):
+                return "all seven kinds"
+            return ", ".join(ALARM_KIND_NAMES[c] for c in codes)
+        pts = (self.app.model or {}).get("pts") or {}
+        if which == "county":
+            if val:
+                return val
+            name = county_label(pts.get("county_name"), pts.get("state"))
+            return f"(yours: {name})" if name else "(yours)"
+        if which == "office":
+            if val:
+                return val
+            o = office3(pts.get("cwa") or pts.get("gridId"))
+            return f"(yours: NWS {o})" if o else "(yours)"
+        return val
+
     def open_card(self):
         from .crtcard import CrtCard
         self.card = CrtCard(self)
@@ -1084,6 +1452,12 @@ class Settings:
         it = self.items[self.focus]
         if it[0] == "sec":
             self.toggle_section(it[1])
+            return
+        if it[0] == "sub":
+            self.toggle_sub(it)
+            return
+        if it[0] == "card" or (it[0] == "fld" and it[3].startswith("pick:")):
+            self.open_radar_card(it[1] if it[0] == "card" else it[3].split(":", 1)[1])
             return
         if it[0] == "btn":
             {"save": self.save, "test": self.start_test, "revert": self.revert, "restore": self.restore,
@@ -1259,7 +1633,8 @@ class Settings:
     def test_alarm(self):
         """Play the tornado alarm with the sound and voice settings on screen (saved or not)."""
         trial = dict(self.app.cfg)
-        for k in ("tornado_alarm_sound", "tornado_alarm_voice", "voice_engine", "voice", "voice_rate", "audio_player"):
+        for k in ("tornado_alarm_sound", "tornado_alarm_voice", "voice_engine", "voice", "voice_rate", "audio_player",
+                  "alarm_sound_file"):
             val, err = parse_field(FIELD_BY_KEY[k], self.draft.get(k))
             if not err:
                 trial[k] = val
@@ -1361,7 +1736,7 @@ class Settings:
         is_open = title in self.open
         on = bool(self.items) and self.items[self.focus] == it
         arrow = ("v" if is_open else ">") if self.app.ascii else ("▼" if is_open else "►")
-        rows = [x for x in FIELDS if SECTION_OF.get(x) == title and x[0] != "btn"]
+        rows = [x for x in FIELDS if SECTION_OF.get(x) == title and x[0] not in ("btn", "sub")]
         if on:
             line = [("  ", "text"), (f" {arrow} {title} ", "tabon")]
         else:
@@ -1380,9 +1755,25 @@ class Settings:
                 on_n = sum(1 for x in srcs if self.draft.get(f"src:{x[1]}:on") == "on")
                 line.append((f"  {len(srcs)} sources, {on_n} on", "dim"))
             else:
-                line.append((f"  {len(rows)} setting{'s' if len(rows) != 1 else ''}", "dim"))
+                subs = sum(1 for x in FIELDS if SECTION_OF.get(x) == title and x[0] == "sub")
+                line.append((f"  {len(rows)} setting{'s' if len(rows) != 1 else ''}" +
+                             (f" in {subs} groups" if subs else ""), "dim"))
             changed = sum(1 for x in rows if (x[0] in ("fld", "crt") and x[1] in dirty) or
                           (x[0] == "src" and {f"src:{x[1]}:on", f"src:{x[1]}:url"} & dirty))
+            if changed:
+                line.append((f"  · {changed} unsaved", "accent"))
+        return clip(line, width)
+
+    def sub_row(self, it, width, dirty):
+        """A sub-group's title, set in under its section's: ► closed, ▼ open, its row count."""
+        is_open = sub_key(it) in self.open
+        on = bool(self.items) and self.items[self.focus] == it
+        arrow = ("v" if is_open else ">") if self.app.ascii else ("▾" if is_open else "▸")
+        rows = [x for x in FIELDS if SUB_OF.get(x) == it[1] and SECTION_OF.get(x) == SECTION_OF.get(it)]
+        line = [("  ", "text"), (f" {arrow} {it[1]} ", "tabon" if on else "label")]
+        if not is_open:
+            line.append((f"  {len(rows)}", "dim"))
+            changed = sum(1 for x in rows if x[0] == "fld" and x[1] in dirty)
             if changed:
                 line.append((f"  · {changed} unsaved", "accent"))
         return clip(line, width)
@@ -1453,6 +1844,17 @@ class Settings:
                 continue
             if it[0] == "btn" and it[1] in GLOBAL_BUTTONS or sec not in self.open:
                 continue
+            if it[0] == "sub":
+                add(self.sub_row(it, cw, dirty), it)
+                continue
+            if SUB_OF.get(it) and sub_key(it) not in self.open:
+                continue
+            if it[0] == "card":
+                on = it == focus_it
+                prefix = "  " + ("▸ " if on else "  ") + it[2].ljust(lw - 1) + "  "
+                add(clip([(prefix, "value" if on else "label"),
+                          (" open ", "tabon" if on else "btnact"), ("  " + self.card_summary(it[1]), "dim")], cw), it)
+                continue
             if it[0] == "crt":
                 on = it == focus_it
                 add(clip(self.crt_row(it, on, lw, cw), cw), it)
@@ -1496,6 +1898,12 @@ class Settings:
             on = it == focus_it
             prefix = "  " + ("▸ " if on else "  ") + label.ljust(lw - 1) + ("*" if key in dirty else " ") + " "
             choice = typ.startswith("choice:")
+            if typ.startswith("pick:"):
+                shown = self.pick_text(it)
+                add(clip([(prefix, "value" if on else "label"),
+                          (shown[:vw + 18], "fieldon" if on else "inputdim" if shown.startswith("(") else "input"),
+                          ("  enter picks", "dim") if on else ("", "text")], cw), it)
+                continue
             if typ == "color" and not (on and self.editing and self.edit_key_name == key):
                 val = background_of(self.draft.get(key)) or "theme"
                 add([(prefix, "value" if on else "label")] + self.color_segs(val, on), it)
@@ -1532,14 +1940,18 @@ class Settings:
                     shown = {"lat": "(from ZIP code)", "lon": "(from ZIP code)", "nws_station": "(nearest)",
                              "location_name": "(from NWS)", "nws_feature_flags": "(none)",
                              "nws_user_agent": "(not set: a generic skydrop one is sent)",
-                             "placefiles": "(none yet: paste placefile addresses here)",
-                             "map_markers": "(none yet: Name: lat, lon; ...)"}.get(
+                             "radar_home_site": "(the one nearest home)", "radar_presets": "(none)",
+                             "radar_map_url": "(none: Background custom needs one)",
+                             "alarm_point": "(not set)", "alarm_sound_file": "(none: the Alarm sound plays)",
+                             "radar_archive_time": "(a day ago)", "radar_pane_tilts": "(as pane 1)",
+                             "radar_pane_basemaps": "(Background)", "radar_pane_smooth": "(Smoothing)",
+                             "gps_device": "(not set)", "gps_host": "localhost:2947"}.get(
                         key, "(not set)" if typ == "secret" else "")
                 if key == "voice":
                     shown += "  ✓ downloaded" if os.path.exists(voice_path(val)) else "  (not downloaded)"
                 placeholder = not val and shown.startswith("(")
                 val_seg = (shown[:vw + 18].ljust(vw), "fieldon" if on else "inputdim" if placeholder else "input")
-                if typ.startswith("int:"):
+                if typ.startswith(("int:", "float:")):
                     # a number steps with ← → (Enter types one): drawn like a choice, ‹ value ›
                     add([(prefix, "value" if on else "label"), ("‹ ", "dim" if not on else "fieldon"),
                          (shown, "value" if not on else "fieldon"), (" ›", "dim" if not on else "fieldon")], it)
@@ -1580,10 +1992,16 @@ class Settings:
         helptext = ""
         preview = None
         if it and it[0] == "sec":
-            n = sum(1 for x in FIELDS if SECTION_OF.get(x) == it[1] and x[0] != "btn")
+            n = sum(1 for x in FIELDS if SECTION_OF.get(x) == it[1] and x[0] not in ("btn", "sub"))
             what = "sources" if it[1] == "Data sources" else "settings"
             helptext = (SECTION_HELP.get(it[1], "") + (f" Enter or ← closes its {n} {what}."
                                                        if it[1] in self.open else f" Enter or → opens its {n} {what}."))
+        elif it and it[0] == "sub":
+            n = sum(1 for x in FIELDS if SUB_OF.get(x) == it[1])
+            helptext = SUB_HELP.get(it[1], "") + (f" Enter or ← closes its {n} settings." if sub_key(it) in self.open
+                                                  else f" Enter or → opens its {n} settings.")
+        elif it and it[0] == "card":
+            helptext = it[4] + " Enter opens it; what you change there is saved at once."
         elif it and it[0] in ("fld", "btn", "crt"):
             helptext = it[4]
             if it[0] == "crt" and it[1] == "crt_font":
@@ -1599,9 +2017,9 @@ class Settings:
             foot += wrap(helptext, min(main_w, 120), "dim", 2)
         if preview:
             foot.append(preview)
-        foot_title = (it[2] if it and it[0] in ("fld", "btn", "crt") else
+        foot_title = (it[2] if it and it[0] in ("fld", "btn", "crt", "card") else
                       S.SOURCE_BY_ID[it[1]].name if it and it[0] == "src" else
-                      it[1] if it and it[0] == "sec" else "Settings")
+                      it[1] if it and it[0] in ("sec", "sub") else "Settings")
         # the status panels: beside the list, or under it (built two cells narrower: the
         # cards' edges take them)
         S_ = []

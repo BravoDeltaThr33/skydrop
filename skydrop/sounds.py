@@ -142,6 +142,34 @@ def alarm_file(kind="noaa", event="TOR", fips=None, minutes=45, station=None, is
     return path, len(samples) / float(RATE)
 
 
+def wav_seconds(path):
+    """How long a WAV file plays (None: not a WAV file, or one that can't be read)."""
+    import wave
+    try:
+        with wave.open(path, "rb") as w:
+            rate = w.getframerate()
+            return w.getnframes() / float(rate) if rate else None
+    except (OSError, EOFError, wave.Error):
+        return None
+
+
+def alarm_sound(cfg, event="TOR", fips=None, minutes=45, station=None, issued=None):
+    """The alarm's sound as Settings say: your own sound file when one is set and there, else
+    the chosen tone. (path, seconds, kind): kind is noaa, nwr, eas or own; (None, 0, why) when
+    nothing could be made."""
+    own = os.path.expanduser(str(cfg.get("alarm_sound_file") or "").strip())
+    if own and os.path.isfile(own):
+        secs = wav_seconds(own)
+        return own, (secs if secs is not None else 8.0), "own"
+    kind = (cfg.get("tornado_alarm_sound") or "noaa").lower()
+    kind = kind if kind in ("noaa", "nwr", "eas") else "noaa"
+    try:
+        path, secs = alarm_file(kind, event, fips, minutes, station, issued)
+    except OSError as e:
+        return None, 0.0, str(e)
+    return path, secs, kind
+
+
 def eom_file():
     path = os.path.join(SOUND_DIR, "eom.wav")
     if not os.path.exists(path):

@@ -210,29 +210,29 @@ def _wait_players(speech, limit):
             pass
 
 
-def sound_tornado(cfg, speech, a, test=False):
-    """SAME bursts + 1050 Hz tone (or the chosen sound), the warning read aloud, then the
-    end-of-message bursts. Returns False when nothing could play."""
+def sound_tornado(cfg, speech, a, test=False, place=None):
+    """SAME bursts + 1050 Hz tone (or the chosen sound, or your own sound file), the warning
+    read aloud, then the end-of-message bursts. Returns False when nothing could play."""
+    from .alerts import same_event
     from .config import on
-    snd = (cfg.get("tornado_alarm_sound") or "noaa").lower()
-    if snd not in ("noaa", "nwr", "eas"):
-        snd = "noaa"
     now = time.time()
     mins = max(15, int(((a.get("end") or now + 2700) - now) / 60))
-    path, secs = sounds.alarm_file(snd, "RWT" if test else "TOR", None if test else (a.get("same") or None), mins,
-                                   "SKYDROP" if test else f"{a.get('office') or 'KWNS'}/NWS",
-                                   None if test else a.get("issued"))
+    path, secs, snd = sounds.alarm_sound(cfg, "RWT" if test else same_event(a),
+                                         None if test else (a.get("same") or None), mins,
+                                         "SKYDROP" if test else f"{a.get('office') or 'KWNS'}/NWS",
+                                         None if test else a.get("issued"))
     speech.stop()
-    if not speech.play_file(path):
+    if path is None or not speech.play_file(path):
         return False
-    _wait_players(speech, secs + 3)
+    _wait_players(speech, 90 if snd == "own" else secs + 3)
     if on(cfg, "tornado_alarm_voice"):
         if test:
             text = ["This is a test of the skydrop tornado alarm.",
                     "If this were a real tornado warning for your area, you would hear the warning here.",
                     "This concludes the test."]
         else:
-            text = [f"{a['event']} for your area.", a.get("nws_headline") or "",
+            say = (place or {}).get("say", "for your area")
+            text = [f"{a['event']} {say}".strip() + ".", a.get("nws_headline") or "",
                     (a.get("desc") or "").split("\n\n")[0], a.get("instruction") or ""]
         if speech.speak(a.get("event") or "Tornado Warning", [t for t in text if t]):
             t0 = time.time()
@@ -254,7 +254,8 @@ def sound_tornado(cfg, speech, a, test=False):
 
 def run(cfg):
     """`skydrop --watch`: watch until stopped. Returns an exit status."""
-    from .alerts import AlertWatcher, alarm_events, threat_text, where_text
+    from . import gps as gpsmod
+    from .alerts import AlertWatcher, alarm_events, alarm_place, alarm_radar, threat_text, where_text
     from .config import intval, load_config, on
     from .fmt import Fmt
     from .model import build_model
@@ -294,6 +295,8 @@ def run(cfg):
     log(f"watch started ({APP} {VERSION}, ZIP {cfg.get('zip') or '?'}, every "
         f"{intval(cfg, 'refresh_seconds', 15, 3600)} s)")
     announced = set()
+    reader = None            # a GPS of our own, for an alarm that follows it while no window is open
+    sites = []
     try:
         while not state["stop"]:
             # follow changes made in Settings (or by hand) without a restart
@@ -316,24 +319,46 @@ def run(cfg):
                     log(f"location changed: now watching ZIP {cfg.get('zip') or '?'}")
             started = time.time()
             try:
+                window = ui_alive()
+                where = str(cfg.get("alarm_where") or "zip")
+                kind_gps = str(cfg.get("gps") or "off")
+                want = on(cfg, "tornado_alarm") and where == "gps" and kind_gps != "off" and not window
+                sig = (kind_gps, cfg.get("gps_host"), cfg.get("gps_device"), cfg.get("gps_baud"))
+                if reader is not None and (not want or reader.sig != sig):
+                    reader.stop()           # (a window reads the GPS itself: a serial port has one reader)
+                    reader = None
+                if want and reader is None:
+                    reader = gpsmod.start(kind_gps, cfg, sig)
+                fix = reader.fix if reader is not None else None
+                store.alarm_gps = fix if fix and fix.get("lat") is not None else None
                 store.refresh_alerts()
                 model = build_model(store, cfg)
                 alerts = model.get("area_alerts") or []
                 F = Fmt(cfg.get("units") or "imperial", None)
-                window = ui_alive()
-                for kind, a, key in alarm_events(alerts, cfg):
+                if where == "radar" and not sites:
+                    sites = store.radar_sites()
+                place = alarm_place(cfg, model.get("pts"), store.alarm_gps,
+                                    alarm_radar(cfg, sites, model.get("loc")) if where == "radar" else None)
+                events = alarm_events(alerts, cfg, place, model.get("alarm_alerts"), model.get("sbw_all")) \
+                    if place else []
+                loud = None
+                for kind, a, key in events:
                     if window:
                         break                       # an open window is in charge
                     if not AlertWatcher.claim(key):
                         continue
                     title = a.get("event") or "Warning"
-                    where = where_text(a, F)
-                    body = " · ".join(x for x in (a.get("area") or "", where, threat_text(a),
+                    here = (place or {}).get("text") if (place or {}).get("kind", "zip") != "zip" else ""
+                    here = here or where_text(a, F)
+                    body = " · ".join(x for x in (a.get("area") or "", here, threat_text(a),
                                                   (a.get("instruction") or "").split("\n")[0]) if x)
-                    log(f"ALARM {kind}: {key} {title} {where}")
+                    log(f"ALARM {kind}: {key} {title} {here}")
                     notify(("⚠ " if kind == "tornado" else "") + title.upper(), body, critical=kind == "tornado")
+                    if loud is not None:
+                        continue                    # one alarm sounds per look; the rest are notices
+                    loud = key
                     if kind == "tornado":
-                        if not sound_tornado(cfg, speech, a):
+                        if not sound_tornado(cfg, speech, a, place=place):
                             log(no_player_hint())
                     else:
                         snd = (cfg.get("warning_alarm") or "chime").lower()
@@ -365,6 +390,8 @@ def run(cfg):
                     break
                 time.sleep(0.5)
     finally:
+        if reader is not None:
+            reader.stop()
         log("watch stopped")
         try:
             with open(PID_PATH) as fh:
@@ -380,8 +407,10 @@ def test_alarm(cfg):
     """`skydrop --test-alarm`: the tornado alarm as it will sound, with a test message."""
     from .speech import Speaker, no_player_hint
     speech = Speaker(cfg)
-    print(f"{APP}: playing the tornado alarm test ({cfg.get('tornado_alarm_sound') or 'noaa'} sound, "
-          f"through {speech.player() or 'no audio player'})...")
+    own = os.path.expanduser(str(cfg.get("alarm_sound_file") or "").strip())
+    sound = f"your sound file {own}" if own and os.path.isfile(own) else \
+        f"{cfg.get('tornado_alarm_sound') or 'noaa'} sound"
+    print(f"{APP}: playing the tornado alarm test ({sound}, through {speech.player() or 'no audio player'})...")
     ok = sound_tornado(cfg, speech, {"event": "Required Weekly Test", "end": time.time() + 900}, test=True)
     speech.shutdown()
     if not ok:

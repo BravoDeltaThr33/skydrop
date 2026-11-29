@@ -324,6 +324,9 @@ def set_options(cfg, pairs):
                 return 2
             continue
         item = FIELD_BY_KEY.get(key.strip())
+        if item is None and key.strip() in ("placefiles", "map_markers"):
+            cfg[key.strip()] = raw.strip()     # the older one-line lists (the cards' lists replace them)
+            continue
         if item is None:
             print(f"{APP}: unknown setting '{key}'", file=sys.stderr)
             return 2

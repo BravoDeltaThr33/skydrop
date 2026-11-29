@@ -11,9 +11,12 @@ Layers (all free, no keys):
 Everything is Web Mercator (EPSG:3857) so the layers line up.
 """
 
+import bz2
+import copy
 import hashlib
 import io
 import math
+import os
 import re
 import struct
 import threading
@@ -34,6 +37,7 @@ R = 6378137.0
 L3_ARCHIVE_START = 1583020800      # 2020-03-01: the Level 3 bucket's history begins
 CONUS = (-127.0, 22.0, -64.0, 51.0)
 ZOOMS = [15, 30, 60, 120, 240, 480, 960]   # miles across
+FILE_MAX = 200 * 1024 * 1024               # an opened radar file can't be bigger than this
 
 
 def pmap(fn, items, workers=4):
@@ -52,8 +56,8 @@ def pmap(fn, items, workers=4):
                 return
             try:
                 out[i] = fn(items[i])
-            except Exception as e:  # keep going; the caller sees the exception object
-                out[i] = e
+            except Exception as e:  # keep going; raised once every item is done
+                out[i] = _Raised(e)
 
     threads = [threading.Thread(target=run, daemon=True) for _ in range(max(1, min(workers, len(items))))]
     for t in threads:
@@ -61,9 +65,16 @@ def pmap(fn, items, workers=4):
     for t in threads:
         t.join()
     for r in out:
-        if isinstance(r, Exception):
-            raise r
-    return out
+        if isinstance(r, _Raised):
+            raise r.error
+    return out   # an exception fn returned (rather than raised) is the caller's to look at
+
+
+class _Raised:
+    __slots__ = ("error",)
+
+    def __init__(self, error):
+        self.error = error
 
 
 def merc(lat, lon):
@@ -84,15 +95,24 @@ def _scale(rgb, k):
     return tuple(max(0, min(255, int(c * f))) for c, f in zip(rgb, k))
 
 
+def _fsize(view, size):
+    """A font size for map text at the chosen text size (Settings > Radar > Map)."""
+    k = {"small": 0.85, "large": 1.25}.get(view.opt("text", "normal"), 1.0)
+    return max(8, int(round(size * k)))
+
 class View:
     """What to draw: center, width in miles, output size in pixels and how
-    tall each pixel is relative to its width (2.0 for one-pixel-per-cell ASCII)."""
+    tall each pixel is relative to its width (2.0 for one-pixel-per-cell ASCII).
+
+    rot turns the map: the compass direction at the top of the picture, in degrees
+    clockwise from north. style holds drawing choices that don't change the data:
+    text size, attribution, layer order and hidden layers, warning types and colors..."""
 
     def __init__(self, lat, lon, span_mi, w, h, yscale=1.0, mode="pixels", layer="reflectivity",
                  basemap="classic", frames=8, step=10, labels=True, stations=True, warnings=True, mini=False,
                  imperial=True, source="mosaic", site=None, product="ref", tilt=0, smooth=True, cells=True,
                  min_dbz=5.0, opacity=100, home=None, layers=(), mapcolors=None, loop_min=None, end=None,
-                 rf=False, past=True, fcst=True):
+                 rf=False, past=True, fcst=True, rot=0.0, style=None):
         self.lat, self.lon, self.span_mi = lat, lon, span_mi
         self.w, self.h, self.yscale = max(8, int(w)), max(6, int(h)), yscale
         self.mode, self.layer, self.basemap = mode, layer, basemap
@@ -108,14 +128,35 @@ class View:
         self.end = float(end) if end else None      # archive view: the loop ends here (epoch); None = live
         self.rf = bool(rf)                          # show range folding while smoothing
         self.past, self.fcst = bool(past), bool(fcst)   # storm tracks: past and forecast
+        self.rot = round(float(rot or 0.0) % 360.0, 1)
+        self.style = tuple(sorted((style or {}).items()))
+        self._style = dict(self.style)
         # the map's colors follow the theme: (top, bottom, water, counties, roads, states, glow, tile tint)
         self.mapcolors = tuple(tuple(c) for c in (mapcolors or MAP_COLORS))
-        cx, cy = merc(lat, lon)
+        self.cx, self.cy = merc(lat, lon)
         self.mpp = span_mi * 1609.344 / self.w / max(0.2, math.cos(math.radians(lat)))
         self.mpp_y = self.mpp * yscale
-        self.x0, self.x1 = cx - self.w / 2 * self.mpp, cx + self.w / 2 * self.mpp
-        self.y0, self.y1 = cy - self.h / 2 * self.mpp_y, cy + self.h / 2 * self.mpp_y
         self.mi_per_px = span_mi / self.w
+        self._extents()
+
+    def _extents(self):
+        a = math.radians(self.rot)
+        self._cos, self._sin = math.cos(a), math.sin(a)
+        hw, hh = self.w / 2 * self.mpp, self.h / 2 * self.mpp_y
+        if self.rot:   # what the turned picture covers, as a north-up box
+            ex = hw * abs(self._cos) + hh * abs(self._sin)
+            ey = hw * abs(self._sin) + hh * abs(self._cos)
+        else:
+            ex, ey = hw, hh
+        self.x0, self.x1 = self.cx - ex, self.cx + ex
+        self.y0, self.y1 = self.cy - ey, self.cy + ey
+
+    def opt(self, name, default=None):
+        return self._style.get(name, default)
+
+    def shows(self, layer):
+        """False when the Layers card hides this layer in this pane."""
+        return layer not in self._style.get("hide", ())
 
     def key(self):
         return (round(self.lat, 4), round(self.lon, 4), self.span_mi, self.w, self.h, round(self.yscale, 3),
@@ -123,33 +164,54 @@ class View:
                 self.warnings, self.mini, self.imperial, self.source, self.site, self.product, self.tilt,
                 self.smooth, self.cells, self.min_dbz, self.opacity,
                 (round(self.home[0], 4), round(self.home[1], 4)), self.layers, self.mapcolors, self.loop_min,
-                self.end, self.rf, self.past, self.fcst)
+                self.end, self.rf, self.past, self.fcst, self.rot, self.style)
 
     def family(self):
         """The same map at any size (used to show the old picture while a resize settles)."""
         return (round(self.lat, 4), round(self.lon, 4), self.span_mi, self.mode, self.layer, self.basemap,
-                self.mini, self.source, self.site, self.product, self.tilt, self.end)
+                self.mini, self.source, self.site, self.product, self.tilt, self.end, self.rot)
+
+    def look(self):
+        """Everything but where the map is: a picture with the same look can stand in for
+        this one, moved, zoomed and turned, while this one is drawn."""
+        return (self.w, self.h, round(self.yscale, 3), self.mode, self.layer, self.basemap, self.mini, self.source,
+                self.site, self.product, self.tilt, self.end, self.mapcolors, self.loop_min)
 
     def temp_text(self, tc):
         return f"{tc * 9 / 5 + 32:.0f}" if self.imperial else f"{tc:.0f}"
 
     def geo_key(self):
         """Where and how big: what the radar data layers depend on."""
-        return (round(self.lat, 4), round(self.lon, 4), self.span_mi, self.w, self.h, self.yscale)
+        return (round(self.lat, 4), round(self.lon, 4), self.span_mi, self.w, self.h, self.yscale, self.rot)
 
     def base_key(self):
         """The map underneath: the geography plus its style and colors."""
-        return self.geo_key() + (self.basemap, self.mapcolors)
+        return self.geo_key() + (self.basemap, self.mapcolors, self.opt("mapurl", ""))
 
     def bbox(self):
         return f"{self.x0:.1f},{self.y0:.1f},{self.x1:.1f},{self.y1:.1f}"
 
+    def px_to_merc(self, px, py):
+        dx, dy = (px - self.w / 2) * self.mpp, (self.h / 2 - py) * self.mpp_y
+        if self.rot:
+            dx, dy = self._cos * dx + self._sin * dy, -self._sin * dx + self._cos * dy
+        return self.cx + dx, self.cy + dy
+
+    def merc_to_px(self, x, y):
+        dx, dy = x - self.cx, y - self.cy
+        if self.rot:
+            dx, dy = self._cos * dx - self._sin * dy, self._sin * dx + self._cos * dy
+        return self.w / 2 + dx / self.mpp, self.h / 2 - dy / self.mpp_y
+
     def to_px(self, lat, lon):
-        x, y = merc(lat, lon)
-        return (x - self.x0) / self.mpp, (self.y1 - y) / self.mpp_y
+        return self.merc_to_px(*merc(lat, lon))
 
     def from_px(self, px, py):
-        return inv_merc(self.x0 + px * self.mpp, self.y1 - py * self.mpp_y)
+        return inv_merc(*self.px_to_merc(px, py))
+
+    def screen_angle(self, bearing):
+        """A compass bearing as an angle on the picture (radians, clockwise from up)."""
+        return math.radians((bearing or 0.0) - self.rot)
 
     def lonlat_bounds(self):
         la0, lo0 = inv_merc(self.x0, self.y0)
@@ -158,6 +220,46 @@ class View:
 
     def in_conus(self):
         return CONUS[0] <= self.lon <= CONUS[2] and CONUS[1] <= self.lat <= CONUS[3]
+
+    def upright(self):
+        """This view with north up (the same size)."""
+        if not self.rot:
+            return self
+        out = copy.copy(self)
+        out.rot = 0.0
+        out._extents()
+        return out
+
+    def carrier(self):
+        """The north-up view a turned map is cut from: the same center and scale, big enough
+        for any angle, so turning the map reuses the background and mosaic pictures."""
+        if not self.rot:
+            return self
+        out = copy.copy(self)
+        r = math.hypot(self.w / 2.0, self.h / 2.0 * self.yscale)
+        out.w = int(math.ceil(2 * r)) + 2
+        out.h = int(math.ceil(2 * r / self.yscale)) + 2
+        out.span_mi = self.span_mi * out.w / self.w
+        out.rot = 0.0
+        out._extents()
+        return out
+
+    def affine_to(self, other):
+        """Image.transform AFFINE data: for each pixel of this view, where it is in `other`."""
+        (x0, y0), (x1, y1), (x2, y2) = [other.merc_to_px(*self.px_to_merc(x, y))
+                                        for x, y in ((0, 0), (self.w, 0), (0, self.h))]
+        return ((x1 - x0) / self.w, (x2 - x0) / self.h, x0, (y1 - y0) / self.w, (y2 - y0) / self.h, y0)
+
+    def turn(self, img, src, smooth=True, fill=None):
+        """A picture drawn for view `src` (its carrier, or an older view) as this view sees it;
+        fill: the color where it has nothing (clear, or black)."""
+        if src is self or img is None:
+            return img
+        kw = {}
+        if fill is not None:
+            kw["fillcolor"] = tuple(fill[:3]) + ((255,) if img.mode == "RGBA" else ())
+        return img.transform((self.w, self.h), gfx.AFFINE, self.affine_to(src),
+                             gfx.BILINEAR if smooth else gfx.NEAREST, **kw)
 
 
 class Result:
@@ -190,6 +292,15 @@ class Result:
         self.tvs = []             # tornado vortex signatures [{lat, lon, kind}]
         self.l2 = {}              # Level 2: {angles, vcp, volumes} of the newest volume
         self.scans = []           # [(time, source, url or key, bytes)] behind each frame (Radar data card)
+        self.warn_hits = {}       # frame time (None: every frame) -> [(outline in pixels, warning)] for hover
+        self.warn_src = {}        # {list, timed}: the warnings drawn
+        self.north = None         # the north arrow's box on a turned map
+        self.preview = False      # a moved older picture standing in while this one is drawn
+        self.empty = False        # no radar scans to show: the map alone (the last note says why)
+        self.stamp_box = None     # the time card's box (pixels)
+        self.attrib_box = None    # the map credit's box (pixels)
+        self.patches = []         # [(box, the map under it)]: a moved picture redraws its time card and credit
+        self.file = None          # an opened file: {path, name, kind, site, lat, lon, time, product}
 
     def nbytes(self):
         return sum(img.size[0] * img.size[1] * 3 for _t, img in self.frames)
@@ -327,6 +438,10 @@ class RadarManager:
         self.avail = OrderedDict()         # (site, hour) -> AWIPS IDs with recent scans
         self.avail_loading = set()
         self.l2_index = OrderedDict()      # volume url/key -> {moment: [angles]}, vcp
+        self.hold_until = 0.0              # no new pictures until then (the map is moving)
+        self._preview = None               # (view key, Result) shown while that view is drawn
+        self._file = None                  # ((path, (size, mtime)), bytes) of the radar file open
+        self.opened = []                   # the warnings of an opened warning text (Open file)
 
     def cfg(self):
         return self.store.cfg_copy()
@@ -347,6 +462,10 @@ class RadarManager:
                 fam = view.family()
                 standin = next((r for r in reversed(self.results.values()) if r.view.family() == fam), None)
             start = stale and key not in self.building and now - self.failed.get(key, 0) > self.retry_s
+            if start and now < self.hold_until:
+                # the map is being dragged, turned or zoomed: draw it once it settles
+                start = False
+                self._later(self.hold_until - now + 0.05)
             if start and res is None and standin is not None:
                 # probably a terminal resize in progress: wait until the size stops changing
                 first = self.first_seen.setdefault(key, now)
@@ -359,13 +478,69 @@ class RadarManager:
             if start:
                 self.building.add(key)
                 self.first_seen.pop(key, None)
-                snap = {k: model.get(k) for k in ("sbw", "watches", "zcta", "loc", "stations", "area_alerts",
-                                                  "placefiles", "markers")}
+                snap = {k: model.get(k) for k in ("sbw", "sbw_all", "watches", "zcta", "loc", "stations",
+                                                  "area_alerts", "placefiles", "markers")}
                 snap["iem"] = self.store.get("iem_currents") or {}
+                snap["opened"] = list(self.opened) if view.opt("opened", ()) else []
                 threading.Thread(target=self._build, args=(view, snap, self.gen), daemon=True).start()
             if len(self.first_seen) > 50:
                 self.first_seen.clear()
+        if res is None and standin is None:
+            standin = self.preview(view)
         return res if res is not None else standin
+
+    def hold(self, secs=0.35):
+        """The map is moving under the mouse or keys: new pictures wait until it rests."""
+        self.hold_until = time.time() + secs
+
+    def preview(self, view):
+        """An older picture with the same look, moved, zoomed and turned to this view: shown
+        at once while this view's own picture is drawn."""
+        key = view.key()
+        hit = self._preview
+        if hit is not None and hit[0] == key:
+            return hit[1]
+        look = view.look()
+        with self.lock:
+            old = next((r for r in reversed(self.results.values())
+                        if r.frames and not r.preview and r.view.look() == look), None)
+        if old is None:
+            return None
+        ov = old.view
+
+        def move(px, py):
+            return view.merc_to_px(*ov.px_to_merc(px, py))
+
+        p = copy.copy(old)
+        p.view, p.preview, p.built_at = view, True, 0.0
+        idx = max(0, min(len(old.frames) - 1, getattr(old, "shown", len(old.frames) - 1)))
+        t, img = old.frames[idx]
+        smooth = view.mode == "pixels"
+        if smooth and old.patches:     # the time card, north arrow and credit stay put: drawn again below
+            img = img.copy()
+            for box, patch in old.patches:
+                img.paste(patch, box[:2])
+        frame = view.turn(img, ov, smooth, fill=view.mapcolors[1])
+        p.base = view.turn(old.base, ov, False, fill=view.mapcolors[1]) if old.base is not None else None
+        p.l3_frames = old.l3_frames[idx:idx + 1] if old.l3_frames else []
+        p.labels = [(n, *move(x, y), a) for n, x, y, a in old.labels]
+        p.temps = [(*move(x, y), tc, sid) for x, y, tc, sid in old.temps]
+        p.marks = [(*move(x, y), ch, rgb, lab) for x, y, ch, rgb, lab in old.marks if lab != "N"]
+        p.site_marks = [(sid, *move(x, y)) for sid, x, y in old.site_marks]
+        p.marker = view.to_px(*view.home)
+        p.warn_boxes, p.hover, p.warn_hits, p.north = [], [], {}, None
+        p.patches, p.stamp_box, p.attrib_box = [], None, None
+        self.compass(view, p, smooth)
+        if smooth:
+            frame = frame.convert("RGBA")
+            self._compass_draw(frame, view, p)
+            self._stamp_time(frame, t, view, p)
+            self._attribution(frame, view, p)
+            frame = frame.convert("RGB")
+        p.frames = [(t, frame)]
+        p.sig = hashlib.md5(repr((old.sig, key)).encode()).hexdigest()[:16]
+        self._preview = (key, p)
+        return p
 
     def site_refresh_s(self):
         """Site radar checks for a new scan at the app's refresh interval."""
@@ -413,66 +588,92 @@ class RadarManager:
         try:
             res = Result(view)
             cfg = self.cfg()
+            tables = cfg.get("radar_tables") if isinstance(cfg.get("radar_tables"), dict) else {}
+            palettes.configure(tables, lambda u: self.http.get_text(u, ttl=3600, disk_ttl=7 * 86400))
+            car = view.carrier()          # a turned map is cut from a north-up one
             self.status = "Loading map…"
-            base = self._basemap(view, cfg, res)
-            res.base = base if view.mode == "ascii" else None   # text mode tells echoes from map by it
+            base = view.turn(self._basemap(car, cfg, res), car)
             self.status = "Loading radar…"
             if view.source == "site":
                 frames = self._site_frames(view, cfg, res, limit=1 if quick else None)
-                if view.cells and not view.mini:
+                if view.cells and not view.mini and not view.opt("file", ""):
                     self._storm_cells(view, cfg, res)
             else:
-                frames = self._radar_frames(view, cfg, res)
-            sat = self._satellite(view, cfg, res, [t for t, _ in frames]) if view.layer in ("satellite", "radar+sat") else {}
+                frames = self._radar_frames(car, cfg, res)
+                res.analysis = self._analyze(car, frames, snap)
+                frames = [(t, view.turn(img, car)) for t, img in frames]
+            res.empty = not frames
+            times = [t for t, _ in frames]
+            sat = {}
+            if view.layer in ("satellite", "radar+sat"):
+                sat = {t: view.turn(img, car) for t, img in self._satellite(car, cfg, res, times).items()}
             cw, ch = self._metrics(view)
             mx, my = res.marker
             rr = 8 if view.mode == "pixels" else 0.9
             boxes = [(mx - rr * (1 if view.mode == "pixels" else cw), my - rr * (1 if view.mode == "pixels" else ch),
                       mx + rr * (1 if view.mode == "pixels" else cw), my + rr * (1 if view.mode == "pixels" else ch))]
-            if view.labels:
+            if view.labels and view.shows("labels"):
                 res.labels = self._place_labels(view, cfg, boxes)
-            if view.stations:
+            if view.stations and view.shows("labels"):
                 res.temps = self._station_temps(view, snap, boxes)
-            if view.source != "site":
-                res.analysis = self._analyze(view, frames, snap)
-            elif frames:
-                res.analysis = self._analyze_l3(view, cfg, res)
-            overlay = self._overlay(view, snap, res)
+            if view.source == "site" and frames:
+                res.analysis = self._analyze_l3(view.upright(), cfg, res)
+            pix = view.mode == "pixels"
+            warns = self._frame_warnings(view, cfg, snap, times) if view.warnings else {"list": [], "timed": False}
+            res.warn_src = warns
+            groups = self._groups(view, snap, warns)
+            sig = hashlib.md5()
+            # the bottom: the map and every layer under the radar that never changes
+            bottom = base
+            first = 0
+            if groups and groups[0][0] == "static":
+                bottom = base.copy()
+                self._draw_static(groups[0][1], bottom, view, snap, res, pix)
+                first = 1
+            res.base = bottom if view.mode == "ascii" else None   # text mode tells echoes from map by it
+            statics = {}
+            for gi, (kind, keys) in enumerate(groups[first:], first):
+                if kind == "static":
+                    img = gfx.Image.new("RGBA", (view.w, view.h), (0, 0, 0, 0))
+                    self._draw_static(keys, img, view, snap, res, pix)
+                    statics[gi] = img
+                    sig.update(img.tobytes())
             composed = []
-            timed = "placefiles" in view.layers and not view.mini and placefile.any_timed(snap)
-            for t, rimg in frames:
-                img = base.copy()
-                simg = sat.get(t) if sat else None
-                if simg is not None:
-                    img.alpha_composite(simg)
-                if rimg is not None and view.layer != "satellite":
-                    img.alpha_composite(rimg)
-                if overlay is not None:
-                    img.alpha_composite(overlay)
-                if timed:
-                    img.alpha_composite(placefile.timed_layer(view, snap, res, view.mode == "pixels", self.http, t))
-                if view.mode == "pixels":
+            for t, rimg in (frames or [(view.end or time.time(), None)]):
+                img = bottom.copy()
+                for gi in range(first, len(groups)):
+                    kind, keys = groups[gi]
+                    if kind == "static":
+                        img.alpha_composite(statics[gi])
+                    elif kind == "radar":
+                        simg = sat.get(t) if t in sat else (next(iter(sat.values())) if sat and not frames else None)
+                        if simg is not None:
+                            img.alpha_composite(simg)
+                        if rimg is not None and view.layer != "satellite":
+                            img.alpha_composite(rimg)
+                    else:
+                        self._draw_frame(keys, img, view, snap, res, pix, t, times)
+                if pix:
+                    self._compass_draw(img, view, res)
                     self._stamp_time(img, t, view, res)
+                    self._attribution(img, view, res)
                 composed.append((t, img.convert("RGB")))
-            if not composed:
-                img = base.copy()
-                if sat:
-                    simg = next(iter(sat.values()))
-                    img.alpha_composite(simg)
-                if overlay is not None:
-                    img.alpha_composite(overlay)
-                composed = [(time.time(), img.convert("RGB"))]
+            if pix:
+                for b in (res.stamp_box, res.north, res.attrib_box):
+                    if b:
+                        box = tuple(int(round(v)) for v in (max(0, b[0] - 1), max(0, b[1] - 1),
+                                                            min(view.w, b[2] + 2), min(view.h, b[3] + 2)))
+                        if box[2] > box[0] and box[3] > box[1]:
+                            res.patches.append((box, bottom.crop(box).convert("RGB")))
             res.frames = composed
             res.built_at = time.time() if not quick else 0.0
             with self.lock:
                 if self.gen != gen:
                     res.built_at = 0.0     # invalidated while building (a new warning): build again now
-            sig = hashlib.md5()
             sig.update(repr((key, res.labels, [(round(x), round(y), round(t, 1)) for x, y, t, _s in res.temps],
                              res.warn_boxes, res.radar_src, res.base_src,
-                             [round(t) for t, _i in frames], res.marks)).encode())
-            if overlay is not None:
-                sig.update(overlay.tobytes())
+                             [round(t) for t, _i in frames], res.marks,
+                             sorted((k, len(v)) for k, v in res.warn_hits.items()))).encode())
             res.sig = sig.hexdigest()[:16]
             with self.lock:
                 self.version += 1
@@ -480,7 +681,7 @@ class RadarManager:
                 self.results[key] = res
                 self.failed.pop(key, None)
                 total = sum(r.nbytes() for r in self.results.values())
-                while len(self.results) > 1 and (len(self.results) > 8 or total > 120 * 1024 * 1024):
+                while len(self.results) > 1 and (len(self.results) > 8 or total > 160 * 1024 * 1024):
                     _k, gone = self.results.popitem(last=False)
                     total -= gone.nbytes()
             self.status = ""
@@ -500,6 +701,346 @@ class RadarManager:
                 if not quick:
                     self.building.discard(key)
                 self.version += 1
+
+    # -- layers ---------------------------------------------------------------------
+    def _groups(self, view, snap, warns):
+        """The layers over the map, bottom to top, as runs: ("static", keys) drawn once,
+        ("frame", keys) drawn on each frame, ("radar", ["radar"])."""
+        pfs = [pf.get("url") or "" for pf in snap.get("placefiles") or []] \
+            if "placefiles" in view.layers and not view.mini else []
+        order = layer_order(view.opt("order", ()), pfs, view.opt("above", True))
+        timed_pf = {pf.get("url") or "" for pf in snap.get("placefiles") or [] if pf.get("timed")}
+        parts = []
+        for k in order:
+            if not view.shows(k) or not self._wanted(view, k):
+                continue
+            if k == "radar":
+                parts.append(("radar", k))
+            elif k.startswith("warn:") and warns.get("timed"):
+                parts.append(("frame", k))
+            elif k.startswith("pf:"):
+                parts.append(("static", k))
+                if k[3:] in timed_pf:
+                    parts.append(("frame", k))
+            else:
+                parts.append(("static", k))
+        parts.append(("static", "compass"))
+        groups = []
+        for kind, k in parts:
+            if groups and groups[-1][0] == kind and kind != "radar":
+                groups[-1][1].append(k)
+            else:
+                groups.append((kind, [k]))
+        return groups
+
+    @staticmethod
+    def _wanted(view, k):
+        """The toolbox switches (every pane) and the mini maps' few layers."""
+        if k.startswith("warn:"):
+            opened = view.opt("opened", ())        # an opened warning text shows whatever its type
+            return view.warnings and (k[5:] in view.opt("warn", SBW_PHEN) or (bool(opened) and k[5:] in opened[1]))
+        if k == "watches":
+            return view.warnings and view.opt("watches", True)
+        if k == "labels":
+            return view.labels or view.stations
+        if k == "tracks":
+            return view.source == "site" and view.cells and not view.mini
+        if k == "range":
+            return "range" in view.layers and view.source == "site"
+        if k == "wire":
+            return bool(view.opt("wire")) and view.source == "site" and view.mode == "pixels"
+        if k in ("sites", "markers"):
+            return k in view.layers
+        if k.startswith("pf:"):
+            return "placefiles" in view.layers and not view.mini
+        return True
+
+    def _draw_static(self, keys, img, view, snap, res, pix):
+        d = gfx.ImageDraw.Draw(img, "RGBA")
+        lw = 2 if pix and view.w > 500 else 1
+        for k in keys:
+            try:
+                if k.startswith("warn:"):
+                    self._draw_warnings(d, view, res, res.warn_src["list"], k[5:], None, pix, lw)
+                elif k == "watches":
+                    self._draw_watches(d, view, snap, pix, lw)
+                elif k == "home":
+                    self._draw_home(d, view, snap, res, pix, lw)
+                elif k == "labels":
+                    if pix:
+                        self._draw_labels(d, view, res)
+                elif k == "range":
+                    self._draw_range(d, view, res, pix)
+                elif k == "tracks":
+                    self._draw_cells(d, view, res, pix)
+                elif k == "wire":
+                    self._draw_wire(d, view, res)
+                elif k == "sites":
+                    self._draw_sites(d, view, res, pix)
+                elif k == "markers":
+                    self._draw_markers(img, d, view, snap, res, pix)
+                elif k.startswith("pf:"):
+                    pf = next((p for p in snap.get("placefiles") or [] if (p.get("url") or "") == k[3:]), None)
+                    if pf is not None:
+                        placefile.draw(img, d, view, pf, res, pix, self.http)
+                elif k == "compass":
+                    self.compass(view, res, pix)
+            except Exception as e:   # one bad layer must never break the radar
+                res.notes.append(f"{layer_name(k, snap)}: {type(e).__name__}: {e}")
+
+    def _draw_frame(self, keys, img, view, snap, res, pix, t, times):
+        # drawn on a clear layer laid over the frame, as the static layers are: drawing straight
+        # on the (opaque) frame would set each pixel's alpha instead of blending, and a warning's
+        # see-through fill would come out solid
+        layer = gfx.Image.new("RGBA", img.size, (0, 0, 0, 0))
+        d = gfx.ImageDraw.Draw(layer, "RGBA")
+        lw = 2 if pix and view.w > 500 else 1
+        t_last = max(times) if times else t
+        for k in keys:
+            try:
+                if k.startswith("warn:"):
+                    self._draw_warnings(d, view, res, res.warn_src["list"], k[5:], (t, t_last), pix, lw)
+                elif k.startswith("pf:"):
+                    pf = next((p for p in snap.get("placefiles") or [] if (p.get("url") or "") == k[3:]), None)
+                    if pf is not None:
+                        placefile.draw(layer, d, view, pf, res, pix, self.http, at_time=t)
+            except Exception as e:
+                res.notes.append(f"{layer_name(k, snap)}: {type(e).__name__}: {e}")
+        img.alpha_composite(layer)
+
+    def _frame_warnings(self, view, cfg, snap, times):
+        """The storm-based warnings to draw. In a loop (and the archive) each frame shows the
+        ones in effect at its time, from the Iowa Environmental Mesonet's archive; those over
+        by the loop's end are drawn dimmed. Otherwise: the ones in effect now."""
+        end = view.end
+        if end is None and view.opt("file", "") and times:
+            end = max(times)                   # an opened file: the warnings of its own time
+        opened = list(snap.get("opened") or [])  # an opened warning text: drawn whatever the time
+        mine = {w.get("id") for w in opened}
+        cur = [w for w in storm_warnings(snap) if w.get("id") not in mine] if end is None else []
+        if view.mini or not S.enabled(cfg, "iem") or not times or (end is None and len(times) < 2):
+            return {"list": cur + opened, "timed": False}
+        from .model import build_sbw
+        t0 = int(min(times) - 60) // 300 * 300
+        t1 = (int(max(times) + 60) // 300 + 1) * 300
+        archive = end is not None
+        base = S.url(cfg, "iem")
+        url = (f"{base}/api/1/vtec/sbw_interval.geojson?begints={time.strftime('%Y-%m-%dT%H:%MZ', time.gmtime(t0))}"
+               f"&endts={time.strftime('%Y-%m-%dT%H:%MZ', time.gmtime(t1))}")
+        try:
+            j = self.http.get_json(url, ttl=86400 if archive else 120, disk_ttl=86400 * 7 if archive else 0,
+                                   min_age=60)
+        except ApiError as e:
+            if archive:
+                self._note_once(f"past warnings: {e}")
+            return {"list": cur + opened, "timed": False}
+        for f in (j or {}).get("features") or []:
+            p = f.get("properties") or {}
+            for a, b in (("utc_expire", "expire_utc"), ("utc_issue", "issue"), ("utc_polygon_begin", "polygon_begin"),
+                         ("utc_polygon_end", "polygon_end")):
+                if p.get(a) and not p.get(b):
+                    p[b] = p[a]
+        loc = {"lat": view.home[0], "lon": view.home[1]}
+        past = [w for w in build_sbw(j, loc, radius_mi=10 ** 6, keep_expired=True) if w["phen"] in SBW_PHEN
+                and w.get("sig") == "W"]
+        tags = {}
+        if archive:   # the impact tags of the ones in effect at the end (the interval list has none)
+            try:
+                jt = self.http.get_json(f"{base}/geojson/sbw.geojson?ts="
+                                        f"{time.strftime('%Y-%m-%dT%H:%MZ', time.gmtime(int(end)))}",
+                                        ttl=86400, disk_ttl=86400 * 7, min_age=60)
+                tags = {w["id"]: w for w in build_sbw(jt, loc, radius_mi=10 ** 6, keep_expired=True)}
+            except ApiError:
+                pass
+        for w in cur:
+            tags[w.get("id")] = w
+        lo0, la0, lo1, la1 = view.lonlat_bounds()
+        out = []
+        for w in past:
+            bb = w.get("bbox")
+            if bb and (bb[2] < lo0 or bb[0] > lo1 or bb[3] < la0 or bb[1] > la1):
+                continue
+            t = tags.get(w["id"])
+            if t is not None:
+                w = dict(w, **{k: t.get(k) for k in ("tornado", "damage", "emergency", "pds", "wind", "hail",
+                                                       "flood_damage", "squall", "windthreat", "hailthreat")})
+            out.append(w)
+        have = {w["id"] for w in out}
+        out += [w for w in cur if w.get("id") not in have or not w.get("begin")]
+        return {"list": [w for w in out if w.get("id") not in mine] + opened, "timed": True}
+
+    def _note_once(self, msg):
+        LOG.report("radar-warnings", "Radar warnings", msg)
+
+    def _draw_warnings(self, d, view, res, ws, phen, when, pix, lw):
+        """One warning type's outlines; when=(frame time, the loop's newest time) in a loop."""
+        colors = {k: dict(val) for k, val in view.opt("wcolors", ())}
+        key = None if when is None else int(when[0])
+        hits = res.warn_hits.setdefault(key, [])
+        for w in ws:
+            if w.get("phen") != phen:
+                continue
+            dim = False
+            if when is not None and w.get("begin"):
+                t, t_last = when
+                end = w.get("end") or w.get("expire") or 9e18
+                if not (w["begin"] - 30 <= t < end):
+                    continue
+                dim = end <= t_last
+            look = warn_look(w, colors)
+            fade = 0.45 if dim else 1.0
+            line = look["line"]
+            for ring in w["rings"]:
+                pts = [view.to_px(p[1], p[0]) for p in ring]
+                if len(pts) < 3:
+                    continue
+                xs = [p[0] for p in pts]
+                ys = [p[1] for p in pts]
+                if max(xs) < 0 or min(xs) > view.w or max(ys) < 0 or min(ys) > view.h:
+                    continue
+                if pix:
+                    if look["fill"]:
+                        d.polygon(pts, fill=line + (int(look["fill"] * fade),))
+                    if look["bwidth"]:
+                        d.line(pts + [pts[0]], fill=look["border"] + (int(170 * fade),),
+                               width=lw + look["width"] + 2 * look["bwidth"] - 2, joint="curve")
+                    d.line(pts + [pts[0]], fill=line + (int(255 * fade),), width=lw + look["width"] - 1, joint="curve")
+                else:
+                    d.line(pts + [pts[0]], fill=tuple(int(c * (0.6 if dim else 1)) for c in line) + (255,), width=1)
+                hits.append((pts, w))
+                if not dim:
+                    res.warn_boxes.append((w["name"] + (f" {look['tag']}" if look["tag"] else ""), line,
+                                           sum(xs) / len(xs), min(ys)))
+
+    def _draw_watches(self, d, view, snap, pix, lw):
+        for wx in (snap.get("watches") or []):
+            for ring in wx["rings"]:
+                pts = [view.to_px(p[1], p[0]) for p in ring]
+                if len(pts) > 2:
+                    _dashed(d, pts + [pts[0]], wx["rgb"] + (210,), lw, 10 if pix else 3)
+        if pix:
+            for a in (snap.get("area_alerts") or []):
+                mo = a.get("motion")
+                if mo and mo.get("lat") is not None:
+                    self._motion_arrow(d, view, mo, a.get("rgb") or (255, 255, 255))
+
+    def _draw_home(self, d, view, snap, res, pix, lw):
+        """Rings around home and its ZIP code's outline."""
+        mx, my = view.to_px(*view.home)
+        if not view.mini and pix:
+            span = view.span_mi
+            ring = next((r for r in (5, 10, 25, 50, 100, 200, 400) if r >= span / 6), 400)
+            for k in (1, 2, 3):
+                rad = ring * k / view.mi_per_px
+                if rad > max(view.w, view.h) * 1.5:
+                    break
+                d.ellipse([mx - rad, my - rad / view.yscale, mx + rad, my + rad / view.yscale],
+                          outline=(150, 175, 255, 60), width=1)
+        rings = (snap.get("zcta") or {}).get("rings") or []
+        allpts = [view.to_px(p[1], p[0]) for ring in rings for p in ring]
+        if allpts:
+            xs, ys = [p[0] for p in allpts], [p[1] for p in allpts]
+            if max(xs) - min(xs) >= (10 if pix else 7) or max(ys) - min(ys) >= (10 if pix else 7):
+                for ring in rings:
+                    pts = [view.to_px(p[1], p[0]) for p in ring]
+                    if len(pts) > 2:
+                        if pix:
+                            d.line(pts + [pts[0]], fill=(0, 0, 0, 150), width=lw + 2)
+                        d.line(pts + [pts[0]], fill=(255, 214, 0, 255), width=lw)
+        if pix:
+            r = 8 if view.w > 500 else 6
+            if -20 <= mx < view.w + 20 and -20 <= my < view.h + 20:
+                diamond = [(mx, my - r), (mx + r, my), (mx, my + r), (mx - r, my)]
+                d.polygon([(x + 1, y + 2) for x, y in diamond], fill=(0, 0, 0, 120))
+                d.polygon(diamond, fill=(255, 140, 0, 255), outline=(40, 15, 0, 255))
+                d.ellipse([mx - 2.5, my - 2.5, mx + 2.5, my + 2.5], fill=(255, 255, 255, 255))
+
+    def compass(self, view, res, pix):
+        """Where the north arrow goes on a turned map (a click on it turns north up again)."""
+        if not view.rot or view.mini:
+            res.north = None
+            return False
+        if pix:
+            r = 16 if view.w > 700 else 12
+            cx, cy = view.w - r - 10, r + 10
+            res.north = (cx - r, cy - r, cx + r, cy + r)
+        else:
+            cx, cy = view.w - 2.5 * (2 if view.mode in ("blocks", "sextants") else 1), \
+                2.0 * (2 if view.mode == "blocks" else 3 if view.mode == "sextants" else 1)
+            a = view.screen_angle(0)
+            arrows = "↑↗→↘↓↙←↖" if view.mode != "ascii" else "^>>v v<<^"
+            k = int(round((math.degrees(a) % 360) / 45.0)) % 8
+            ch = arrows[k] if view.mode != "ascii" else "^>>vv<<^"[k]
+            res.north = (cx - 2, cy - 2, cx + 2, cy + 2)
+            if not any(m[4] == "N" for m in res.marks):
+                res.marks.append((cx, cy, ch, (255, 236, 120), "N"))
+        return True
+
+    def _compass_draw(self, img, view, res):
+        if not res.north or view.mode != "pixels":
+            return
+        d = gfx.ImageDraw.Draw(img, "RGBA")
+        x0, y0, x1, y1 = res.north
+        cx, cy, r = (x0 + x1) / 2, (y0 + y1) / 2, (x1 - x0) / 2
+        d.ellipse([x0, y0, x1, y1], fill=(6, 12, 46, 190), outline=(200, 210, 255, 200), width=1)
+        a = view.screen_angle(0)
+        tip = (cx + math.sin(a) * r * 0.82, cy - math.cos(a) * r * 0.82)
+        tail = (cx - math.sin(a) * r * 0.82, cy + math.cos(a) * r * 0.82)
+        side = r * 0.32
+        left = (cx + math.cos(a) * side, cy + math.sin(a) * side)
+        right = (cx - math.cos(a) * side, cy - math.sin(a) * side)
+        d.polygon([tip, left, right], fill=(255, 70, 70, 255))
+        d.polygon([tail, left, right], fill=(225, 230, 245, 230))
+        fnt = gfx.font(max(9, int(r * 0.7)), bold=True)
+        nx, ny = cx + math.sin(a) * (r + 2) * 0.0, cy
+        gfx.draw_text(d, (nx, ny), "N", fnt, (255, 255, 255, 255), anchor="mm", stroke=2, stroke_fill=(0, 0, 0, 255))
+
+    def _attribution(self, img, view, res):
+        """The map data credit in the corner (Settings > Radar > Map > Attribution)."""
+        if not view.opt("attrib", True) or view.mini:
+            return
+        parts = [p for p in (res.base_src, res.radar_src) if p]
+        if not parts:
+            return
+        d = gfx.ImageDraw.Draw(img, "RGBA")
+        fnt = gfx.font(_fsize(view, 10 if view.w > 900 else 9), bold=False)
+        text = " · ".join(parts)
+        tw = gfx.text_width(d, text, fnt)
+        x1, y1 = view.w - 4, view.h - 3
+        d.rectangle([x1 - tw - 8, y1 - 14, x1, y1], fill=(0, 0, 20, 120))
+        gfx.draw_text(d, (x1 - 4, y1 - 2), text, fnt, (215, 222, 245, 230), anchor="rb")
+        res.attrib_box = (x1 - tw - 8, y1 - 14, x1, y1)
+
+    def _draw_wire(self, d, view, res):
+        """Radar bin outlines when they're big enough on screen to see (a check of the decoding)."""
+        l3 = res.l3_frames[-1] if res.l3_frames else None
+        if l3 is None or not l3.radials or not l3.nbins:
+            return
+        km_px = 1.0 / (view.mi_per_px * 1.609344)
+        if l3.bin_km * km_px < 6:
+            return
+        sx, sy = view.to_px(l3.lat, l3.lon)
+        far = math.hypot(view.w, view.h * view.yscale) / km_px     # km from any corner, roughly
+        cx, cy = view.w / 2, view.h / 2
+        dc = math.hypot((cx - sx), (cy - sy) * view.yscale) / km_px
+        r0, r1 = max(0.0, dc - far / 2), dc + far / 2
+        col = (255, 255, 255, 70)
+        b0 = max(0, int(r0 / l3.bin_km + l3.first_bin))
+        b1 = min(l3.nbins, int(r1 / l3.bin_km + l3.first_bin) + 1)
+        if b1 - b0 > 400:
+            return
+        for b in range(b0, b1 + 1):
+            r = (b - l3.first_bin) * l3.bin_km * km_px
+            d.ellipse([sx - r, sy - r / view.yscale, sx + r, sy + r / view.yscale], outline=col, width=1)
+        n = 0
+        for start, _w, _data in l3.radials:
+            a = view.screen_angle(start)
+            ra, rb = (b0 - l3.first_bin) * l3.bin_km * km_px, (b1 - l3.first_bin) * l3.bin_km * km_px
+            d.line([(sx + math.sin(a) * ra, sy - math.cos(a) * ra / view.yscale),
+                    (sx + math.sin(a) * rb, sy - math.cos(a) * rb / view.yscale)], fill=col, width=1)
+            n += 1
+            if n > 1000:
+                break
 
     # -- fetch helpers ----------------------------------------------------------
     def _img(self, url, ttl=600, disk_ttl=0, headers=None):
@@ -527,7 +1068,7 @@ class RadarManager:
         fx0, fx1 = tx(view.x0), tx(view.x1)
         fy0, fy1 = ty(view.y1), ty(view.y0)
         ix0, ix1, iy0, iy1 = int(math.floor(fx0)), int(math.floor(fx1)), int(math.floor(fy0)), int(math.floor(fy1))
-        if (ix1 - ix0 + 1) * (iy1 - iy0 + 1) > 64:
+        if (ix1 - ix0 + 1) * (iy1 - iy0 + 1) > 100:
             raise ApiError(0, "too many map tiles for this view")
         canvas = gfx.Image.new("RGBA", ((ix1 - ix0 + 1) * 256, (iy1 - iy0 + 1) * 256), (0, 0, 0, 0))
         jobs = [(x, y) for x in range(ix0, ix1 + 1) for y in range(iy0, iy1 + 1) if 0 <= y < n]
@@ -600,6 +1141,14 @@ class RadarManager:
                 t = gfx.ImageChops.multiply(t.convert("RGB"), gfx.Image.new("RGB", t.size, _scale(tint, (0.75, 0.85, 0.97)))).convert("RGBA")
                 img.alpha_composite(t)
                 src.append("USGS topo")
+            elif style == "custom" and view.opt("mapurl"):
+                tpl = str(view.opt("mapurl"))
+                if not all(k in tpl for k in ("{z}", "{x}", "{y}")) or not tpl.startswith(("https://", "http://")):
+                    raise ApiError(0, "the custom map address needs https:// and {z}, {x} and {y}")
+                t = self._tiles(view, tpl, zmax=19)
+                t = gfx.ImageChops.multiply(t.convert("RGB"), gfx.Image.new("RGB", t.size, _scale(tint, (1.25, 1.23, 1.14)))).convert("RGBA")
+                img.alpha_composite(t)
+                src.append("custom map")
             elif style == "osm" and S.enabled(cfg, "osm_tiles"):
                 t = self._tiles(view, S.url(cfg, "osm_tiles") + "/{z}/{x}/{y}.png", zmax=17)
                 t = gfx.ImageChops.multiply(t.convert("RGB"), gfx.Image.new("RGB", t.size, _scale(tint, (1.25, 1.23, 1.14)))).convert("RGBA")
@@ -663,7 +1212,11 @@ class RadarManager:
 
     def _radar_frames(self, view, cfg, res):
         n = 1 if view.mini else view.frames
+        if view.loop_min and not view.mini:
+            n = max(1, min(n, view.loop_min // max(2, view.step) + 1))
         errors = []
+        if view.end:
+            return self._archive_mosaic(view, cfg, res, n)
         if view.in_conus() and S.enabled(cfg, "noaa_radar"):
             layer = "conus_pcpn_typ" if view.layer == "type" else "conus_bref_qcd"
             try:
@@ -726,6 +1279,33 @@ class RadarManager:
                 errors.append(f"RainViewer: {e}")
         res.notes += errors or ["every radar source is turned off"]
         return []
+
+    def _archive_mosaic(self, view, cfg, res, n):
+        """The national composite at a past time (IEM keeps every 5 minutes since 1995)."""
+        if not S.enabled(cfg, "iem"):
+            res.notes.append("the archive mosaic comes from the Iowa Environmental Mesonet, which is turned off")
+            return []
+        base = S.url(cfg, "iem")
+        end = int(view.end) // 300 * 300
+        step = max(5, int(round(view.step / 5.0)) * 5)
+        times = sorted(end - k * step * 60 for k in range(n))
+
+        def one(t):
+            stamp = time.strftime("%Y-%m-%dT%H:%M:00Z", time.gmtime(t))
+            url = (f"{base}/cgi-bin/wms/nexrad/n0q-t.cgi?service=WMS&version=1.1.1&request=GetMap"
+                   f"&layers=nexrad-n0q-wmst&styles=&srs=EPSG:3857&bbox={view.bbox()}&width={view.w}"
+                   f"&height={view.h}&format=image/png&transparent=true&time={stamp}")
+            try:
+                return t, self._cached_frame(url)
+            except ApiError as e:
+                return t, e
+
+        got = pmap(one, times, 4)
+        frames = [(t, img) for t, img in got if not isinstance(img, Exception)]
+        if not frames:
+            raise got[-1][1]
+        res.radar_src = "IEM NEXRAD composite (archive)"
+        return frames
 
     # -- site radar (NEXRAD Level 3) ------------------------------------------------
     def sites(self, block=True):
@@ -902,6 +1482,8 @@ class RadarManager:
             self._poke()
 
     def _site_frames(self, view, cfg, res, limit=None):
+        if view.opt("file", ""):
+            return self._file_frames(view, res, view.opt("file", ""))
         prod = nexrad.PRODUCT_BY_KEY.get(view.product) or nexrad.PRODUCTS[0]
         res.product = prod
         self.sites()
@@ -954,6 +1536,88 @@ class RadarManager:
         if res.site.get("lat") is None:
             res.site = dict(res.site, lat=last.lat, lon=last.lon)
         return [(g[0], g[1]) for g in ok]
+
+    # -- an opened file ----------------------------------------------------------------
+    def _file_bytes(self, path):
+        """The bytes of a radar file on disk or at an address (kept while it stays open)."""
+        if path.startswith(("https://", "http://")):
+            raw = self.http.get_bytes(path, ttl=3600, disk_ttl=86400, sniff=False)
+        else:
+            try:
+                stamp = (os.path.getsize(path), os.path.getmtime(path))
+                if self._file and self._file[0] == (path, stamp):
+                    return self._file[1]
+                with open(path, "rb") as fh:
+                    raw = fh.read(FILE_MAX + 1)
+            except OSError as e:
+                raise ApiError(0, f"couldn't open {os.path.basename(path)}: {e.strerror or e}")
+            if len(raw) > FILE_MAX:
+                raise ApiError(0, f"{os.path.basename(path)} is too big for a radar file")
+            if raw[:3] == b"BZh" and not level2.is_level2(raw):     # a whole file saved bzip2'd
+                try:
+                    raw = bz2.decompress(raw)
+                except (OSError, ValueError, EOFError):
+                    pass
+            self._file = ((path, stamp), raw)
+        return raw
+
+    def _file_frames(self, view, res, path):
+        """An opened radar file (Level 2 or Level 3, on disk or at an address): one frame."""
+        name = os.path.basename(path.rstrip("/")) or path
+        raw = self._file_bytes(path)
+        if level2.is_level2(raw):
+            prod = nexrad.PRODUCT_BY_KEY.get(view.product) or nexrad.PRODUCTS[0]
+            if not prod.level2:
+                prod = nexrad.PRODUCT_BY_KEY[nexrad.L2_OF.get(prod.key, "l2ref")]
+            try:
+                vol = level2.decode(raw, want=(prod.moment,), name=name)
+            except (level2.L2Error, struct.error, IndexError, ValueError, EOFError, OSError) as e:
+                raise ApiError(0, f"couldn't read {name}: {e}")
+            angles = vol.angles(prod.moment)
+            if not angles:
+                res.notes.append(f"{name} has no {prod.name.lower()}")
+                return []
+            tenths = view.tilt if view.tilt >= 3 else nexrad.L2_TILT
+            cut = vol.pick(prod.moment, tenths / 10.0, complete=False) or \
+                vol.pick(prod.moment, angles[0], complete=False)
+            if cut is None:
+                res.notes.append(f"{name} has no {prod.moment} sweep near {tenths / 10.0:.1f}°")
+                return []
+            l3 = vol.sweep(prod.moment, cut.elnum)
+            if l3.lat is None:
+                info = self.site_info(vol.site) if vol.site else {}
+                l3.lat, l3.lon = info.get("lat"), info.get("lon")
+            if l3.lat is None:
+                raise ApiError(0, f"{name} doesn't say where its radar is")
+            l3.raw_bytes = len(raw)
+            site, kind, t = vol.site or "", "Level 2", l3.vol_time or vol.start or time.time()
+            res.l2 = {"angles": angles, "vcp": vol.vcp, "volumes": 1, "live": False}
+            src = f"{name} · Level 2 {prod.moment} {l3.elevation:.1f}°"
+        else:
+            try:
+                l3 = nexrad.decode(raw, name=name)
+            except (nexrad.L3Error, struct.error, IndexError, ValueError, EOFError, OSError) as e:
+                raise ApiError(0, f"{name} isn't a Level 2 or Level 3 radar file ({e})")
+            key = nexrad.PRODUCT_BY_CODE.get(l3.code)
+            if key is None or (not l3.radials and l3.raster is None):
+                raise ApiError(0, f"{name}: product {l3.code} isn't one skydrop draws")
+            prod = nexrad.PRODUCT_BY_KEY[key]
+            near = nexrad.nearest_sites(self.sites(block=False), l3.lat, l3.lon, n=1, kind=None)
+            site = near[0]["id"] if near and near[0]["dist"] < 5 else ""
+            kind, t = "Level 3", l3.vol_time or time.time()
+            el = l3.elevation
+            src = f"{name} · {prod.name}" + (f" {el:.1f}°" if el else "")
+        table = palettes.load(prod.palette)
+        res.product, res.table = prod, table
+        info = self.site_info(site) if site else {}
+        res.site = dict(info, id=site or "file", name=info.get("name") or name, lat=l3.lat, lon=l3.lon)
+        res.l3_frames = [l3]
+        res.scans = [(t, kind, path, len(raw))]
+        res.scan = l3.summary()
+        res.radar_src = src
+        res.file = {"path": path, "name": name, "kind": kind, "site": site, "lat": l3.lat, "lon": l3.lon,
+                    "time": t, "product": prod.key}
+        return [(t, self._layer(f"file:{path}#{prod.key}{view.tilt}", l3, view, prod, table))]
 
     # -- Level 2 ---------------------------------------------------------------------
     def l2_volumes(self, cfg, site, end, window_s, errors):
@@ -1309,7 +1973,7 @@ class RadarManager:
     def _metrics(self, view):
         """Approximate size of one label character in image pixels."""
         if view.mode == "pixels":
-            fsize = 15 if view.w > 900 else 13 if view.w > 500 else 11
+            fsize = _fsize(view, 15 if view.w > 900 else 13 if view.w > 500 else 11)
             return fsize * 0.62, fsize * 1.25
         if view.mode == "blocks":
             return 1.0, 2.0
@@ -1390,71 +2054,6 @@ class RadarManager:
                 break
         return out
 
-    def _overlay(self, view, snap, res):
-        img = gfx.Image.new("RGBA", (view.w, view.h), (0, 0, 0, 0))
-        d = gfx.ImageDraw.Draw(img)
-        pix = view.mode == "pixels"
-        lw = 2 if pix and view.w > 500 else 1
-        mx, my = view.to_px(*view.home)
-        if not view.mini and pix:
-            span = view.span_mi
-            ring = next((r for r in (5, 10, 25, 50, 100, 200, 400) if r >= span / 6), 400)
-            for k in (1, 2, 3):
-                rad = ring * k / view.mi_per_px
-                if rad > max(view.w, view.h) * 1.5:
-                    break
-                d.ellipse([mx - rad, my - rad / view.yscale, mx + rad, my + rad / view.yscale],
-                          outline=(150, 175, 255, 60), width=1)
-        if view.warnings:
-            for wx in (snap.get("watches") or []):
-                for ring in wx["rings"]:
-                    pts = [view.to_px(p[1], p[0]) for p in ring]
-                    if len(pts) > 2:
-                        _dashed(d, pts + [pts[0]], wx["rgb"] + (210,), lw, 10 if pix else 3)
-            order = {"TO": 9, "EW": 8, "SV": 7, "FF": 6, "SQ": 5, "MA": 4, "DS": 3}
-            for w in sorted(storm_warnings(snap), key=lambda w: order.get(w.get("phen"), 0)):
-                rgb, fill_a, width, tag = warning_style(w)
-                for ring in w["rings"]:
-                    pts = [view.to_px(p[1], p[0]) for p in ring]
-                    if len(pts) < 3:
-                        continue
-                    if pix:
-                        d.polygon(pts, fill=rgb + (fill_a,))
-                        d.line(pts + [pts[0]], fill=(0, 0, 0, 170), width=lw + width + 2, joint="curve")
-                    d.line(pts + [pts[0]], fill=rgb + (255,), width=lw + (width if pix else 0), joint="curve")
-                    xs = [p[0] for p in pts]
-                    ys = [p[1] for p in pts]
-                    res.warn_boxes.append((w["name"] + (f" {tag}" if tag else ""), rgb, sum(xs) / len(xs), min(ys)))
-            for a in (snap.get("area_alerts") or []):
-                mo = a.get("motion")
-                if not mo or mo.get("lat") is None or not pix:
-                    continue
-                self._motion_arrow(d, view, mo, a.get("rgb") or (255, 255, 255))
-        rings = (snap.get("zcta") or {}).get("rings") or []
-        allpts = [view.to_px(p[1], p[0]) for ring in rings for p in ring]
-        if allpts:
-            xs, ys = [p[0] for p in allpts], [p[1] for p in allpts]
-            big_enough = max(xs) - min(xs) >= (10 if pix else 7) or max(ys) - min(ys) >= (10 if pix else 7)
-            if big_enough:
-                for ring in rings:
-                    pts = [view.to_px(p[1], p[0]) for p in ring]
-                    if len(pts) > 2:
-                        if pix:
-                            d.line(pts + [pts[0]], fill=(0, 0, 0, 150), width=lw + 2)
-                        d.line(pts + [pts[0]], fill=(255, 214, 0, 255), width=lw)
-        if "range" in view.layers and view.source == "site":
-            self._draw_range(d, view, res, pix)
-        if "sites" in view.layers:
-            self._draw_sites(d, view, res, pix)
-        self._draw_cells(d, view, res, pix)
-        if "markers" in view.layers:
-            self._draw_markers(d, view, snap, res, pix)
-        if pix:
-            self._draw_labels(d, view, res)
-        if "placefiles" in view.layers and not view.mini:   # on top: it's what the user asked to see
-            placefile.draw_all(img, d, view, snap, res, pix, self.http)
-        return img
-
     def _draw_range(self, d, view, res, pix):
         """Range rings every 50 km around the radar, and its edge for this product."""
         l3 = res.l3_frames[-1] if res.l3_frames else None
@@ -1463,7 +2062,7 @@ class RadarManager:
         sx, sy = view.to_px(l3.lat, l3.lon)
         km_px = 1.0 / (view.mi_per_px * 1.609344)
         edge = l3.nbins * l3.bin_km if l3.radials else 230.0
-        small = gfx.font(11 if view.w > 900 else 10, bold=True)
+        small = gfx.font(_fsize(view, 11 if view.w > 900 else 10), bold=True)
         for k in range(50, int(edge) + 1, 50):
             r = k * km_px
             if r < 8:
@@ -1478,41 +2077,55 @@ class RadarManager:
         d.ellipse([sx - r, sy - r / view.yscale, sx + r, sy + r / view.yscale], outline=(255, 255, 255, 120), width=1)
 
     def _draw_sites(self, d, view, res, pix):
-        """Every WSR-88D on the map (click one to switch to it)."""
-        small = gfx.font(11 if view.w > 900 else 10, bold=True) if pix else None
+        """Every radar on the map (click one to switch to it); hidden on maps wider than the
+        Settings > Radar > Map threshold."""
         res.site_marks = []
+        if view.span_mi > (view.opt("sitespan") or 2000):
+            return
+        small = gfx.font(_fsize(view, 11 if view.w > 900 else 10), bold=True) if pix else None
         for st in self.sites():
             px, py = view.to_px(st["lat"], st["lon"])
             if not (0 <= px < view.w and 0 <= py < view.h):
                 continue
             on = st["id"] == view.site
+            tdwr = st.get("type") == "TDWR"
             res.site_marks.append((st["id"], px, py))
             if pix:
-                col = (255, 214, 0, 255) if on else (120, 230, 255, 235)
-                d.ellipse([px - 6, py - 6, px + 6, py + 6], outline=(0, 0, 0, 200), width=4)
-                d.ellipse([px - 6, py - 6, px + 6, py + 6], outline=col, width=2)
+                col = (255, 214, 0, 255) if on else (255, 170, 120, 235) if tdwr else (120, 230, 255, 235)
+                if tdwr:
+                    d.rectangle([px - 5, py - 5, px + 5, py + 5], outline=(0, 0, 0, 200), width=4)
+                    d.rectangle([px - 5, py - 5, px + 5, py + 5], outline=col, width=2)
+                else:
+                    d.ellipse([px - 6, py - 6, px + 6, py + 6], outline=(0, 0, 0, 200), width=4)
+                    d.ellipse([px - 6, py - 6, px + 6, py + 6], outline=col, width=2)
                 d.ellipse([px - 2, py - 2, px + 2, py + 2], fill=col)
                 gfx.draw_text(d, (px, py + 8), st["id"], small, col, anchor="mt", stroke=2,
                               stroke_fill=(0, 0, 30, 255))
             else:
-                res.marks.append((px, py, "◉" if on else "◎", (255, 214, 0) if on else (120, 230, 255), st["id"]))
+                res.marks.append((px, py, "◉" if on else "▣" if tdwr else "◎",
+                                  (255, 214, 0) if on else (255, 170, 120) if tdwr else (120, 230, 255), st["id"]))
 
-    def _draw_markers(self, d, view, snap, res, pix):
-        small = gfx.font(12 if view.w > 900 else 10, bold=True) if pix else None
+    def _draw_markers(self, img, d, view, snap, res, pix):
+        """Your markers: a shape (or your own picture) in its color, with its name."""
+        small = gfx.font(_fsize(view, 12 if view.w > 900 else 10), bold=True) if pix else None
         for m in snap.get("markers") or []:
-            px, py = view.to_px(m["lat"], m["lon"])
+            try:
+                px, py = view.to_px(float(m["lat"]), float(m["lon"]))
+            except (KeyError, TypeError, ValueError):
+                continue
             if not (-10 <= px < view.w + 10 and -10 <= py < view.h + 10):
                 continue
-            if pix:
-                d.polygon([(px, py), (px - 6, py - 12), (px + 6, py - 12)], fill=(0, 0, 0, 140))
-                d.ellipse([px - 7, py - 20, px + 7, py - 6], fill=(240, 60, 120, 255), outline=(255, 255, 255, 255),
-                          width=2)
-                d.polygon([(px, py), (px - 5, py - 10), (px + 5, py - 10)], fill=(240, 60, 120, 255))
-                d.ellipse([px - 2.5, py - 15.5, px + 2.5, py - 10.5], fill=(255, 255, 255, 255))
-                gfx.draw_text(d, (px + 9, py - 13), m["name"], small, (255, 225, 240, 255), anchor="lm", stroke=2,
-                              stroke_fill=(40, 0, 20, 255))
-            else:
-                res.marks.append((px, py, "⚑", (255, 120, 170), m["name"][:10]))
+            rgb = _hex(m.get("color"), (240, 60, 120))
+            icon = m.get("icon") or "pin"
+            name = str(m.get("name") or "")
+            if not pix:
+                res.marks.append((px, py, MARKER_CHARS.get(icon, "⚑"), rgb, name[:10]))
+                continue
+            top = marker_icon(img, d, px, py, icon, rgb, m.get("image"))
+            if name:
+                gfx.draw_text(d, (px + 9, top + 6), name, small, (255, 245, 250, 255), anchor="lm", stroke=2,
+                              stroke_fill=(30, 0, 15, 255))
+            res.hover.append(("pt", px, top + 6, 9, f"{name}\n{float(m['lat']):.4f}, {float(m['lon']):.4f}"))
 
     def _motion_arrow(self, d, view, mo, rgb):
         px, py = view.to_px(mo["lat"], mo["lon"])
@@ -1523,7 +2136,7 @@ class RadarManager:
             d.ellipse([px - 4, py - 4, px + 4, py + 4], outline=(255, 255, 255, 230), width=2)
             return
         dist_mi = mph * 0.25           # 15 minutes of travel
-        ang = math.radians(mo["toward"])
+        ang = view.screen_angle(mo["toward"])
         ex = px + math.sin(ang) * dist_mi / view.mi_per_px
         ey = py - math.cos(ang) * dist_mi / view.mi_per_px / view.yscale
         d.line([(px, py), (ex, ey)], fill=(0, 0, 0, 180), width=5)
@@ -1542,13 +2155,13 @@ class RadarManager:
         def inside(px, py, pad=0):
             return -pad <= px < w + pad and -pad <= py < h + pad
 
-        small = gfx.font(11 if view.w > 900 else 10, bold=True) if pix else None
+        small = gfx.font(_fsize(view, 11 if view.w > 900 else 10), bold=True) if pix else None
         for c in res.cells:
             px, py = view.to_px(c["lat"], c["lon"])
             if not inside(px, py, 40):
                 continue
-            past = [view.to_px(la, lo) for la, lo in c.get("past") or []]
-            fc = [view.to_px(la, lo) for la, lo in c.get("fcst") or []]
+            past = [view.to_px(la, lo) for la, lo in c.get("past") or []] if view.past else []
+            fc = [view.to_px(la, lo) for la, lo in c.get("fcst") or []] if view.fcst else []
             if pix:
                 if past:
                     d.line([(px, py)] + past, fill=(200, 200, 225, 150), width=1)
@@ -1605,51 +2218,60 @@ class RadarManager:
                 res.marks.append((px, py, "▼", (255, 40, 40), t["kind"]))
 
     def _draw_labels(self, d, view, res):
-        fsize = 15 if view.w > 900 else 13 if view.w > 500 else 11
+        fsize = _fsize(view, 15 if view.w > 900 else 13 if view.w > 500 else 11)
         fnt = gfx.font(fsize, bold=True)
         small = gfx.font(max(9, fsize - 2), bold=True)
-        for name, px, py, anchor in res.labels:
-            d.ellipse([px - 3, py - 3, px + 3, py + 3], fill=(255, 255, 255, 255), outline=(0, 0, 40, 255))
-            pos, anc = {"l": ((px + 6, py), "lm"), "r": ((px - 6, py), "rm"),
-                        "t": ((px, py - 5), "mb"), "b": ((px, py + 5), "mt")}[anchor]
-            gfx.draw_text(d, pos, name, fnt, (255, 255, 255, 255), anchor=anc, stroke=2,
-                          stroke_fill=(5, 10, 40, 255))
-        for px, py, tc, _sid in res.temps:
-            txt = view.temp_text(tc)
-            col = (255, 236, 120) if tc >= 22.2 else (150, 220, 255) if tc < 4.4 else (255, 255, 255)
-            gfx.draw_text(d, (px, py), txt, small, col + (255,), anchor="mm", stroke=2, stroke_fill=(30, 10, 60, 255))
-        mx, my = view.to_px(*view.home)
-        if -20 <= mx < view.w + 20 and -20 <= my < view.h + 20:
-            r = 8 if view.w > 500 else 6
-            diamond = [(mx, my - r), (mx + r, my), (mx, my + r), (mx - r, my)]
-            d.polygon([(x + 1, y + 2) for x, y in diamond], fill=(0, 0, 0, 120))
-            d.polygon(diamond, fill=(255, 140, 0, 255), outline=(40, 15, 0, 255))
-            d.ellipse([mx - 2.5, my - 2.5, mx + 2.5, my + 2.5], fill=(255, 255, 255, 255))
+        if view.labels:
+            for name, px, py, anchor in res.labels:
+                d.ellipse([px - 3, py - 3, px + 3, py + 3], fill=(255, 255, 255, 255), outline=(0, 0, 40, 255))
+                pos, anc = {"l": ((px + 6, py), "lm"), "r": ((px - 6, py), "rm"),
+                            "t": ((px, py - 5), "mb"), "b": ((px, py + 5), "mt")}[anchor]
+                gfx.draw_text(d, pos, name, fnt, (255, 255, 255, 255), anchor=anc, stroke=2,
+                              stroke_fill=(5, 10, 40, 255))
+        if view.stations:
+            for px, py, tc, _sid in res.temps:
+                txt = view.temp_text(tc)
+                col = (255, 236, 120) if tc >= 22.2 else (150, 220, 255) if tc < 4.4 else (255, 255, 255)
+                gfx.draw_text(d, (px, py), txt, small, col + (255,), anchor="mm", stroke=2,
+                              stroke_fill=(30, 10, 60, 255))
 
     def _stamp_time(self, img, t, view, res=None):
         """A small translucent card in the corner: radar, product, tilt and scan time."""
         if view.mini:
             return
         d = gfx.ImageDraw.Draw(img, "RGBA")
-        big = gfx.font(16 if view.w > 900 else 12, bold=True)
-        small = gfx.font(13 if view.w > 900 else 10, bold=True)
-        when = time.strftime("%I:%M %p", time.localtime(t)).lstrip("0")
+        big = gfx.font(_fsize(view, 16 if view.w > 900 else 12), bold=True)
+        small = gfx.font(_fsize(view, 13 if view.w > 900 else 10), bold=True)
+        when = clock_text(t, view.opt("tz", ""), view.opt("clock", "12"))
+        if view.end:
+            import datetime as _dt
+            day = _dt.datetime.fromtimestamp(t, zone(view.opt("tz", ""))) if view.opt("tz") else \
+                _dt.datetime.fromtimestamp(t)
+            when = day.strftime("%Y-%m-%d ") + when
         if res is not None and view.source == "site" and res.product is not None:
             el = (res.scan or {}).get("elevation")
             title = f"{view.site}  {res.product.name}" + (f"  {el:.1f}°" if el else "")
         else:
             title = "NOAA MRMS mosaic" if "MRMS" in (getattr(res, "radar_src", "") or "") else \
                 (getattr(res, "radar_src", "") or "Radar")
-        tw = max(gfx.text_width(d, title, small), gfx.text_width(d, when, big))
+        why = ""
+        if res is not None and getattr(res, "empty", False) and res.notes:
+            why = str(res.notes[-1])                   # no scans: say why on the map itself
+            why = why if len(why) <= 64 else why[:63] + "…"
+        tw = max(gfx.text_width(d, title, small), gfx.text_width(d, when, big),
+                 gfx.text_width(d, why, small) if why else 0)
         lh1 = (small.size if hasattr(small, "size") else 12) + 4
         lh2 = (big.size if hasattr(big, "size") else 16) + 2
-        box = [8, 8, 8 + tw + 20, 8 + lh1 + lh2 + 12]
+        box = [8, 8, 8 + tw + 20, 8 + lh1 + lh2 + 12 + (lh1 if why else 0)]
         if hasattr(d, "rounded_rectangle"):
             d.rounded_rectangle(box, radius=7, fill=(6, 12, 46, 200), outline=(120, 150, 255, 120), width=1)
         else:
             d.rectangle(box, fill=(6, 12, 46, 200))
         gfx.draw_text(d, (18, 14), title, small, (205, 220, 255, 255), anchor="la")
         gfx.draw_text(d, (18, 14 + lh1), when, big, (255, 214, 0, 255), anchor="la")
+        if why:
+            gfx.draw_text(d, (18, 14 + lh1 + lh2 + 2), why, small, (255, 160, 130, 255), anchor="la")
+        res.stamp_box = tuple(box)
 
     # -- nowcast ----------------------------------------------------------------------
     def _analyze(self, view, frames, snap):
@@ -1896,12 +2518,172 @@ WARNING_COLORS = {"TO": (255, 25, 25), "SV": (255, 214, 0), "FF": (30, 225, 70),
 
 
 SBW_PHEN = ("TO", "EW", "SV", "FF", "SQ", "MA", "DS")
+WARNING_NAMES = {"TO": "Tornado", "EW": "Extreme wind", "SV": "Severe thunderstorm", "FF": "Flash flood",
+                 "SQ": "Snow squall", "MA": "Special marine", "DS": "Dust storm"}
+
+
+# Map layers over the background, bottom to top. "placefiles" stands for each loaded
+# placefile ("pf:" + its address); the Layers card can put them in any order.
+LAYER_DEFAULT = ["radar", "wire", "warn:DS", "warn:MA", "warn:SQ", "warn:FF", "warn:SV", "warn:EW", "warn:TO",
+                 "watches", "home", "labels", "range", "tracks", "sites", "markers", "placefiles"]
+LAYER_NAMES = {"radar": "Radar", "wire": "Bin outlines", "warn:TO": "Tornado warnings",
+               "warn:EW": "Extreme wind warnings", "warn:SV": "Severe thunderstorm warnings",
+               "warn:FF": "Flash flood warnings", "warn:SQ": "Snow squall warnings",
+               "warn:MA": "Special marine warnings", "warn:DS": "Dust storm warnings", "watches": "Watches",
+               "home": "Home and ZIP outline", "labels": "City names and temperatures", "range": "Range rings",
+               "tracks": "Storm tracks and symbols", "sites": "Radar sites", "markers": "Markers",
+               "legend": "Color legend", "map": "Map background", "compass": "North arrow"}
+
+
+def layer_order(saved=(), placefiles=(), labels_above=True):
+    """Every layer over the map, bottom to top: the saved order (top first, from the Layers
+    card) with anything it lacks in its usual place; city names just above or below the radar."""
+    keys = list(LAYER_DEFAULT)
+    i = keys.index("placefiles")
+    keys[i:i + 1] = ["pf:" + u for u in placefiles]
+    want = [k for k in reversed(list(saved or ())) if k in keys]
+    if want:
+        out = []
+        for k in want:
+            if k not in out:
+                out.append(k)
+        for j, k in enumerate(keys):
+            if k in out:
+                continue
+            prev = next((p for p in reversed(keys[:j]) if p in out), None)
+            out.insert(out.index(prev) + 1 if prev is not None else 0, k)
+        keys = out
+    if "labels" in keys and "radar" in keys:
+        li, ri = keys.index("labels"), keys.index("radar")
+        if bool(labels_above) != (li > ri):
+            keys.remove("labels")
+            ri = keys.index("radar")
+            keys.insert(ri + 1 if labels_above else ri, "labels")
+    return keys
+
+
+def layer_name(key, snap=None):
+    if key.startswith("pf:"):
+        for pf in (snap or {}).get("placefiles") or []:
+            if (pf.get("url") or "") == key[3:]:
+                return pf.get("title") or key[3:]
+        return key[3:]
+    return LAYER_NAMES.get(key, key)
+
+
+THREATS = ("base", "observed", "considerable", "destructive", "catastrophic", "possible")
+THREAT_NAMES = {"base": "Base", "observed": "Observed", "considerable": "Considerable", "destructive": "Destructive",
+                "catastrophic": "Catastrophic", "possible": "Tornado possible"}
+THREATS_OF = {"TO": ("base", "observed", "considerable", "catastrophic"),
+              "SV": ("base", "considerable", "destructive", "possible"),
+              "FF": ("base", "considerable", "catastrophic"), "SQ": ("base",), "MA": ("base",), "EW": ("base",),
+              "DS": ("base",)}
+
+
+def threat_of(w):
+    """A warning's impact level from its tags: base, observed, considerable, destructive,
+    catastrophic or possible (tornado possible)."""
+    tor = str(w.get("tornado") or "").upper()
+    dmg = str(w.get("damage") or "").upper()
+    flood = str(w.get("flood_damage") or "").upper()
+    if w.get("emergency") or dmg == "CATASTROPHIC" or flood == "CATASTROPHIC":
+        return "catastrophic"
+    if dmg == "DESTRUCTIVE":
+        return "destructive"
+    if dmg == "CONSIDERABLE" or w.get("pds") or flood == "CONSIDERABLE":
+        return "considerable"
+    if "OBSERVED" in tor:
+        return "observed"
+    if "POSSIBLE" in tor:
+        return "possible"
+    return "base"
+
+
+def _hex(c, default):
+    if isinstance(c, (list, tuple)) and len(c) >= 3:
+        return tuple(int(x) for x in c[:3])
+    s = str(c or "").strip().lstrip("#")
+    if re.fullmatch(r"[0-9a-fA-F]{6}", s):
+        return tuple(int(s[i:i + 2], 16) for i in (0, 2, 4))
+    return default
+
+
+def warn_default(phen, threat):
+    """The standard look of a warning type at an impact level."""
+    line = WARNING_COLORS.get(phen, (255, 255, 255))
+    width, fill, tag = 2, 40, ""
+    if threat == "observed":
+        width, fill, tag = 3, 60, "OBSERVED"
+    elif threat == "considerable":
+        width, fill, tag = 4, 70, "PDS" if phen == "TO" else "considerable"
+        if phen == "TO":
+            line = (255, 40, 140)
+    elif threat == "destructive":
+        line, width, fill, tag = (255, 90, 0), 3, 55, "destructive"
+    elif threat == "catastrophic":
+        width, fill, tag = 5, 90, "EMERGENCY"
+        line = (230, 40, 255) if phen == "TO" else (255, 60, 200)
+    elif threat == "possible":
+        line, tag = (255, 140, 0), "tornado possible"
+    return {"line": line, "width": width, "border": (0, 0, 0), "bwidth": 2, "fill": fill, "tag": tag}
+
+
+def warn_look(w, colors=None):
+    """How a warning is drawn: line color and width, border color and width, fill (0-255) and
+    its tag, from the Warning colors card when it has the type and level."""
+    phen = w.get("phen") or ""
+    threat = threat_of(w)
+    if threat not in THREATS_OF.get(phen, ("base",)):
+        threat = "base"
+    look = warn_default(phen, threat)
+    if threat == "base" and w.get("rgb") and phen not in WARNING_COLORS:
+        look["line"] = tuple(w["rgb"])
+    mine = (colors or {}).get(f"{phen}.{threat}")
+    if isinstance(mine, dict):
+        look = dict(look)
+        look["line"] = _hex(mine.get("line"), look["line"])
+        look["border"] = _hex(mine.get("border"), look["border"])
+        for k, hi in (("width", 8), ("bwidth", 6), ("fill", 255)):
+            v = num(mine.get(k))
+            if v is not None:
+                look[k] = max(0, min(hi, int(v)))
+    look["threat"] = threat
+    return look
+
+
+def zone(name):
+    """tzinfo for a zone name such as America/Chicago (or UTC); None for the computer's own."""
+    if not name:
+        return None
+    if str(name).upper() == "UTC":
+        import datetime as _dt
+        return _dt.timezone.utc
+    try:
+        from zoneinfo import ZoneInfo
+        return ZoneInfo(name)
+    except Exception:
+        from . import tzfile
+        return tzfile.load(name)
+
+
+def clock_text(t, tzname="", clock="12", seconds=False):
+    """A radar time in the chosen zone and clock: 4:05 PM, 16:05 or 21:05Z."""
+    import datetime as _dt
+    d = _dt.datetime.fromtimestamp(t, zone(tzname)) if tzname else _dt.datetime.fromtimestamp(t)
+    sec = f":{d.second:02d}" if seconds else ""
+    if clock == "24":
+        out = f"{d.hour:02d}:{d.minute:02d}{sec}"
+    else:
+        out = f"{d.hour % 12 or 12}:{d.minute:02d}{sec} {'AM' if d.hour < 12 else 'PM'}"
+    if str(tzname).upper() == "UTC":
+        out += " UTC"
+    return out
 
 
 def storm_warnings(snap):
     """Storm-based warning polygons to draw: the IEM feed (whole country), plus any
     warning the NWS feed has already issued near home that IEM hasn't picked up yet."""
-    sbw = list(snap.get("sbw") or [])
+    sbw = list(snap.get("sbw_all") or snap.get("sbw") or [])
     extra = []
     for a in snap.get("area_alerts") or []:
         if a.get("src") != "NWS" or a.get("sig") != "W" or a.get("phen") not in SBW_PHEN or not a.get("rings"):
@@ -1915,28 +2697,92 @@ def storm_warnings(snap):
     return sbw + extra
 
 
-def warning_style(w):
+def warning_style(w, colors=None):
     """(rgb, fill alpha, extra line width, tag) for a storm-based warning, by impact."""
-    phen = w.get("phen") or ""
-    rgb = w.get("rgb") or WARNING_COLORS.get(phen, (255, 255, 255))
-    tag, extra, fill = "", 0, 40
-    tor = str(w.get("tornado") or "").upper()
-    dmg = str(w.get("damage") or "").upper()
-    if phen == "TO":
-        if w.get("emergency"):
-            rgb, tag, extra, fill = (230, 40, 255), "EMERGENCY", 3, 90
-        elif w.get("pds") or dmg == "CONSIDERABLE":
-            rgb, tag, extra, fill = (255, 40, 140), "PDS", 2, 70
-        elif "OBSERVED" in tor:
-            tag, extra, fill = "OBSERVED", 1, 60
-    elif phen == "SV":
-        if "POSSIBLE" in tor:
-            rgb, tag = (255, 140, 0), "tornado possible"
-        if dmg == "DESTRUCTIVE":
-            rgb, tag, extra, fill = (255, 90, 0), "destructive", 1, 55
-    elif phen == "FF" and w.get("emergency"):
-        rgb, tag, extra, fill = (255, 60, 200), "EMERGENCY", 2, 70
-    return rgb, fill, extra, tag
+    look = warn_look(w, colors)
+    return look["line"], look["fill"], max(0, look["width"] - 2), look["tag"]
+
+
+# Marker shapes (the Markers card), and what stands for each in text drawing
+MARKER_ICONS = ("pin", "circle", "square", "triangle", "diamond", "star", "cross", "x", "flag", "house")
+MARKER_CHARS = {"pin": "⚑", "circle": "●", "square": "■", "triangle": "▲", "diamond": "◆", "star": "★",
+                "cross": "✚", "x": "✖", "flag": "⚑", "house": "⌂", "image": "▣"}
+_marker_images = OrderedDict()
+
+
+def _marker_image(path, size):
+    """A picture file of yours for a marker, scaled to `size` pixels tall (None if unreadable)."""
+    key = (path, size)
+    if key in _marker_images:
+        return _marker_images[key]
+    img = None
+    try:
+        import os
+        full = os.path.expanduser(str(path))
+        if os.path.isfile(full) and os.path.getsize(full) < 8 * 1024 * 1024:
+            raw = gfx.Image.open(full).convert("RGBA")
+            k = size / max(1, raw.size[1])
+            img = raw.resize((max(1, int(raw.size[0] * k)), size), gfx.LANCZOS)
+    except (OSError, ValueError):
+        img = None
+    _marker_images[key] = img
+    while len(_marker_images) > 32:
+        _marker_images.popitem(last=False)
+    return img
+
+
+def marker_icon(img, d, px, py, icon, rgb, image=None):
+    """Draw a marker at (px, py) (its point); returns the top of the drawing."""
+    fill = tuple(rgb) + (255,)
+    edge = (255, 255, 255, 255)
+    dark = (0, 0, 0, 150)
+    if image:
+        pic = _marker_image(image, 22)
+        if pic is not None:
+            x, y = int(round(px - pic.size[0] / 2)), int(round(py - pic.size[1]))
+            placefile._paste_clipped(img, pic, x, y)
+            return py - pic.size[1]
+    if icon == "pin":
+        d.polygon([(px, py), (px - 6, py - 12), (px + 6, py - 12)], fill=(0, 0, 0, 140))
+        d.ellipse([px - 7, py - 20, px + 7, py - 6], fill=fill, outline=edge, width=2)
+        d.polygon([(px, py), (px - 5, py - 10), (px + 5, py - 10)], fill=fill)
+        d.ellipse([px - 2.5, py - 15.5, px + 2.5, py - 10.5], fill=edge)
+        return py - 20
+    if icon == "flag":
+        d.line([(px, py), (px, py - 18)], fill=edge, width=2)
+        d.polygon([(px + 1, py - 18), (px + 13, py - 14), (px + 1, py - 10)], fill=fill, outline=dark)
+        return py - 18
+    r = 7
+    cy = py
+    if icon == "circle":
+        d.ellipse([px - r, cy - r, px + r, cy + r], fill=fill, outline=edge, width=2)
+    elif icon == "square":
+        d.rectangle([px - r + 1, cy - r + 1, px + r - 1, cy + r - 1], fill=fill, outline=edge, width=2)
+    elif icon == "triangle":
+        d.polygon([(px, cy - r - 1), (px + r, cy + r - 2), (px - r, cy + r - 2)], fill=fill, outline=edge)
+    elif icon == "diamond":
+        d.polygon([(px, cy - r - 1), (px + r, cy), (px, cy + r + 1), (px - r, cy)], fill=fill, outline=edge)
+    elif icon == "star":
+        pts = []
+        for k in range(10):
+            a = math.pi / 5 * k - math.pi / 2
+            rr = r + 1 if k % 2 == 0 else (r + 1) * 0.45
+            pts.append((px + math.cos(a) * rr, cy + math.sin(a) * rr))
+        d.polygon(pts, fill=fill, outline=edge)
+    elif icon == "cross":
+        for wd, col in ((6, dark), (4, fill)):
+            d.line([(px - r, cy), (px + r, cy)], fill=col, width=wd)
+            d.line([(px, cy - r), (px, cy + r)], fill=col, width=wd)
+    elif icon == "x":
+        for wd, col in ((6, dark), (4, fill)):
+            d.line([(px - r + 1, cy - r + 1), (px + r - 1, cy + r - 1)], fill=col, width=wd)
+            d.line([(px - r + 1, cy + r - 1), (px + r - 1, cy - r + 1)], fill=col, width=wd)
+    elif icon == "house":
+        d.polygon([(px - r, cy), (px, cy - r - 1), (px + r, cy)], fill=fill, outline=edge)
+        d.rectangle([px - r + 2, cy, px + r - 2, cy + r - 1], fill=fill, outline=edge)
+    else:
+        d.ellipse([px - 4, cy - 4, px + 4, cy + 4], fill=fill, outline=edge, width=2)
+    return cy - r
 
 
 def _dashed(d, pts, fill, width, dash):

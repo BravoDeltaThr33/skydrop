@@ -47,11 +47,12 @@ _SS3 = {"A": KEY_UP, "B": KEY_DOWN, "C": KEY_RIGHT, "D": KEY_LEFT, "H": KEY_HOME
 
 
 class Mouse:
-    """A mouse event: kind is press, release, drag, wheel_up or wheel_down."""
-    __slots__ = ("kind", "button", "x", "y")
+    """A mouse event: kind is press, release, drag, move, wheel_up or wheel_down; mods has
+    1 for Shift, 2 for Alt and 4 for Ctrl held."""
+    __slots__ = ("kind", "button", "x", "y", "mods")
 
-    def __init__(self, kind, button, x, y):
-        self.kind, self.button, self.x, self.y = kind, button, x, y
+    def __init__(self, kind, button, x, y, mods=0):
+        self.kind, self.button, self.x, self.y, self.mods = kind, button, x, y, mods
 
     def __repr__(self):
         return f"Mouse({self.kind},{self.button},{self.x},{self.y})"
@@ -706,14 +707,15 @@ class Terminal:
             except ValueError:
                 return None
             x, y = x - 1, y - 1
+            mods = (bt >> 2) & 7          # Shift 1, Alt 2, Ctrl 4
             if bt & 64:
                 if bt & 3 >= 2:  # sideways scrolling
                     return None
-                return Mouse("wheel_up" if (bt & 3) == 0 else "wheel_down", 0, x, y)
+                return Mouse("wheel_up" if (bt & 3) == 0 else "wheel_down", 0, x, y, mods)
             button = bt & 3
             if bt & 32:
-                return Mouse("move" if button == 3 else "drag", button, x, y)
-            return Mouse("press" if final == "M" else "release", button, x, y)
+                return Mouse("move" if button == 3 else "drag", button, x, y, mods)
+            return Mouse("press" if final == "M" else "release", button, x, y, mods)
         if final == "~":
             first = params.split(";")[0]
             if first == "200":

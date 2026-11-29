@@ -123,6 +123,15 @@ for _key, _mom in (("l2ref", "REF"), ("l2vel", "VEL"), ("l2sw", "SW"), ("l2zdr",
     PRODUCTS.append(Product(_key, f"{_name} (Level 2)", _mom, [], _pal, smooth=_mom not in ("CFP",), moment=_mom))
 PRODUCT_BY_KEY = {p.key: p for p in PRODUCTS}
 L2_PRODUCTS = [p.key for p in PRODUCTS if p.level2]
+# a Level 3 file's product code -> the product it is (an opened file says what it holds)
+PRODUCT_BY_CODE = {153: "ref", 94: "ref8", 19: "ref8", 20: "ref8", 32: "ref8", 180: "tref", 186: "tzl",
+                   154: "vel", 99: "vel8", 27: "vel8", 182: "tvel", 56: "srv", 30: "sw", 161: "cc", 159: "zdr",
+                   163: "kdp", 165: "hc", 177: "hhc", 135: "et", 41: "et8", 134: "vil", 57: "vil8", 176: "rate",
+                   170: "p1h", 173: "p3h", 172: "pst", 37: "cr", 38: "cr"}
+# the Level 2 moment closest to a Level 3 product (an opened Level 2 file shows it)
+L2_OF = {"ref": "l2ref", "ref8": "l2ref", "tref": "l2ref", "tzl": "l2ref", "cr": "l2ref", "vel": "l2vel",
+         "vel8": "l2vel", "tvel": "l2vel", "srv": "l2vel", "sw": "l2sw", "zdr": "l2zdr", "cc": "l2rho",
+         "kdp": "l2phi"}
 
 # Level 3 categories in toolbox order; the first product is the default.
 CATEGORIES = [
@@ -299,8 +308,9 @@ class Level3:
         off = self._start(data)
         hdr = _HDR.unpack_from(data, off)
         pdb = _PDB.unpack_from(data, off + 18)
-        (_div, lat, lon, height, code, opmode, vcp, _seq, volnum, vdate, vtime, gdate, gtime,
+        (_div, lat, lon, height, code, opmode, vcp, seq, volnum, vdate, vtime, gdate, gtime,
          p1, p2, elnum, p3) = pdb[:17]
+        self.seq = seq
         self.thresholds = list(pdb[17:33])
         p4to10 = list(pdb[33:40])
         self.params = [p1, p2, p3] + p4to10           # p1, p2, p3, p4..p10
@@ -719,7 +729,8 @@ class Level3:
         mode = VCP_MODE.get(self.vcp) or ("precip" if self.vcp and self.vcp // 10 != 3 else "clear air")
         return {"code": self.code, "vcp": self.vcp, "mode": mode, "elevation": self.elevation,
                 "time": self.vol_time, "gen": self.gen_time, "lat": self.lat, "lon": self.lon,
-                "height_ft": self.height_ft}
+                "height_ft": self.height_ft, "seq": getattr(self, "seq", None),
+                "vol_num": getattr(self, "vol_num", None), "el_num": getattr(self, "el_num", None)}
 
 
 def _az_in(az, start, width):
@@ -1103,7 +1114,8 @@ def parse_sites(j):
         elev = p.get("elevation") or {}
         out.append({"id": sid, "name": p.get("name") or sid, "lat": float(coords[1]), "lon": float(coords[0]),
                     "elev_m": elev.get("value") if isinstance(elev, dict) else None,
-                    "type": p.get("stationType") or "WSR-88D"})
+                    "type": p.get("stationType") or "WSR-88D", "tz": p.get("timeZone") or "",
+                    "rda": (p.get("rda") or {}).get("properties", {}) if isinstance(p.get("rda"), dict) else {}})
     return out
 
 

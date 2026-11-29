@@ -22,14 +22,16 @@ National Weather Service and other free, open sources cover everything.
 * **Nine screens**: now, 48 hours, 10 days, radar, a live station feed, alerts,
   air quality and UV, sky and almanac, and your NWS office's discussions and
   weather radio script.
-* **Radar like Supercell Wx**: one NEXRAD radar at full resolution, every
-  Level 3 product at six tilts, linked panes, storm tracks, GRLevelX color
-  tables and placefiles, and the national mosaic.
+* **Radar**: one NEXRAD or TDWR radar at full resolution, every Level 3
+  product and Level 2's own scans, up to four linked panes, a map that turns,
+  the archive back to the 1990s, storm tracks, every warning with its text,
+  GRLevelX color tables and placefiles, markers, a GPS, and the national
+  mosaic.
 * **Warnings**: a crawl along every screen in the NWS's colors with your county
   lit up, and a TV-style county map.
 * **Tornado alarm**: the NOAA Weather Radio alarm, a red banner and the warning
-  read aloud when a Tornado Warning covers your ZIP code, even with skydrop
-  closed.
+  read aloud when a Tornado Warning covers your ZIP code (or the kinds and
+  place you pick), even with skydrop closed.
 * **Refreshes every 30 seconds** (alerts, radar scans, observations), and
   unchanged data costs almost nothing.
 * **Its best in every terminal**: real pictures where the terminal shows them,
@@ -64,12 +66,12 @@ comes with Windows 11 and is in the Microsoft Store for Windows 10. On a Mac,
 ## Install
 
 Download your system's file from the [release](release) folder (version
-3.18.0). Running an installer again upgrades skydrop and keeps your settings.
+3.19.0). Running an installer again upgrades skydrop and keeps your settings.
 
 ### Debian, Ubuntu and Mint: the .deb
 
 ```bash
-cd ~/Downloads && sudo apt install ./skydrop_3.18.0_all.deb && skydrop --version
+cd ~/Downloads && sudo apt install ./skydrop_3.19.0_all.deb && skydrop --version
 ```
 
 apt adds Pillow, the DejaVu fonts, espeak-ng, an audio player and desktop
@@ -80,7 +82,7 @@ voice. Upgrade with a newer .deb; remove with `sudo apt remove skydrop`.
 ### Any Linux: the installer archive
 
 ```bash
-cd ~/Downloads && tar xzf skydrop-3.18.0-linux.tar.gz && cd skydrop-3.18.0 && ./install.sh && skydrop --version
+cd ~/Downloads && tar xzf skydrop-3.19.0-linux.tar.gz && cd skydrop-3.19.0 && ./install.sh && skydrop --version
 ```
 
 It installs in your home folder (only optional system packages need root): a
@@ -100,11 +102,11 @@ your PATH wins.
 
 ### macOS
 
-Unzip `skydrop-3.18.0-macos.zip` (double-click it if your browser hasn't), then
+Unzip `skydrop-3.19.0-macos.zip` (double-click it if your browser hasn't), then
 in Terminal:
 
 ```bash
-cd ~/Downloads/skydrop-3.18.0-macos && bash install.sh && ~/.local/bin/skydrop --version
+cd ~/Downloads/skydrop-3.19.0-macos && bash install.sh && ~/.local/bin/skydrop --version
 ```
 
 It installs as on Linux, in `~/.local/share/skydrop`, with the command in
@@ -113,13 +115,13 @@ the backup voice and notifications use `afplay`, `say` and Notification Center.
 
 ### Windows: the app
 
-1. Download `skydrop-3.18.0-windows.exe` and put it anywhere: your Desktop,
+1. Download `skydrop-3.19.0-windows.exe` and put it anywhere: your Desktop,
    Documents or a folder of its own.
 2. Double-click it. The app isn't signed with a paid certificate, so
    SmartScreen may say it protected your PC (choose **More info**, then **Run
    anyway**), and some antivirus programs distrust any unsigned PyInstaller
    program (use the installer below instead). To check the file,
-   `certutil -hashfile skydrop-3.18.0-windows.exe SHA256` should print the
+   `certutil -hashfile skydrop-3.19.0-windows.exe SHA256` should print the
    number in `SHA256SUMS.txt`.
 
 It draws skydrop as Ghostty does on Linux (JetBrains Mono, every picture, the
@@ -129,12 +131,12 @@ temporary folder for a second or two (removed when it closes); the window
 reopens at the size and place you left it. Settings > Display sets its font
 (JetBrains Mono or DejaVu Sans Mono) and size; its keys are under [Keys](#keys).
 The one-shot flags work from a Command Prompt or PowerShell
-(`skydrop-3.18.0-windows.exe --now`), but the prompt comes back before the
+(`skydrop-3.19.0-windows.exe --now`), but the prompt comes back before the
 output.
 
 ### Windows: the installer (the terminal version)
 
-1. Download `skydrop-3.18.0-windows.zip`, right-click it and choose **Extract
+1. Download `skydrop-3.19.0-windows.zip`, right-click it and choose **Extract
    All**.
 2. Double-click **install.cmd** in the extracted folder. If SmartScreen stops
    it, choose **More info**, then **Run anyway** (it's a plain script you can
@@ -209,44 +211,69 @@ terminal adds a sidebar with radar, stations, almanac and more.
 
 Its sections (Location, Display, Tornado alarm, Warnings crawl, Radar, Station
 feed, Voice and sound, OpenWeather, National Weather Service, Data sources)
-start closed, each title counting its settings and unsaved changes. *Save and
-refresh*, *Test connections* and *Discard changes* stay at the foot. Its keys
-are under [Keys](#keys).
+start closed, each title counting its settings and unsaved changes; Radar's
+are in 14 groups that open the same way, and its lists (radars, layers,
+placefiles, markers, colors, keys) open as cards. *Save and refresh*, *Test
+connections* and *Discard changes* stay at the foot. Its keys are under
+[Keys](#keys).
 
 ## The radar
 
-One radar at a time, at full resolution, as in Supercell Wx:
+One radar at a time, at full resolution: a NEXRAD (WSR-88D) or an airport TDWR.
 
 * **Map settings**: the radar site (`◀` `▶` step through the nearest; *Auto*
-  follows the one nearest the map's middle), site radar or the national
-  mosaic, smoothing and opacity.
-* **Products** (`p` `P`): REF reflectivity, VEL velocity, SRM storm-relative
-  velocity, CC correlation coefficient, ZDR differential reflectivity, KDP
-  specific differential phase, HC hydrometeor classification, VIL, ET echo
-  tops, ACC rainfall (1-hour and storm total) and rain rate, base or composite.
-* **Elevation** (`e` `E`): 0.5°, 0.9°, 1.3°, 1.8°, 2.4° and 3.1°.
+  follows the one nearest the map's middle; *Home* and the ★ starred ones; the
+  Sites card lists them all), site radar or the national mosaic, smoothing and
+  opacity.
+* **Products** (`p` `P`): Level 3's REF reflectivity, VEL velocity, SRM
+  storm-relative velocity, SW spectrum width, CC correlation coefficient, ZDR
+  differential reflectivity, KDP specific differential phase, HC hydrometeor
+  classification, VIL, ET echo tops, rainfall (1, 3 and 24 hours, storm total)
+  and rain rate, base or composite, and TDWR's own; or Level 2, the radar's
+  whole scan: REF, VEL, SW, ZDR, PHI, RHO and CFP at every tilt (4 to 20 MB a
+  scan).
+* **Elevation** (`e` `E`): Level 3's 0.5° to 3.1°, Level 2's every angle.
 * **Timeline**: play, pause, step and jump (space `,` `.` `<` `>`), loop
-  length and speed.
-* **Layers**: storm tracks, warnings, cities, station temperatures, range
-  rings, radar sites, your markers and placefiles.
-* **Panes and tools**: 1, 2 or 4 linked panes, inspect (`x`, or click the
-  map), and the guide card (`i`) explaining every color, symbol and control.
+  length, speed (minutes of radar a second) and end pause; *Archive* (`A`)
+  shows another time (Level 3 back to 2020, Level 2 to the 1990s), and `O`
+  opens a Level 2 or Level 3 file, or a saved warning text, from disk or an
+  address.
+* **Layers**: storm tracks (past and forecast), warnings by kind, watches,
+  cities, station temperatures, range rings, radar sites, your markers and
+  placefiles; the Layers card sets their order and which panes show each.
+* **Panes and tools**: 1, 2 (side by side or stacked) or 4 linked panes, each
+  with its own product, tilt, background and smoothing; inspect (`x`, or click
+  the map), and the guide card (`i`) explaining every color, symbol and key.
 
-The sidebar shows the value under the mouse (with distance, direction and beam
-height), tracked storm cells (strength, motion, hail, mesocyclone and TVS
-flags, when one could reach you), warnings in view (click one to go there) and
-a nowcast of when rain will reach you.
+The map turns (right-drag, `(` `)`, `^` for north up), zooms at the mouse with
+the wheel and pans with a drag; `C` marks its center and `X` copies a place.
+With a GPS (gpsd, a serial NMEA receiver or Windows' location: Settings >
+Radar > Location), `G` keeps the map on you.
 
-Colors are GRLevelX color tables (`.pal`): put your own `ref.pal`, `vel.pal`,
-`cc.pal`, `zdr.pal`, `kdp.pal`, `hc.pal`, `et.pal`, `vil.pal`, `rate.pal` or
-`precip.pal` in `~/.config/skydrop/palettes/`.
+The sidebar, or a box by the mouse (Settings > Radar > Hover text), shows the
+value under the mouse with distance, direction, beam height and the warnings
+it's in; the sidebar also lists tracked storm cells (strength, motion, hail,
+mesocyclone and TVS flags, when one could reach you), warnings in view (click
+one to go there) and a nowcast of when rain will reach you.
+
+Cards open over the map: **Sites**, **Layers**, **Alerts** (every storm-based
+warning in the country, nearest first, with its counties, full text and
+updates), **Placefiles**, **Markers**, **Radar data** (each scan's time, source
+and size), **Keys**, **Color tables** and **Warning colors**. Settings >
+Radar has them too.
+
+Colors are GRLevelX color tables (`.pal`): pick a file or an address for each
+product on the Color tables card, or put your own `ref.pal`, `vel.pal`,
+`sw.pal`, `cc.pal`, `zdr.pal`, `kdp.pal`, `phi.pal`, `hc.pal`, `et.pal`,
+`vil.pal`, `rate.pal` or `precip.pal` in `~/.config/skydrop/palettes/`.
 
 ### Placefiles
 
-Settings > Radar > Placefiles takes the addresses of placefiles, the overlays
-GRLevel3, Supercell Wx and RadarScope read (spotters, lightning, storm
-attributes and more), or local files such as `~/wx/mine.txt`, separated by
-spaces or commas. skydrop draws their text, places, icons (rotated, from icon
+The Placefiles card (Settings > Radar > Placefiles, or the toolbox) lists
+placefiles, the overlays GRLevel3 and RadarScope read (spotters, lightning,
+storm attributes and more), from an address or a local file such as
+`~/wx/mine.txt`, each on or off with its own name and zoom thresholds, in
+drawing order. skydrop draws their text, places, icons (rotated, from icon
 sheets), lines, polygons, triangles and images, honors their refresh times, zoom
 thresholds and time ranges, and shows an item's details under the mouse. Two
 from the Iowa Environmental Mesonet:
@@ -256,8 +283,8 @@ https://mesonet.agron.iastate.edu/request/grx/l3attr.txt
 https://mesonet.agron.iastate.edu/request/grx/time_mot_loc.txt
 ```
 
-Your own pins go in Settings > Radar > Map markers:
-`Work: 32.78, -96.80; Home: 32.84, -96.78`.
+Your own markers are on the Markers card: a name, a place, a shape and a
+color, or a picture, each; `@` on the Radar screen adds one at the mouse.
 
 ## Warnings crawl and tornado alarm
 
@@ -283,6 +310,12 @@ Any key acknowledges it; the crawl (or, with the crawl off, a red bar under the
 tabs) keeps it in view until it ends. An upgrade to a Tornado Emergency sounds
 again. The alarm can repeat every few minutes until acknowledged, and other
 warnings for your ZIP code can get a chime or tone.
+
+Settings > Tornado alarm can add other warnings to it (severe thunderstorm,
+flash flood, extreme wind, snow squall, special marine, dust storm) and move
+where it listens: a point, your GPS position, a radius round the radar on the
+Radar screen, a county, an NWS office's area or anywhere. *Own sound file*
+plays a sound of yours instead of the tones.
 
 **Watch when closed** (Settings > Tornado alarm) starts a small background watch
 that keeps checking from login while skydrop is closed, with the same alarm and
@@ -542,7 +575,7 @@ Windows' own player on Windows.
 | ? | help |
 | q | quit |
 | any key | acknowledges a tornado alarm |
-| Radar | `p` `P` product, `e` `E` elevation, `n` `N` radar site, `m` site radar or mosaic, `v` panes, `+` `-` zoom, arrows pan, `c` center on home, space `,` `.` `<` `>` loop, `x` inspect, `a` storm tracks, `o` smoothing, `l` `t` `w` cities, temperatures, warnings, `d` range rings, `D` radar sites, `M` markers, `F` placefiles, `y` mosaic layer, `b` map background, `i` the radar guide |
+| Radar | `p` `P` product, `e` `E` elevation, `n` `N` radar site, `H` home radar, `S` radar list, `m` site radar or mosaic, `v` panes, `V` next pane, `+` `-` zoom, arrows pan, `(` `)` turn, `^` north up, `c` center on home, `C` crosshair, space `,` `.` `<` `>` loop, `A` archive (`{` `}` an hour), `O` open a file, `x` inspect, `X` copy the place, `a` storm tracks, `o` smoothing, `l` `t` `w` cities, temperatures, warnings, `d` range rings, `D` radar sites, `M` markers, `@` add one, `F` placefiles, `Y` layers, `W` alerts, `G` follow the GPS, `y` mosaic layer, `b` map background, `i` the radar guide. Settings > Radar > Keys switches to WASD (W A S D pan, Q E turn, `=` `-` zoom, `[` `]` tilt, `` ` `` and 1-0 Level 3 products, F1-F7 Level 2, ← → step, `m` adds a marker, `z` background; Tab changes screens) or sets your own key for any of them |
 | Stations | `f` filter, `o` sort, `+` `-` radius, Enter uses the selected station for current conditions |
 | Settings | ↑ ↓ move, Enter or → on a section's title opens it, Enter or ← closes it, Esc leaves the section you're in, `+` `-` open or close them all, PgUp PgDn previous and next section, Home End first and last, `/` find a setting by name (it opens its section), ← → change a choice, switch or number, Enter edits or toggles, `S` or Ctrl-S save, `T` test connections, `D` `D` discard changes, `R` restore deleted sources, `A` test the tornado alarm, `x` delete a data source, `e` edit its address, `v` show keys |
 | Window | in skydrop's own window: F11 or Alt+Enter full screen, Ctrl+= Ctrl+- font size, Ctrl+0 the size in Settings, drag to select (Shift+drag while skydrop has the mouse), Ctrl+Shift+C or a right-click copies, Ctrl+V or Shift+Insert pastes |
@@ -551,8 +584,9 @@ Windows' own player on Windows.
 The mouse works too: click a tab, a row on Hourly, 10-Day or Stations for its
 details, or a section's title on Settings; scroll with the wheel; click or drag
 the scroll bar of Hourly's table. On Radar, click the toolbox buttons, click the
-map to inspect a point, drag to pan, scroll to zoom, right-click to recenter,
-and click a warning in the sidebar to go to it.
+map to inspect a point, drag to pan, scroll or double-click to zoom (a right
+double-click zooms out), right-drag to turn, middle-click for the nearest
+NEXRAD, drag a pane divider, and click a warning in the sidebar to go to it.
 
 ## Data sources
 
@@ -564,13 +598,15 @@ key.
 
 | Source | Used for | Terms |
 |--------|----------|-------|
-| National Weather Service API (api.weather.gov) | forecasts, hourly and gridpoint data, observations, alerts, office products, NOAA Weather Radio scripts, station and radar lists | U.S. Government, public domain |
+| National Weather Service API (api.weather.gov) | forecasts, hourly and gridpoint data, observations, alerts, office products, NOAA Weather Radio scripts, station, radar and county lists | U.S. Government, public domain |
 | NEXRAD Level 3 on NOAA Open Data (AWS) | single-site radar: every product and tilt, with history for loops | NOAA Open Data Dissemination, public domain |
+| NEXRAD Level 2 archive and real-time feed on NOAA Open Data (AWS) | Level 2 products: every tilt at full resolution, back to the 1990s | NOAA Open Data Dissemination, public domain |
+| TDWR list (api.weather.gov) | the airport radars | U.S. Government, public domain |
 | NWS tgftp radar products | the latest storm tracks, hail, mesocyclone and TVS detections; backup for site radar | U.S. Government, public domain |
 | NOAA MRMS radar (opengeo.ncep.noaa.gov) | the national radar mosaic | U.S. Government, public domain |
 | Open-Meteo forecast | 16-day hourly and daily model forecasts, UV index | open source (AGPL-3.0), data CC BY 4.0 |
 | Open-Meteo air quality | US AQI and pollutants from CAMS | open source (AGPL-3.0), data CC BY 4.0 |
-| Iowa Environmental Mesonet | live station networks, SPC/WPC outlooks for your point, storm reports, warning polygons, storm attributes, radar backup | Iowa State University open data, open-source code |
+| Iowa Environmental Mesonet | live station networks, SPC/WPC outlooks for your point, storm reports, warning polygons and texts, storm attributes, the NWS office list, radar backup | Iowa State University open data, open-source code |
 | NOAA RCC ACIS | normals, records, month and year precipitation | NOAA Regional Climate Centers, public |
 | U.S. Census TIGERweb | radar map lines, city names, ZIP code outlines, county outlines for the warnings map | U.S. Government, public domain |
 | Zippopotam.us | ZIP code lookup without a key | open source (MIT), GeoNames data CC BY 4.0 |
@@ -628,7 +664,7 @@ skydrop --licenses         the licenses of skydrop and of the fonts and code it 
 | `%LOCALAPPDATA%\skydrop\` | the program, its private Python, voices, this README and `uninstall.cmd` |
 | `%LOCALAPPDATA%\skydrop\cache\` | cached data, radar scans, speech audio, `skydrop.log` and `watch.log` |
 | `%LOCALAPPDATA%\skydrop\bin\skydrop.cmd` | the command |
-| `skydrop-3.18.0-windows.exe`, wherever you put it | the Windows app; while it runs, it is unpacked in a temporary folder (`%TEMP%\_MEI` and some digits) |
+| `skydrop-3.19.0-windows.exe`, wherever you put it | the Windows app; while it runs, it is unpacked in a temporary folder (`%TEMP%\_MEI` and some digits) |
 | the Run key under `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion` | starts the background tornado watch when you log in (only with Watch when closed on) |
 
 ## Troubleshooting
@@ -699,15 +735,15 @@ your settings (`~/.config/skydrop`, or `%APPDATA%\skydrop`) unless you add
 Weather data from the U.S. National Weather Service, NOAA, the Iowa
 Environmental Mesonet, Open-Meteo, NASA, the U.S. Census Bureau, USGS,
 RainViewer, OpenStreetMap contributors and GeoNames, and OpenWeather with your
-own key. The radar screen is modeled on Supercell Wx by Dan Paulat, and the
-color tables and placefiles follow the GRLevelX formats by Gibson Ridge
-Software. Voices by the Piper project (Open Home Foundation). skydrop's window
-works out its cell and draws box lines, blocks and braille the way Ghostty does
-(MIT License, Mitchell Hashimoto and Ghostty contributors), in JetBrains Mono
-(SIL Open Font License 1.1) or DejaVu Sans Mono, with the 💧 from Noto Color
-Emoji (SIL Open Font License 1.1); the licenses are in `skydrop/fonts`.
+own key. The color tables and placefiles follow the GRLevelX formats by Gibson
+Ridge Software. Voices by the Piper project (Open Home Foundation). skydrop's
+window works out its cell and draws box lines, blocks and braille the way
+Ghostty does (MIT License, Mitchell Hashimoto and Ghostty contributors), in
+JetBrains Mono (SIL Open Font License 1.1) or DejaVu Sans Mono, with the 💧 from
+Noto Color Emoji (SIL Open Font License 1.1); the licenses are in
+`skydrop/fonts`.
 skydrop.exe is built with PyInstaller and carries Python, Tcl/Tk, Pillow and
 tzdata, each under its own license (`skydrop.exe --licenses` prints them all).
 The look is a tribute to The Weather Channel's WeatherSTAR 4000; skydrop isn't
-affiliated with The Weather Channel, Supercell Wx, Ghostty, Gibson Ridge or any
-data provider.
+affiliated with The Weather Channel, Ghostty, Gibson Ridge or any data
+provider.

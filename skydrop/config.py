@@ -58,8 +58,8 @@ DEFAULTS = {
     "hourly_hours": 48,
     "daily_days": 10,
     "radar_span": 120,             # miles across the map
-    "radar_frames": 8,
-    "radar_step": 10,              # minutes between loop frames
+    "radar_frames": 20,            # most frames in a loop
+    "radar_step": 10,              # minutes between mosaic loop frames
     "radar_layer": "reflectivity", # reflectivity | type | satellite | radar+sat
     "radar_basemap": "classic",    # classic | imagery | topo | osm | plain
     "radar_labels": "on",
@@ -83,11 +83,74 @@ DEFAULTS = {
     "radar_site": "auto",          # auto (nearest to the map) or a radar ID such as KFWS
     "radar_product": "ref",        # ref vel srv cc zdr kdp hc hhc et vil rate p1h pst cr
     "radar_panes": 1,              # 1, 2 or 4 linked maps
-    "radar_pane_products": "ref,vel,cc,zdr",
+    "radar_pane_products": "vel,cc,zdr",   # products of panes 2 to 4
     "radar_smooth": "on",
     "radar_cells": "on",           # storm tracks, hail, mesocyclones, TVS
     "radar_min_dbz": 5,            # hide reflectivity weaker than this
     "radar_opacity": 90,           # percent
+    # --- new in 3.19 ---------------------------------------------------
+    "radar_home_site": "",         # the Home radar (empty: the one nearest home)
+    "radar_presets": "",           # starred radar sites, comma separated
+    "radar_center_new": "off",     # center the map on a radar when it's picked
+    "radar_site_hover": "on",      # hover text for radar sites on the map
+    "radar_site_span": 2000,       # radar site icons show on maps narrower than this (miles)
+    "radar_rf_smooth": "off",      # show range folding while smoothing
+    "radar_tracks_past": "on",     # storm tracks: past positions
+    "radar_tracks_fcst": "on",     # storm tracks: forecast positions
+    "radar_pane_stack": "off",     # two panes one above the other instead of side by side
+    "radar_pane_tilts": "",        # elevations of panes 2 to 4 (slot, or tenths of a degree for Level 2)
+    "radar_pane_basemaps": "",     # backgrounds of panes 1 to 4 (empty: the Background setting)
+    "radar_pane_smooth": "",       # smoothing of panes 1 to 4 (empty: the Smoothing setting)
+    "radar_split": 50,             # where the panes divide across, percent of the width
+    "radar_split_y": 50,           # and down, percent of the height
+    "radar_loop_min": 30,          # loop length in minutes (1 to 2880)
+    "radar_loop_speed": 5,         # minutes of radar time per second of loop (1 to 99.99)
+    "radar_loop_delay": 2500,      # pause at the end of the loop, milliseconds (0 to 15000)
+    "radar_archive": "off",        # on: the Archive view, ending at radar_archive_time
+    "radar_archive_time": "",      # YYYY-MM-DD HH:MM (UTC)
+    "radar_map_url": "",           # Custom map: a tile address with {z} {x} {y}
+    "radar_rotate": 0,             # map rotation, degrees clockwise from north up
+    "radar_crosshair": "off",      # a crosshair at the map's center
+    "radar_cursor": "ctrl",        # multi-pane cursor: off | ctrl | always
+    "radar_cursor_size": 2,        # 1 to 5
+    "radar_text_size": "normal",   # map text: small | normal | large
+    "radar_attribution": "on",     # the map data credit in the corner
+    "radar_layer_order": "",       # drawing order of the map layers (Layers card)
+    "radar_layer_panes": {},       # which panes show each layer (Layers card): layer -> "1234"
+    "radar_labels_above": "on",    # city names above the radar colors (off: under them)
+    "radar_warn_types": "TO,SV,FF,SQ,MA,EW,DS",   # warning types drawn on the radar
+    "radar_watches": "on",         # tornado and severe thunderstorm watches on the radar
+    "radar_warn_colors": {},       # Warning colors card: type.threat -> "#rrggbb/width"
+    "radar_alert_action": "go",    # Enter in the Alerts card: go (center the map) | view (full text)
+    "radar_alert_active": "on",    # the Alerts card lists active alerts only
+    "radar_tables": {},            # Color tables card: table -> built-in, a file or an address
+    "radar_unit_speed": "auto",    # auto | kt | mph | m/s | km/h
+    "radar_unit_dist": "auto",     # auto | mi | km | nm
+    "radar_unit_tops": "auto",     # auto | kft | km
+    "radar_unit_rain": "auto",     # auto | in | mm
+    "radar_hover_where": "sidebar",   # hover text: sidebar | box (by the mouse) | both
+    "radar_hover_wrap": 40,        # hover box width in characters
+    "radar_pf_shadow": "on",       # drop shadow under placefile text
+    "radar_tz": "local",           # radar times: local | radar (the radar's own zone) | utc
+    "radar_clock": "auto",         # radar times: auto (the header's) | 12 | 24
+    "radar_keys": "skydrop",       # key layout: skydrop | wasd
+    "radar_keymap": {},            # your own keys: action -> key
+    "radar_wireframe": "off",      # outline every radar bin when zoomed in (pictures)
+    "radar_last_file": "",         # the radar file or address opened last (Open file)
+    "gps": "off",                  # off | gpsd | serial | windows
+    "gps_host": "localhost:2947",  # gpsd's address
+    "gps_device": "",              # a serial GPS: /dev/ttyUSB0, /dev/tty.usbserial..., COM3
+    "gps_baud": 4800,
+    "radar_follow_gps": "off",     # keep the map centered on the GPS position
+    "placefile_list": [],          # [{url, on, thresholds, title}] (the Placefiles card)
+    "marker_list": [],             # [{name, lat, lon, icon, color, image}] (the Markers card)
+    "alarm_types": "TO",           # warning types that sound the alarm
+    "alarm_where": "zip",          # zip | point | gps | radar | county | office | anywhere
+    "alarm_point": "",             # lat, lon for alarm_where point
+    "alarm_radius": 50,            # miles around the radar site for alarm_where radar
+    "alarm_county": "",            # county FIPS (such as 48113) for alarm_where county
+    "alarm_office": "",            # NWS office (such as FWD) for alarm_where office
+    "alarm_sound_file": "",        # your own sound for the alarm (wav, mp3, ogg...)
     "radar_hover": "on",           # show values under the mouse pointer
     "radar_extra_layers": "markers,placefiles",   # range, sites, markers, placefiles shown on the radar
     "placefiles": "",              # GRLevelX placefile URLs, one per line or comma separated
@@ -148,7 +211,33 @@ def load_config():
         cfg["theme"] = theme_name(cfg.get("theme"))   # amber and green were retired in 3.1
     if not isinstance(cfg.get("sources_removed"), list):
         cfg["sources_removed"] = []
+    _migrate_radar(cfg)
     return cfg
+
+
+def _migrate_radar(cfg):
+    """3.19.0: panes list only panes 2-4; placefiles and markers became lists."""
+    pp = [x.strip() for x in str(cfg.get("radar_pane_products") or "").split(",") if x.strip()]
+    if len(pp) == 4 and pp[0] == (cfg.get("radar_product") or "ref"):
+        cfg["radar_pane_products"] = ",".join(pp[1:])
+    for k in ("radar_warn_colors", "radar_tables", "radar_keymap", "radar_layer_panes"):
+        if not isinstance(cfg.get(k), dict):
+            cfg[k] = {}
+    if not isinstance(cfg.get("placefile_list"), list):
+        cfg["placefile_list"] = []
+    if not cfg["placefile_list"] and str(cfg.get("placefiles") or "").strip():
+        import re as _re
+        cfg["placefile_list"] = [{"url": u, "on": True, "thresholds": True, "title": ""}
+                                 for u in _re.split(r"[\s,]+", str(cfg["placefiles"])) if u]
+    if not isinstance(cfg.get("marker_list"), list):
+        cfg["marker_list"] = []
+    if not cfg["marker_list"] and str(cfg.get("map_markers") or "").strip():
+        import re as _re
+        for part in _re.split(r"[;\n]+", str(cfg["map_markers"])):
+            m = _re.match(r"\s*(.*?)\s*:\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*$", part)
+            if m:
+                cfg["marker_list"].append({"name": m.group(1) or "Marker", "lat": float(m.group(2)),
+                                           "lon": float(m.group(3)), "icon": "pin", "color": "", "image": ""})
 
 
 def _migrate_crt(data):

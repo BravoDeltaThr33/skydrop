@@ -414,8 +414,15 @@ class TestSettingsSections(unittest.TestCase):
         st.focus = st.items.index(("sec", "Radar"))
         st.nav_key(KEY_RIGHT)
         self.assertEqual(st.open, {"Radar"})
+        st.nav_key(KEY_RIGHT)                     # into the section: its first group's title
+        self.assertEqual(self.focus(), ("sub", "Site and products"))
+        st.nav_key(KEY_RIGHT)                     # opens the group
+        self.assertEqual(st.open, {"Radar", "Radar/Site and products"})
         st.nav_key(KEY_RIGHT)
         self.assertEqual(self.focus()[1], "radar_source")
+        st.nav_key("\x1b")                        # Esc: out of the group, onto its title
+        self.assertEqual(self.focus(), ("sub", "Site and products"))
+        self.assertEqual(st.open, {"Radar"})
         st.nav_key(KEY_UP)
         st.nav_key(KEY_LEFT)
         self.assertEqual(st.open, set())
@@ -435,7 +442,8 @@ class TestSettingsSections(unittest.TestCase):
     def test_open_and_close_all(self):
         st = self.st
         st.nav_key("+")
-        self.assertEqual(st.open, set(self.titles))
+        subs = {f"Radar/{it[1]}" for it in FIELDS if it[0] == "sub"}
+        self.assertEqual(st.open, set(self.titles) | subs)
         st.focus_key("radar_span")
         st.nav_key("-")
         self.assertEqual(st.open, set())
@@ -453,7 +461,7 @@ class TestSettingsSections(unittest.TestCase):
         for ch in "opacity":
             st.edit_key(ch)
         self.assertEqual(self.focus()[1], "radar_opacity")
-        self.assertEqual(st.open, {"Radar"})
+        self.assertEqual(st.open, {"Radar", "Radar/Site and products"})
         st.edit_key("\x1b")
         self.assertEqual(st.open, set())
         self.assertEqual(self.focus(), ("sec", "Location"))

@@ -1,5 +1,74 @@
 # Changelog
 
+## 3.19.0
+
+The Radar screen becomes a full radar workstation: Level 2 data, the airport
+radars, an archive back to the 1990s, a map that turns, up to four panes with
+their own settings, managers for layers, placefiles, markers, color tables and
+keys, and an alert list with every warning's text.
+
+* **Level 2**: the radar's whole scan, read by skydrop itself: REF, VEL, SW,
+  ZDR, PHI, RHO and CFP at every tilt the radar scanned, live from NOAA's
+  real-time feed (the newest sweep within about a minute) or from the archive.
+  Level 3 stays the default; Level 2 downloads only when picked (4 to 20 MB a
+  scan).
+* **TDWR airport radars** with their reflectivity and velocity, and more Level
+  3: spectrum width, the older 8-bit reflectivity and velocity, legacy VIL and
+  echo tops, 3- and 24-hour rainfall, and the extra low tilts some radars make.
+  Products and tilts a radar doesn't make are dimmed.
+* **Radars**: the Sites card (`S`) lists every radar by distance, with a
+  filter; `*` stars one for the toolbox's list, *Home* (`H`) goes back to
+  yours, middle-click picks the nearest NEXRAD, and the mouse over a radar on
+  the map names it.
+* **Timeline and archive**: loop length in minutes (1 minute to 48 hours),
+  speed in minutes of radar a second, a pause at the end; *Archive* (`A`, `{`
+  `}` an hour) shows any past time, warnings included, and `O` opens a Level 2
+  or Level 3 file or a saved warning text, from disk or an address.
+* **The map** turns (right-drag, `(` `)`, `^` for north up), zooms at the mouse
+  in finer steps (one a wheel notch; double-click too), marks its center (`C`),
+  shows the mouse's place in every pane, and copies a place (`X`) through the
+  terminal's clipboard. A status line under it gives the mouse's latitude and
+  longitude and the radar's clock, in the time zone and 12- or 24-hour clock you
+  pick. Your own map tile address, the map text size and the attribution are
+  settings.
+* **Panes**: 1, 2 side by side, 2 stacked or 4; click one (or `V`) to steer it
+  from the toolbox; each has its own product, tilt, background and smoothing;
+  drag the divider to resize them.
+* **Layers card**: every layer in drawing order, each warning type its own
+  layer, map labels above or below the radar, and which panes show each.
+* **Warnings** in every impact level (considerable, destructive, catastrophic,
+  observed, tornado possible), dimmed once over in loops and the archive, in
+  colors you can change on the Warning colors card; the mouse over an outline
+  names it. The **Alerts card** (`W`) lists every storm-based warning in the
+  country, nearest first, with its counties, and shows its full text and every
+  update.
+* **Placefiles card** (each on or off, with its own name and thresholds, in
+  drawing order), **Markers card** (a name, a place, a shape and a color, or a
+  picture; `@` adds one at the mouse), **Color tables card** (each product's
+  table built in, from a file or an address, with a preview), **Radar data
+  card** (each scan's time, source and size), bin outlines when zoomed in, and
+  radar units (speed, distance, echo tops, rain) of their own.
+* **Hover text** in the sidebar, in a box by the mouse, or both, and a shadow
+  under placefile text.
+* **GPS**: gpsd, a serial NMEA receiver or Windows' location; `G` keeps the
+  map on you, and the GPS card shows the fix. Not yet tried with real GPS
+  hardware.
+* **Keys**: every radar action has a key you can change on the Keys card, and
+  Settings > Radar > Keys has a second layout, WASD (W A S D pan, Q E turn,
+  `[` `]` tilt, `` ` `` and 1 to 0 Level 3 products, F1 to F7 Level 2). The
+  help card, the guide card and the toolbox show the keys of the layout in use.
+* **Settings > Radar** has its settings in 14 groups that open like sections,
+  and every card above.
+* **The tornado alarm** can take other warnings too (severe thunderstorm, flash
+  flood, extreme wind, snow squall, special marine, dust storm) and listen at a
+  point, your GPS position, a radius around the radar, a county or an NWS
+  office's area instead of your ZIP code, with your own sound file if you like;
+  the background watch does the same.
+* New data sources: the Level 2 archive, the Level 2 real-time feed and the
+  TDWR list, each with its own switch in Settings > Data sources; the NWS county
+  lists and IEM's warning texts and office list come through the NWS and IEM
+  sources.
+
 ## 3.18.0
 
 skydrop looks its best in every terminal. kitty and Ghostty are the standard,

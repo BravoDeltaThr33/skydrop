@@ -2,7 +2,7 @@
 
 import os
 import sys
-import re
+import threading
 import time
 
 from . import APP, VERSION, gfx, screens, screens2
@@ -12,7 +12,8 @@ from .config import intval, on
 from .fmt import Fmt
 from .local8s import Local8s
 from .model import build_model, empty_model
-from .radar import ZOOMS, RadarManager
+from .radar import RadarManager
+from .radarapp import RadarScreen
 from .scripts import SCRIPTS
 from .settings import Settings
 from .speech import Speaker
@@ -27,7 +28,7 @@ from . import sounds, watch
 from .alerts import AlertWatcher, alarm_events, ticker_items, where_text
 from .ticker import AlertCrawl, Ticker, build_items
 from .errlog import LOG
-from .util import cap, log, num
+from .util import bearing_deg, cap, log, num
 
 SCREENS = [
     ("now", "Now", "Now", screens.render_now),
@@ -56,11 +57,13 @@ HELP = [
     ("z", "weather for another ZIP code or place"),
     ("r", "refresh now"),
     ("u", "switch °F and °C"),
-    ("Radar", "p P product, e E tilt, n N radar, m site/mosaic, v panes"),
-    ("", "+ - zoom, arrows pan, c center, space , . < > loop"),
-    ("", "x inspect, a tracks, o smooth, l t w labels/temps/warnings"),
-    ("", "d range, D sites, M markers, F placefiles, y mosaic layer, b map background"),
-    ("", "i the radar guide"),
+    ("Radar", "p P product, e E tilt, n N radar, H home radar, S radar list, m site/mosaic, v panes"),
+    ("", "V pane, + - or wheel zoom, arrows or drag pan, ( ) or right-drag turn, ^ north up"),
+    ("", "c center, space , . < > loop, A archive ({ } an hour), O open a file, x inspect"),
+    ("", "X copy the place, a tracks, o smooth, l t w labels/temps/warnings, d range, D sites"),
+    ("", "M markers, F placefiles, Y layers, W alerts, @ marker at the mouse, C crosshair"),
+    ("", "G follow the GPS, y mosaic layer, b map background, i the radar guide"),
+    ("", "Settings > Radar > Keys: the WASD layout or your own keys"),
     ("Alarm", "any key acknowledges a tornado alarm"),
     ("Stations", "f filter, o sort, + - radius, Enter use station"),
     ("Settings", "↑↓ move, PgUp PgDn sections, Enter opens a section or edits, ← → change, / find"),
@@ -81,14 +84,15 @@ WINDOW_HELP = [
 
 
 # radar state that changes by itself (animation, mouse) and doesn't by itself change a screen
-RADAR_VOLATILE = {"tick", "hold", "drag", "nframes", "hover"}
+RADAR_VOLATILE = {"tick", "hold", "drag", "nframes", "hover", "times", "rdrag", "split_drag", "last_press", "ctrl",
+                  "hover_pane", "hover_t"}
 
 
 def screen_key(i):
     return "0" if i == 9 else str(i + 1)
 
 
-class App:
+class App(RadarScreen):
     def __init__(self, term, cfg, store, screen=0, units=None):
         self.term = term
         self.cfg = cfg
@@ -121,9 +125,16 @@ class App:
                             "product": cfg.get("radar_product") or "ref", "tilt": 0,
                             "panes": intval(cfg, "radar_panes", 1, 4), "smooth": on(cfg, "radar_smooth"),
                             "cells": on(cfg, "radar_cells"), "inspect": None, "inspect_on": False, "hover": None,
-                            "drag": None, "range": False, "sites": False, "markers": True, "placefiles": True}
+                            "drag": None, "range": False, "sites": False, "markers": True, "placefiles": True,
+                            "rot": 0.0, "pane": 0, "archive": False, "atime": None, "past": True, "fcst": True,
+                            "rdrag": None, "split_drag": None, "times": [], "file": None}
         self.radar_from_cfg()
         self.guide = None      # radar guide card: scroll offset while open
+        self.card = None       # a card over the Radar screen (sites, layers, alerts...)
+        self.prompt = None     # a line of text being typed (Open file, the archive's time)
+        self.gps = None        # the GPS reader, when Settings > Radar > Location has one
+        self.last_gps = 0.0
+        self.opened_pending = None   # Open file's answer from an address, for the main loop
         if self.radar_state["panes"] not in (1, 2, 4):
             self.radar_state["panes"] = 1
         self.speech = Speaker(cfg)
@@ -325,8 +336,16 @@ class App:
                 if self.store.refresh_stations():
                     self.last_stations = now
             self.ensure_model()
+            if self.opened_pending is not None:
+                self.open_pending()
             self.tick_alarm(now)
             anim = self.animate(now)
+            if now - self.last_gps >= 1.0:
+                self.last_gps = now
+                try:
+                    anim = self.gps_tick() or anim
+                except Exception as e:  # a GPS that misbehaves mustn't take the app down
+                    LOG.report("gps", "GPS", f"{type(e).__name__}: {e}")
             if self.local8s is not None and self.model is not None:
                 anim = self.local8s.tick(self.model) or anim
             state = (self.store.version, self.settings.version, self.speech.version, self.idx,
@@ -425,10 +444,13 @@ class App:
         alerts = m.get("area_alerts") or []
         fresh = self.watcher.update(alerts)
         sig = (tuple(sorted(a["key"] for a in alerts if a.get("rings"))),
-               tuple(sorted(str(w.get("id")) for w in m.get("sbw") or [])))
+               tuple(sorted(str(w.get("id")) for w in m.get("sbw_all") or m.get("sbw") or [])),
+               repr(m.get("markers")), tuple((pf.get("url"), pf.get("fetched"), pf.get("thresholds"), pf.get("title"))
+                                             for pf in m.get("placefiles") or []))
         if sig != self.warn_sig:
             if self.warn_sig is not None and self.radar:
-                self.radar.invalidate()  # a warning was issued, changed or ended: redraw the polygons now
+                # a warning was issued, changed or ended, or a marker or placefile changed: redraw now
+                self.radar.invalidate()
             self.warn_sig = sig
         try:
             self.crawl.update(ticker_items(alerts, m.get("lsrs"), self.cfg, self.fmt))
@@ -438,15 +460,26 @@ class App:
             LOG.resolve("ticker")
         except Exception as e:
             LOG.report("ticker", "Warnings crawl", f"{type(e).__name__}: {e}")
-        for kind, a, key in alarm_events(alerts, self.cfg):
+        place = self.alarm_place()
+        events = alarm_events(alerts, self.cfg, place, m.get("alarm_alerts"), m.get("sbw_all")) if place else []
+        due = []
+        for kind, a, key in events:
             first_time = AlertWatcher.claim(key)
             if kind == "tornado":
                 if first_time or key not in self.alarm_shown:
-                    self.start_alarm(kind, a, key, sound=first_time)
+                    due.append((kind, a, key, first_time))
             elif first_time:
-                self.start_alarm(kind, a, key, sound=True)
-        shown = {a["key"] for _k, a, _x in alarm_events(alerts, self.cfg)}
-        if self.alarm and self.alarm["alert"]["key"] not in shown and self.alarm["kind"] == "tornado":
+                due.append((kind, a, key, True))
+        if due:
+            # several at once (a new place, or the first look at the whole country): the most
+            # urgent sounds, the rest are only noted
+            due.sort(key=lambda d: (d[0] != "tornado", not d[3]))
+            kind, a, key, loud = due[0]
+            self.start_alarm(kind, a, key, sound=loud, place=place)
+            self.alarm_shown.update(d[2] for d in due[1:])
+        shown = {a["key"] for _k, a, _x in events}
+        if self.alarm and self.alarm["alert"]["key"] not in shown and self.alarm["kind"] == "tornado" \
+                and not self.alarm.get("test"):
             self.alarm["expired"] = True
         near = [a for a in fresh if not a.get("in_zip") and a["sig"] == "W" and a.get("dist") is not None
                 and a["dist"] <= 60]
@@ -454,12 +487,37 @@ class App:
             a = near[0]
             self.flash_alert(f"NEW: {a['event']} {where_text(a, self.fmt)}")
 
-    def start_alarm(self, kind, a, key, sound=True):
+    def alarm_place(self):
+        """Where the full alarm listens now (Settings > Tornado alarm > Where), or None."""
+        from .alerts import alarm_place, alarm_radar
+        m = self.model or {}
+        gps = self.gps.fix if getattr(self, "gps", None) is not None else None
+        radar = None
+        if str(self.cfg.get("alarm_where") or "") == "radar":
+            st = getattr(self, "radar_state", None) or {}
+            shown = getattr(getattr(self, "last_radar", None), "view", None)
+            sid = st.get("site") or st.get("auto_site") or (shown.site if shown is not None else None)
+            sites = self.radar.sites(block=False) if self.radar is not None else self.alarm_sites()
+            radar = alarm_radar(self.cfg, sites, m.get("loc"), sid)
+        return alarm_place(self.cfg, m.get("pts"), gps, radar)
+
+    def alarm_sites(self):
+        """The radar list without a radar screen (no Pillow): loaded once, in the background."""
+        got = getattr(self, "_alarm_sites", None)
+        if got is None:
+            self._alarm_sites = got = []
+
+            def load():
+                self._alarm_sites[:] = self.store.radar_sites()
+            threading.Thread(target=load, daemon=True).start()
+        return got
+
+    def start_alarm(self, kind, a, key, sound=True, place=None):
         self.alarm_shown.add(key)
         now = time.time()
         if kind == "tornado" or self.alarm is None or self.alarm.get("ack"):
             self.alarm = {"kind": kind, "alert": a, "key": key, "at": now, "ack": False, "phase": "idle",
-                          "next": 0.0, "plays": 0}
+                          "next": 0.0, "plays": 0, "place": place or {"kind": "zip"}}
         if not sound:
             self.alarm["phase"] = "done"
             return
@@ -475,16 +533,12 @@ class App:
         now = time.time()
         al["plays"] += 1
         if al["kind"] == "tornado":
-            snd = (self.cfg.get("tornado_alarm_sound") or "noaa").lower()
-            if snd not in ("noaa", "nwr", "eas"):
-                snd = "noaa"
-            mins = max(15, int(((a.get("end") or now + 2700) - now) / 60))
-            try:
-                path, secs = sounds.alarm_file(snd, "TOR", a.get("same") or None, mins,
-                                               f"{a.get('office') or 'KWNS'}/NWS", a.get("issued"))
-            except OSError as e:
-                LOG.report("alarm", "Tornado alarm sound", str(e))
-                path, secs = None, 0.0
+            from .alerts import same_event
+            path, secs, snd = sounds.alarm_sound(self.cfg, same_event(a), a.get("same") or None,
+                                                 max(15, int(((a.get("end") or now + 2700) - now) / 60)),
+                                                 f"{a.get('office') or 'KWNS'}/NWS", a.get("issued"))
+            if path is None:
+                LOG.report("alarm", "Tornado alarm sound", snd)
             self.speech.stop()
             if path and self.speech.play_file(path):
                 LOG.resolve("alarm")
@@ -492,6 +546,7 @@ class App:
                 LOG.report("alarm", "Tornado alarm sound", "no audio player found (install alsa-utils or pipewire)")
             al["phase"] = "tone"
             al["voice_at"] = now + secs + 0.3
+            al["own"] = snd == "own"
             al["eom"] = snd == "noaa"
             rep = intval(self.cfg, "tornado_alarm_repeat", 0, 60)
             al["next"] = now + rep * 60 if rep else 0.0
@@ -507,10 +562,13 @@ class App:
         if al is None:
             return
         a = al["alert"]
-        if al["phase"] == "tone" and now >= al.get("voice_at", 0):
+        if al["phase"] == "tone" and now >= al.get("voice_at", 0) and \
+                not (al.get("own") and self.speech.playing() and now - al["voice_at"] < 90):
             if on(al.get("cfg") or self.cfg, "tornado_alarm_voice"):
-                text = [f"{a['event']} for your area." if not al.get("test") else "", a.get("nws_headline") or "",
-                        (a.get("desc") or "").split("\n\n")[0], a.get("instruction") or ""]
+                say = (al.get("place") or {}).get("say", "for your area")
+                text = [f"{a['event']} {say}".strip() + "." if not al.get("test") else "",
+                        a.get("nws_headline") or "", (a.get("desc") or "").split("\n\n")[0],
+                        a.get("instruction") or ""]
                 self.speech.speak(a["event"], [t for t in text if t], overrides=al.get("cfg"))
                 al["phase"] = "voice"
             else:
@@ -554,12 +612,9 @@ class App:
         """Settings button: the tornado alarm as it will sound, with a test header and message,
         run through the same alarm sequence as a real warning (tone, voice, end of message)."""
         cfg = cfg or self.cfg
-        snd = (cfg.get("tornado_alarm_sound") or "noaa").lower()
-        snd = snd if snd in ("noaa", "nwr", "eas") else "noaa"
-        try:
-            path, secs = sounds.alarm_file(snd, "RWT", None, 15, "SKYDROP")
-        except OSError as e:
-            self.flash(f"Couldn't make the alarm sound: {e}")
+        path, secs, snd = sounds.alarm_sound(cfg, "RWT", None, 15, "SKYDROP")
+        if path is None:
+            self.flash(f"Couldn't make the alarm sound: {snd}")
             return False
         self.speech.stop()
         if not self.speech.play_file(path, cfg):
@@ -571,46 +626,9 @@ class App:
                 "instruction": "This concludes the test.", "end": now + 900}
         self.alarm = {"kind": "tornado", "alert": test, "key": "TEST", "at": now, "ack": True, "phase": "tone",
                       "next": 0.0, "plays": 1, "voice_at": now + secs + 0.3, "eom": snd == "noaa", "test": True,
-                      "cfg": cfg}
+                      "cfg": cfg, "own": snd == "own"}
         self.flash("Playing the tornado alarm (test)", 8)
         return True
-
-    # -- radar animation ------------------------------------------------------------
-    def animate(self, now):
-        st = self.radar_state
-        if SCREENS[self.idx][0] != "radar" or not st.get("playing") or self.local8s is not None:
-            return False
-        n = st.get("nframes") or 0
-        if n <= 1:
-            return False
-        speed = max(1, intval(self.cfg, "radar_speed", 1, 10))
-        step = 1.0 / speed
-        if now - st["tick"] < step:
-            return False
-        # each frame is due a step after the last one was due, whenever the loop happened to wake:
-        # other wakes (a key, the CRT's glass) can't bring frames early or push them late
-        st["tick"] = st["tick"] + step if now - st["tick"] < 2 * step else now
-        f = st.get("frame")
-        if f is None:
-            f = n - 1
-        if f >= n - 1:
-            st["hold"] = st.get("hold", 0) + 1
-            if st["hold"] < 3:
-                return False
-            st["hold"] = 0
-            st["frame"] = 0
-        else:
-            st["frame"] = f + 1
-        return True
-
-    def next_frame_at(self):
-        """When the radar loop's next frame is due (None: it isn't playing)."""
-        st = self.radar_state
-        if SCREENS[self.idx][0] != "radar" or not st.get("playing") or self.local8s is not None:
-            return None
-        if (st.get("nframes") or 0) <= 1:
-            return None
-        return st.get("tick", 0.0) + 1.0 / max(1, intval(self.cfg, "radar_speed", 1, 10))
 
     # -- keys -------------------------------------------------------------------------
     def switch(self, i):
@@ -629,65 +647,11 @@ class App:
             self.persist_radar()
         return handled
 
-    # radar toolbox choices kept in the config file, so the radar comes back as it was left
-    RADAR_PERSIST = (("product", "radar_product"), ("source", "radar_source"), ("panes", "radar_panes"),
-                     ("smooth", "radar_smooth"), ("cells", "radar_cells"), ("labels", "radar_labels"),
-                     ("temps", "radar_stations"), ("warnings", "radar_warnings"), ("layer", "radar_layer"),
-                     ("span", "radar_span"), ("site", "radar_site"), ("layers", "radar_extra_layers"))
-    EXTRA_LAYERS = ("range", "sites", "markers", "placefiles")
-
-    def radar_cfg_values(self):
-        st = self.radar_state
-        out = {}
-        for sk, ck in self.RADAR_PERSIST:
-            if sk == "layers":
-                out[ck] = ",".join(k for k in self.EXTRA_LAYERS if st.get(k))
-            elif sk == "site":
-                out[ck] = st.get("site") or "auto"
-            elif isinstance(st.get(sk), bool):
-                out[ck] = "on" if st[sk] else "off"
-            else:
-                out[ck] = st.get(sk)
-        return out
-
-    def persist_radar(self):
-        """Save toolbox choices that changed (product, source, panes, layers, zoom, site...)."""
-        changed = [k for k, v in self.radar_cfg_values().items() if v is not None and self.cfg.get(k) != v]
-        if not changed:
-            return
-        vals = self.radar_cfg_values()
-        with self.store.cfg_lock:
-            for k in changed:
-                self.cfg[k] = vals[k]
-        self.store.persist()
-        self.settings.adopt(*changed)
-
-    def radar_from_cfg(self):
-        """Take the radar settings from the config (at start, and after Settings saves)."""
-        from . import nexrad
-        cfg, st = self.cfg, self.radar_state
-        prod = cfg.get("radar_product") or "ref"
-        st["product"] = prod if prod in nexrad.PRODUCT_BY_KEY else "ref"
-        st["tilt"] = min(st.get("tilt", 0), len(nexrad.PRODUCT_BY_KEY[st["product"]].tilts) - 1)
-        st["source"] = cfg.get("radar_source") if cfg.get("radar_source") in ("site", "mosaic") else "site"
-        panes = intval(cfg, "radar_panes", 1, 4)
-        st["panes"] = panes if panes in (1, 2, 4) else 1
-        for sk, ck in (("smooth", "radar_smooth"), ("cells", "radar_cells"), ("labels", "radar_labels"),
-                       ("temps", "radar_stations"), ("warnings", "radar_warnings")):
-            st[sk] = on(cfg, ck)
-        st["layer"] = cfg.get("radar_layer") or "reflectivity"
-        st["span"] = int(num(cfg.get("radar_span")) or 120)
-        site = str(cfg.get("radar_site") or "auto").strip().upper()
-        st["site"] = site if re.fullmatch(r"[KTPR][A-Z0-9]{3}", site) else None
-        layers = cfg.get("radar_extra_layers")
-        if layers is not None:
-            want = {x.strip() for x in str(layers).split(",")}
-            for k in self.EXTRA_LAYERS:
-                st[k] = k in want
-
     def _on_event(self, k):
-        if k in (KEY_SLEFT, KEY_SRIGHT) and not (self.idx == SETTINGS_IDX and not self.settings.capturing):
-            k = KEY_LEFT if k == KEY_SLEFT else KEY_RIGHT     # only Settings gives Shift-arrows a meaning
+        on_radar = SCREENS[self.idx][0] == "radar" and self.local8s is None
+        if k in (KEY_SLEFT, KEY_SRIGHT) and not (self.idx == SETTINGS_IDX and not self.settings.capturing) and \
+                not (on_radar and k in self.radar_keymap() and self.card is None and self.prompt is None):
+            k = KEY_LEFT if k == KEY_SLEFT else KEY_RIGHT     # Settings and the radar's keys use Shift-arrows
         if k == KEY_RESIZE:
             self.renderer.invalidate()
             self.cache.clear()
@@ -725,6 +689,10 @@ class App:
             return True
         if self.idx == SETTINGS_IDX and self.settings.card is not None and self.local8s is None:
             return self.settings.card.key(k)     # the CRT effects card has every key while it's open
+        if self.prompt is not None and on_radar:
+            return self.prompt_key(k)
+        if self.card is not None and on_radar:
+            return self.card.key(k)              # a radar card has every key while it's open
         if isinstance(k, Paste):
             return True
         if self.guide is not None:
@@ -734,14 +702,14 @@ class App:
             return True
         if self.local8s is not None:
             return self.local8s_key(k)
+        if on_radar and not (k == KEY_ESC and self.speech.active) and self.radar_key(k):
+            return True                          # the radar's keys (any layout) come before the rest
         if k in ("q", "Q"):
             return False
         if k == "?":
             self.help = True
         elif k == KEY_ESC and self.speech.active:
             self.speech.stop()
-        elif k == KEY_ESC and SCREENS[self.idx][0] == "radar":
-            self.radar_key(k)
         elif self.idx == SETTINGS_IDX and self.settings.crt_key(k):
             pass                             # a CRT effect row: digits set its level, R A U T act on it
         elif isinstance(k, str) and len(k) == 1 and k.isdigit():
@@ -764,8 +732,6 @@ class App:
             self.speech.skip(-1)
         elif k == "]":
             self.speech.skip(1)
-        elif SCREENS[self.idx][0] == "radar" and self.radar_key(k):
-            pass
         elif SCREENS[self.idx][0] == "stations" and self.stations_key(k):
             pass
         elif k in ("\t", KEY_RIGHT, "l"):
@@ -837,225 +803,6 @@ class App:
         title, text = fn(self.model, self)
         if not self.speech.speak(title, text):
             self.flash(f"Can't speak: {self.speech.error}", 6)
-
-    RADAR_KEYMAP = {"p": "product:next", "P": "product:prev", "e": "tilt:up", "E": "tilt:down",
-                    "n": "site:next", "N": "site:prev", "m": "source:toggle", "v": "panes:cycle", "x": "inspect",
-                    "i": "guide", "a": "toggle:cells", "o": "toggle:smooth", "y": "layer:next", "b": "basemap:next",
-                    "l": "toggle:labels", "t": "toggle:temps", "w": "toggle:warnings", " ": "time:play",
-                    ",": "time:back", ".": "time:next", "<": "time:begin", ">": "time:end", "+": "zoom:in",
-                    "=": "zoom:in", "-": "zoom:out", "_": "zoom:out", "c": "center", "C": "center",
-                    "d": "toggle:range", "D": "toggle:sites", "M": "toggle:markers", "F": "toggle:placefiles"}
-
-    def radar_key(self, k):
-        st = self.radar_state
-        loc = (self.model or {}).get("loc") or {}
-        if st.get("inspect_on") and k in (KEY_LEFT, KEY_RIGHT, KEY_UP, KEY_DOWN):
-            self.move_inspect(k)
-            return True
-        if k in (KEY_LEFT, KEY_RIGHT, KEY_UP, KEY_DOWN) and loc.get("lat") is not None:
-            import math
-            lat = st["lat"] if st["lat"] is not None else loc["lat"]
-            lon = st["lon"] if st["lon"] is not None else loc["lon"]
-            step_mi = st["span"] / 4
-            dlat = step_mi / 69.0
-            dlon = step_mi / (69.0 * max(0.2, math.cos(math.radians(lat))))
-            if k == KEY_LEFT:
-                lon -= dlon
-            elif k == KEY_RIGHT:
-                lon += dlon
-            elif k == KEY_UP:
-                lat += dlat
-            else:
-                lat -= dlat
-            st["lat"], st["lon"] = lat, lon
-            st["frame"] = None
-            return True
-        if k == KEY_ESC and (st.get("inspect") is not None or st.get("inspect_on")):
-            st["inspect"], st["inspect_on"] = None, False
-            return True
-        action = self.RADAR_KEYMAP.get(k) if isinstance(k, str) else None
-        if action is None:
-            return False
-        self.radar_action(action)
-        return True
-
-    def radar_action(self, action):
-        """Everything the radar toolbox buttons and keys can do."""
-        from . import nexrad
-        st = self.radar_state
-        loc = (self.model or {}).get("loc") or {}
-        kind, _, arg = action.partition(":")
-        keep_frame = kind in ("time", "inspect", "guide", "toggle", "opacity", "speed")
-        if kind == "product":
-            keys = [p.key for p in nexrad.PRODUCTS]
-            cur = st.get("product") or "ref"
-            if arg in ("next", "prev"):
-                i = keys.index(cur) if cur in keys else 0
-                new = keys[(i + (1 if arg == "next" else -1)) % len(keys)]
-            else:
-                new = arg if arg in nexrad.PRODUCT_BY_KEY else cur
-            st["product"] = new
-            prod = nexrad.PRODUCT_BY_KEY[new]
-            st["tilt"] = min(st.get("tilt", 0), len(prod.tilts) - 1)
-            st["source"] = "site"
-            self.flash(f"{nexrad.category_of(new)[0]} · {prod.name}")
-        elif kind == "tilt":
-            prod = nexrad.PRODUCT_BY_KEY.get(st.get("product") or "ref") or nexrad.PRODUCTS[0]
-            n = len(prod.tilts)
-            if n <= 1:
-                self.flash(f"{prod.name} comes from the whole scan; it has no tilts")
-                return
-            cur = st.get("tilt", 0)
-            new = cur + 1 if arg == "up" else cur - 1 if arg == "down" else int(arg or 0)
-            st["tilt"] = max(0, min(n - 1, new))
-            if st["tilt"] == cur and arg in ("up", "down"):
-                self.flash("Already at the " + ("highest" if arg == "up" else "lowest") + " tilt")
-                return
-            name = nexrad.TILT_NAMES[st["tilt"]] if st["tilt"] < len(nexrad.TILT_NAMES) else str(st["tilt"] + 1)
-            self.flash(f"Elevation about {name} (the scan shows the exact angle)")
-        elif kind == "site":
-            self.radar_site_step(arg, loc)
-        elif kind == "source":
-            st["source"] = ("mosaic" if st.get("source") == "site" else "site") if arg == "toggle" else arg
-            self.flash("Site radar (one NEXRAD, Level 3)" if st["source"] == "site" else
-                       "National radar mosaic (NOAA MRMS)")
-        elif kind == "panes":
-            st["panes"] = {1: 2, 2: 4}.get(st.get("panes") or 1, 1) if arg == "cycle" else int(arg)
-            self.flash(f"{st['panes']} linked pane{'s' if st['panes'] > 1 else ''}")
-        elif kind == "inspect":
-            st["inspect_on"] = not st.get("inspect_on")
-            if st["inspect_on"]:
-                if st.get("inspect") is None:
-                    lat = st["lat"] if st["lat"] is not None else loc.get("lat")
-                    lon = st["lon"] if st["lon"] is not None else loc.get("lon")
-                    st["inspect"] = (lat, lon) if lat is not None else None
-                self.flash("Inspect: arrows move the crosshair, x or Esc stops")
-            else:
-                st["inspect"] = None
-        elif kind == "guide":
-            self.guide = 0
-        elif kind == "toggle":
-            st[arg] = not st.get(arg)
-            names = {"cells": "Storm tracks and symbols", "smooth": "Smoothing", "labels": "City names",
-                     "temps": "Station temperatures", "warnings": "Warning boxes", "range": "Range rings",
-                     "sites": "Radar sites", "markers": "Location markers", "placefiles": "Placefiles"}
-            self.flash(f"{names.get(arg, arg)} {'on' if st[arg] else 'off'}")
-        elif kind == "layer":
-            order = ["reflectivity", "type", "radar+sat", "satellite"]
-            cur = st.get("layer") or "reflectivity"
-            st["layer"] = order[(order.index(cur) + 1) % len(order)] if arg == "next" else arg
-            st["source"] = "mosaic"
-            self.flash(f"Mosaic layer: {st['layer']}")
-        elif kind == "basemap":
-            order = ["classic", "imagery", "topo", "plain", "osm"]
-            cur = self.cfg.get("radar_basemap") or "classic"
-            self.cfg["radar_basemap"] = order[(order.index(cur) + 1) % len(order)] if cur in order else order[0]
-            self.store.persist()
-            self.settings.adopt("radar_basemap")
-            self.flash(f"Background: {self.cfg['radar_basemap']}")
-        elif kind == "time":
-            n = st.get("nframes") or 1
-            cur = st["frame"] if st["frame"] is not None else n - 1
-            if arg == "play":
-                st["playing"] = not st["playing"]
-            else:
-                st["playing"] = False
-                st["frame"] = {"begin": 0, "back": max(0, cur - 1), "next": min(n - 1, cur + 1),
-                               "end": None}.get(arg, cur)
-        elif kind in ("loop", "speed", "opacity"):
-            key, lo, hi, step = {"loop": ("radar_frames", 2, 20, 2), "speed": ("radar_speed", 1, 10, 1),
-                                 "opacity": ("radar_opacity", 30, 100, 10)}[kind]
-            val = intval(self.cfg, key, lo, hi) + (step if arg == "+" else -step)
-            self.cfg[key] = max(lo, min(hi, val))
-            self.store.persist()
-            self.settings.adopt(key)
-            self.flash({"loop": f"Loop: {self.cfg[key]} scans", "speed": f"Loop speed: {self.cfg[key]} frames a second",
-                        "opacity": f"Radar opacity: {self.cfg[key]}%"}[kind])
-            keep_frame = kind != "loop"
-        elif kind == "zoom":
-            span = st["span"]
-            if arg == "in":
-                smaller = [z for z in ZOOMS if z < span]
-                st["span"] = smaller[-1] if smaller else span
-            else:
-                bigger = [z for z in ZOOMS if z > span]
-                st["span"] = bigger[0] if bigger else span
-        elif kind == "center":
-            st["lat"], st["lon"] = None, None
-            st["site"] = None
-            st["auto_site"] = None
-            self.flash("Centered on home; the radar follows the map again")
-        elif kind == "go":
-            try:
-                lat, lon = (float(x) for x in arg.split(","))
-            except ValueError:
-                return
-            st["lat"], st["lon"] = lat, lon
-            self.flash("Centered on the alert (c returns home)")
-        if not keep_frame:
-            st["frame"] = None  # the view changed: start again from the latest frame
-
-    def radar_site_step(self, arg, loc):
-        from . import nexrad
-        st = self.radar_state
-        if arg == "auto":
-            shown = getattr(getattr(self, "last_radar", None), "view", None)
-            here = st.get("auto_site") or (shown.site if shown is not None and shown.source == "site" else None)
-            if st.get("site") is None and here:   # Auto was on: stay on this radar
-                st["site"], st["source"] = here, "site"
-                self.flash(f"Staying on {st['site']} (Auto is off; click Auto to follow the map again)")
-                return
-            st["site"] = None
-            st["auto_site"] = None
-            self.flash("Radar: Auto (the one nearest the map center)")
-            return
-        if self.radar is None:
-            return
-        lat = st["lat"] if st["lat"] is not None else loc.get("lat")
-        lon = st["lon"] if st["lon"] is not None else loc.get("lon")
-        if lat is None:
-            return
-        near = nexrad.nearest_sites(self.radar.sites(block=False), lat, lon, n=12)
-        if not near:
-            self.flash("The radar list is still loading…")
-            return
-        if arg == "menu":
-            st["sites"] = True
-            self.flash("Radar sites are on the map now: click one to switch to it")
-            return
-        if arg not in ("prev", "next"):
-            info = self.radar.site_info(arg)
-            st["site"], st["source"] = arg, "site"
-            self.flash(f"Radar {arg} {str(info.get('name') or '').title()}")
-            return
-        ids = [x["id"] for x in near]
-        cur = st.get("site") or st.get("auto_site") or ids[0]
-        i = ids.index(cur) if cur in ids else 0
-        pick = near[(i + (-1 if arg == "prev" else 1)) % len(near)]
-        st["site"] = pick["id"]
-        st["source"] = "site"
-        self.flash(f"Radar {pick['id']} {pick['name'].title()}, {self.fmt.dist(pick['dist'])} from the map center")
-
-    def move_inspect(self, k):
-        import math
-        st = self.radar_state
-        loc = (self.model or {}).get("loc") or {}
-        lat, lon = st.get("inspect") or (st["lat"] if st["lat"] is not None else loc.get("lat"),
-                                         st["lon"] if st["lon"] is not None else loc.get("lon"))
-        if lat is None:
-            return
-        step_mi = max(0.25, st["span"] / 60.0)
-        dlat = step_mi / 69.0
-        dlon = step_mi / (69.0 * max(0.2, math.cos(math.radians(lat))))
-        if k == KEY_LEFT:
-            lon -= dlon
-        elif k == KEY_RIGHT:
-            lon += dlon
-        elif k == KEY_UP:
-            lat += dlat
-        else:
-            lat -= dlat
-        st["inspect"] = (lat, lon)
 
     def stations_key(self, k):
         from .screens2 import FILTERS, SORTS, station_rows
@@ -1154,7 +901,7 @@ class App:
     def on_mouse(self, ev):
         oy, ox = self.ring_off
         if oy or ox:                                   # the CRT bezel's ring: the app sits inside it
-            ev = Mouse(ev.kind, ev.button, ev.x - ox, ev.y - oy)
+            ev = Mouse(ev.kind, ev.button, ev.x - ox, ev.y - oy, getattr(ev, "mods", 0))
             if ev.x < 0 or ev.y < 0:
                 return None
         lay = self.layout
@@ -1162,6 +909,13 @@ class App:
             return True
         if self.idx == SETTINGS_IDX and self.settings.card is not None and self.local8s is None:
             return self.settings.card.mouse(ev)
+        on_radar = SCREENS[self.idx][0] == "radar" and self.local8s is None and not self.help
+        if on_radar and self.card is not None:
+            return self.card.mouse(ev)
+        if on_radar and self.prompt is not None:
+            if ev.kind == "press":
+                self.prompt = None
+            return True
         if self.guide is not None:
             if ev.kind in ("wheel_up", "wheel_down"):
                 self.guide = max(0, self.guide + (-3 if ev.kind == "wheel_up" else 3))
@@ -1176,29 +930,23 @@ class App:
                 self.sb_drag = None
                 return True
             self.sb_drag = None
-        on_radar = SCREENS[self.idx][0] == "radar" and self.local8s is None and not self.help
+        side = lay.get("side_x") is not None and ev.x >= lay["side_x"]
+        st = self.radar_state if on_radar else {}
+        busy = st.get("drag") or st.get("rdrag") or st.get("split_drag")
+        if on_radar and (busy or (not side and ev.kind in ("move", "wheel_up", "wheel_down"))):
+            return self.radar_mouse(ev)
         if ev.kind == "move":
-            if on_radar:
-                hit = self.radar_hit(ev)
-                st = self.radar_state
-                if st.get("drag") and st["drag"][4]:
-                    return True
-                new = hit[0] if hit else None
-                if new != st.get("hover"):
-                    st["hover"] = new
-                    return True
+            if on_radar and st.get("hover") is not None:
+                st["hover"] = None             # the mouse left the map
+                return True
             return None
         if ev.kind in ("wheel_up", "wheel_down"):
             d = -3 if ev.kind == "wheel_up" else 3
-            if lay.get("side_x") is not None and ev.x >= lay["side_x"]:
+            if side:
                 self.fscroll[self.idx] = max(0, self.fscroll[self.idx] + d)
-            elif on_radar:
-                self.radar_key("+" if d < 0 else "-")
             else:
                 self.move(d // 3 if self.idx in (1, 2, 4) else d)
             return True
-        if on_radar and ev.kind in ("drag", "release") and ev.button == 0 and self.radar_state.get("drag"):
-            return self.radar_drag(ev)
         if ev.kind != "press":
             return True
         if self.local8s is not None:
@@ -1224,24 +972,9 @@ class App:
             self.bar_scroll(ev.y)
             return True
         if on_radar:
-            if lay.get("side_x") is not None and ev.x >= lay["side_x"]:
+            if side:
                 return self.radar_side_click(ev)
-            for row, x0, x1, action in lay.get("toolbar_hits") or []:
-                if ev.y - top == row and x0 <= ev.x < x1:
-                    self.radar_action(action)
-                    return True
-            hit = self.radar_hit(ev)
-            if hit is None:
-                return True
-            (lat, lon), _res = hit
-            st = self.radar_state
-            if ev.button == 0:
-                st["drag"] = (ev.x, ev.y, st["lat"], st["lon"], False, lat, lon)
-            elif ev.button in (1, 2):
-                st["lat"], st["lon"] = lat, lon
-                st["frame"] = None
-                self.flash("Map recentered (c returns home)")
-            return True
+            return self.radar_mouse(ev)
         if ev.button != 0:
             return True
         rowmap = lay.get("rowmap") or {}
@@ -1261,86 +994,6 @@ class App:
         if key and line in rowmap and (lay.get("side_x") is None or ev.x < lay["side_x"]):
             self.sel[key] = rowmap[line]
             self.fscroll[self.idx] = 0
-        return True
-
-    def radar_hit(self, ev):
-        """((lat, lon), result) under the mouse on the radar map, or None."""
-        lay = self.layout
-        top = lay.get("body_top")
-        if top is None:
-            return None
-        for gx, gy, gw, gh, res in lay.get("panes") or []:
-            if res is None:
-                continue
-            cx, cy = ev.x - gx, ev.y - top - gy
-            if 0 <= cx < gw and 0 <= cy < gh:
-                px = (cx + 0.5) / gw * res.view.w
-                py = (cy + 0.5) / gh * res.view.h
-                return res.view.from_px(px, py), res
-        return None
-
-    def radar_drag(self, ev):
-        import math
-        st = self.radar_state
-        x0, y0, lat0, lon0, moved, plat, plon = st["drag"]
-        if ev.kind == "release":
-            st["drag"] = None
-            if not moved:
-                site = self.site_at(ev)
-                if site:
-                    self.radar_site_step(site, (self.model or {}).get("loc") or {})
-                else:
-                    st["inspect"] = (plat, plon)
-                    st["inspect_on"] = False
-            return True
-        if abs(ev.x - x0) + abs(ev.y - y0) < 1:
-            return True
-        loc = (self.model or {}).get("loc") or {}
-        res = self.last_radar
-        panes = self.layout.get("panes") or []
-        if res is None or not panes or loc.get("lat") is None:
-            return True
-        _gx, _gy, gw, gh, pres = panes[0]
-        view = (pres or res).view
-        lat_c = lat0 if lat0 is not None else loc["lat"]
-        lon_c = lon0 if lon0 is not None else loc["lon"]
-        mi_x = (ev.x - x0) / gw * view.span_mi
-        mi_y = (ev.y - y0) / gh * view.span_mi * view.h / view.w * view.yscale
-        st["lat"] = lat_c + mi_y / 69.0
-        st["lon"] = lon_c - mi_x / (69.0 * max(0.2, math.cos(math.radians(lat_c))))
-        st["drag"] = (x0, y0, lat0, lon0, True, plat, plon)
-        st["frame"] = None
-        return True
-
-    def site_at(self, ev):
-        """The radar site icon under a click, if the Sites layer is on."""
-        if not self.radar_state.get("sites"):
-            return None
-        hit = self.radar_hit(ev)
-        if hit is None:
-            return None
-        (_lat, _lon), res = hit
-        lay = self.layout
-        for gx, gy, gw, gh, pres in lay.get("panes") or []:
-            if pres is res:
-                cx = (ev.x - gx + 0.5) / gw * res.view.w
-                cy = (ev.y - lay["body_top"] - gy + 0.5) / gh * res.view.h
-                cell_w = res.view.w / gw
-                cell_h = res.view.h / gh
-                for sid, px, py in getattr(res, "site_marks", []):
-                    if abs(px - cx) <= cell_w * 1.2 and abs(py - cy) <= cell_h * 1.2:
-                        return sid
-        return None
-
-    def radar_side_click(self, ev):
-        st = self.radar_state
-        lay = self.layout
-        line = ev.y - lay["body_top"] + self.fscroll[self.idx]
-        rel = ev.x - lay["side_x"]
-        for row, x0, x1, action in st.get("_side_hits") or []:
-            if row == line and x0 <= rel < x1:
-                self.radar_action(action)
-                return True
         return True
 
     # -- drawing --------------------------------------------------------------------------
@@ -1508,7 +1161,8 @@ class App:
                 (tuple(sorted((k, repr(v)) for k, v in st.items() if k not in RADAR_VOLATILE and k[:1] != "_")),
                  tuple(sorted((k, repr(v)) for k, v in self.cfg.items() if k.startswith("radar_") or
                               k in ("map_markers", "placefiles"))),
-                 st.get("hover") if key_name == "radar" else None)
+                 (st.get("hover"), st.get("ctrl"), st.get("hover_pane"),
+                  time.time() - (st.get("hover_t") or 0) >= 0.3) if key_name == "radar" else None)
                 if key_name in ("radar", "now", "alerts", "stations") else None,
                 self.speech.version if key_name in ("office", "settings") else 0,
                 (LOG.version, self.speech.download) if key_name == "settings" else 0,
@@ -1533,9 +1187,12 @@ class App:
                 LOG.report(f"draw:{key_name}", f"{name} screen", f"{type(e).__name__}: {e}")
                 r = {"lines": [[(f"  Couldn't draw {name}: {type(e).__name__}: {e}", "bad")]] +
                               [[("  " + t, "dim")] for t in tb]}
-        if key_name == "radar" and r.get("radar") is not None:
-            res = r["radar"]
-            self.radar_state["nframes"] = len(res.frames)
+        if key_name == "radar":
+            res = r.get("radar")
+            self.radar_state["nframes"] = len(res.frames) if res is not None else 0
+            self.radar_state["times"] = [t for t, _i in res.frames] if res is not None else []
+            if res is not None and res.file:
+                self.file_opened(res)
         self.cache["screen"] = (ckey, r, dict(self.images.current))
         return r
 
@@ -1597,8 +1254,12 @@ class App:
         if self.alarm is not None and self.alarm["kind"] == "tornado":
             self.draw_alarm(canvas, H, W)
         card = self.settings.card if self.idx == SETTINGS_IDX else None
+        if card is None and SCREENS[self.idx][0] == "radar":
+            card = self.card
         if card is not None:
             card.draw(canvas, H, W)
+        if self.prompt is not None and SCREENS[self.idx][0] == "radar":
+            self.draw_prompt(canvas, H, W)
         if self.guide is not None:
             self.draw_guide(canvas, H, W)
         elif self.help:
@@ -1658,7 +1319,7 @@ class App:
                             "body_h": body_h,
                             "cursor_row": cursor_row, "side_x": (main_w + 1) if side_w else None,
                             "map_rect": r.get("map_rect"), "panes": r.get("panes"),
-                            "toolbar_hits": r.get("toolbar_hits")})
+                            "toolbar_hits": r.get("toolbar_hits"), "dividers": r.get("dividers")})
         self.layout["scrollbar"] = (self.scrollbar(canvas, main_w - 1, top + sticky, body_h, scroll, len(body))
                                     if r.get("scrollbar") and len(body) > body_h else None)
         if fh:
@@ -1729,6 +1390,27 @@ class App:
     def home_zip(self):
         return (((self.model or {}).get("loc") or {}).get("zip") or "").strip()
 
+    def alarm_where_text(self, al):
+        """'covers 75201', 'at your GPS position', 'within 50 mi of KFWS', or where it is from home."""
+        place = al.get("place") or {"kind": "zip"}
+        if place.get("kind", "zip") == "zip":
+            zc = self.home_zip()
+            return f"covers {zc}" if zc else "covers your ZIP code"
+        if place.get("text"):
+            return place["text"]
+        a = al["alert"]
+        loc = (self.model or {}).get("loc") or {}
+        if a.get("rings") and loc.get("lat") is not None:
+            from .alerts import distance_to_rings, rings_center
+            from .wxmath import compass
+            d = distance_to_rings(loc["lat"], loc["lon"], a["rings"])
+            c = rings_center(a["rings"])
+            if d is not None and d > 0 and c:
+                return f"{self.fmt.dist(d)} {compass(bearing_deg(loc['lat'], loc['lon'], c[0], c[1]))} of home"
+            if d == 0:
+                return "at home"
+        return ""
+
     def draw_alarm(self, canvas, H, W):
         """The tornado warning banner: big and flashing until acknowledged, then a red bar."""
         al = self.alarm
@@ -1746,10 +1428,10 @@ class App:
             # under the tabs keeps it in view
             if on(self.cfg, "alert_ticker"):
                 return
-            zc = self.home_zip()
-            covers = f"covers {zc}" if zc else "covers your ZIP code"
+            covers = self.alarm_where_text(al)
             line = f" ▲ {title} · {covers} · press 6 for details " if not self.ascii else \
                 f" ! {title} - {covers} - press 6 "
+            line = line.replace(" ·  · ", " · ").replace(" -  - ", " - ")
             canvas.put(2, 0, [(line.ljust(W)[:W], ("rgb", white, red if flash_on else (150, 0, 15), "b"))])
             return
         bw = min(W - 4, 96)
@@ -1760,8 +1442,7 @@ class App:
         lines.append(("", "b"))
         lines.append(((" ▲ " if not self.ascii else " ! ") + title + (" ▲ " if not self.ascii else " ! "), "big"))
         lines.append(("", "b"))
-        zc = self.home_zip()
-        detail = " · ".join(x for x in (threat_text(a), f"covers {zc}" if zc else "covers your ZIP code") if x)
+        detail = " · ".join(x for x in (threat_text(a), self.alarm_where_text(al)) if x)
         lines.append((detail, ""))
         mo = a.get("motion")
         if mo and mo.get("kt"):
@@ -1772,12 +1453,14 @@ class App:
         if area:
             lines.append((area[:bw - 6], ""))
         lines.append(("", ""))
-        instr = (a.get("instruction") or "TAKE COVER NOW! Move to a basement or an interior room on the lowest "
-                                          "floor of a sturdy building. Avoid windows.").replace("\n", " ")
+        instr = a.get("instruction") or ("TAKE COVER NOW! Move to a basement or an interior room on the lowest "
+                                         "floor of a sturdy building. Avoid windows."
+                                         if (a.get("phen") or "TO") == "TO" else "")
         import textwrap
         for piece in textwrap.wrap(" ".join(instr.split()), bw - 6)[:4]:
             lines.append((piece, "b"))
-        lines.append(("", ""))
+        if instr:
+            lines.append(("", ""))
         lines.append(("press any key to acknowledge (the warning stays on screen)", "dim"))
         lines.append(("", ""))
         for k, (text, kind) in enumerate(lines):
@@ -1789,12 +1472,27 @@ class App:
                 style = ("rgb", white, bg, "b" if kind == "b" else "")
             canvas.put(y0 + k, x0, [(text.center(bw)[:bw], style)])
 
+    def guide_keys(self):
+        """The radar's keys as the guide card lists them: [(keys, what they do)], in the layout in use."""
+        from .radarapp import RADAR_ACTIONS, key_name
+        by_action = {}
+        for k, action in self.radar_keymap().items():
+            by_action.setdefault(action, []).append(key_name(k))
+        out = []
+        for action, name, _sky, _wasd in RADAR_ACTIONS:
+            if action in by_action:
+                names = " ".join(sorted(by_action[action], key=lambda n: (len(n) > 1, n)))
+                if self.ascii:
+                    names = names.replace("↑", "up").replace("↓", "down").replace("←", "left").replace("→", "right")
+                out.append((names, name))
+        return out
+
     def draw_guide(self, canvas, H, W):
         """The radar guide card: a framed, scrollable panel over the screen."""
         from .guide import guide_lines
         bw = max(50, min(W - 4, 112))
         inner = bw - 4
-        lines = guide_lines(inner, self.ascii)
+        lines = guide_lines(inner, self.ascii, self.guide_keys())
         bh = max(8, min(H - 2, len(lines) + 4))
         room = bh - 4
         top = max(0, min(self.guide, max(0, len(lines) - room)))
@@ -1826,6 +1524,23 @@ class App:
         import textwrap
         groups = ("Radar", "Alarm", "Stations", "Settings", "CRT", "Window")
         rows = list(HELP)
+        if str(self.cfg.get("radar_keys") or "") == "wasd" or self.cfg.get("radar_keymap"):
+            # the radar's keys as they are now (WASD, or your own), not skydrop's own layout
+            at = next(i for i, (k, _w) in enumerate(rows) if k == "Radar")
+            end = next(i for i, (k, _w) in enumerate(rows) if i > at and k)
+            keys = self.guide_keys()
+            per = []
+            for k, what in keys:
+                per.append(f"{k} {what[0].lower() + what[1:]}")
+            lines, line, room = [], "", max(40, min(96, W - 26))
+            for piece in per:
+                if line and len(line) + 2 + len(piece) > room:
+                    lines.append(line)
+                    line = ""
+                line = f"{line}, {piece}" if line else piece
+            if line:
+                lines.append(line)
+            rows[at:end] = [("Radar" if j == 0 else "", ln) for j, ln in enumerate(lines)]
         if getattr(self.term, "is_window", False):
             at = next(i for i, (k, _w) in enumerate(rows) if k == "Radar")
             rows[at:at] = WINDOW_HELP
@@ -1850,6 +1565,9 @@ class App:
             how += f", in {who}"
         body.append([])
         body += [[(part, "dim")] for part in textwrap.wrap(how, bw - 4)]
+        if len(body) > H - 5:
+            # a short terminal: the gaps between groups go first
+            body = [row for row in body if row]
         body = body[:max(1, H - 5)]
         box = card("Keys", body, bw, f"{APP} {VERSION} · any key closes this", self.ascii)
         bh = len(box)
@@ -1860,8 +1578,10 @@ class App:
 
     def shadow(self, canvas, y0, x0, w, h):
         """A dark edge to the right of and under a box drawn over the screen, as if it
-        floated over it."""
+        floated over it: what it falls on stays, darkened."""
         if self.renderer.crt.on:
             return
-        canvas.fill(y0 + 1, x0 + w, 1, h, "status")
-        canvas.fill(y0 + h, x0 + 1, w, 1, "status")
+        dark = ("rgb", self.theme.rgb("dim"), self.theme.rgb("bar"), "")
+        for y in range(y0 + 1, y0 + h):
+            canvas.recolor(y, x0 + w, 1, dark)
+        canvas.recolor(y0 + h, x0 + 1, w, dark)
