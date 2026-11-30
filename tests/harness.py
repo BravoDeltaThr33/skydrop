@@ -145,6 +145,11 @@ class FakeTerm:
     def text(self):
         return "\n".join(self.screen.display)
 
+    def under_pictures(self, cw, ch):
+        """Pictures placed under the text (kitty's z below 0): [(RGBA picture, x, y)] in
+        pixels of a snapshot with cells cw x ch (see GfxTerm)."""
+        return []
+
     def snapshot(self, path, scale=1):
         cw, ch = 9 * scale, 18 * scale
         img = Image.new("RGB", (self.cols * cw, self.rows * ch), (0, 0, 0))
@@ -152,41 +157,60 @@ class FakeTerm:
         f = ImageFont.truetype(FONT, 14 * scale)
         fb = ImageFont.truetype(FONTB, 14 * scale)
         buf = self.screen.buffer
-        for y in range(self.rows):
-            row = buf[y]
-            for x in range(self.cols):
-                c = row[x]
-                fg = color(c.fg, (229, 229, 229))
-                bg = color(c.bg, (0, 0, 0))
-                if c.reverse:
-                    fg, bg = bg, fg
+
+        def draw(x, y, c, back=True, text=True):
+            fg = color(c.fg, (229, 229, 229))
+            bg = color(c.bg, (0, 0, 0))
+            if c.reverse:
+                fg, bg = bg, fg
+            if back:
                 d.rectangle([x * cw, y * ch, (x + 1) * cw - 1, (y + 1) * ch - 1], fill=bg)
-                if c.data and c.data != " ":
-                    ch_ = c.data
-                    if ch_ in SHAPES:           # drawn by the terminal itself, as kitty and Ghostty do
-                        for fx0, fy0, fx1, fy1 in SHAPES[ch_]:
-                            d.rectangle([x * cw + round(fx0 * cw), y * ch + round(fy0 * ch),
-                                         x * cw + round(fx1 * cw) - 1, y * ch + round(fy1 * ch) - 1], fill=fg)
-                    elif 0x2800 < ord(ch_) <= 0x28FF:     # braille, dot by dot, as kitty draws it
-                        bits, r = ord(ch_) - 0x2800, max(1.0, min(cw, ch) * 0.13)
-                        for row_, pair in enumerate(BRAILLE):
-                            for col_, bit in enumerate(pair):
-                                if bits & bit:
-                                    cx, cy = x * cw + (2 * col_ + 1) * cw / 4, y * ch + (2 * row_ + 1) * ch / 8
-                                    d.ellipse([cx - r, cy - r, cx + r - 1, cy + r - 1], fill=fg)
-                    elif ch_ in "▀▄█":
-                        if ch_ == "█":
-                            d.rectangle([x * cw, y * ch, (x + 1) * cw - 1, (y + 1) * ch - 1], fill=fg)
-                        elif ch_ == "▀":
-                            d.rectangle([x * cw, y * ch, (x + 1) * cw - 1, y * ch + ch // 2 - 1], fill=fg)
-                        else:
-                            d.rectangle([x * cw, y * ch + ch // 2, (x + 1) * cw - 1, (y + 1) * ch - 1], fill=fg)
+            if not text:
+                return
+            if c.data and c.data != " ":
+                ch_ = c.data
+                if ch_ in SHAPES:           # drawn by the terminal itself, as kitty and Ghostty do
+                    for fx0, fy0, fx1, fy1 in SHAPES[ch_]:
+                        d.rectangle([x * cw + round(fx0 * cw), y * ch + round(fy0 * ch),
+                                     x * cw + round(fx1 * cw) - 1, y * ch + round(fy1 * ch) - 1], fill=fg)
+                elif 0x2800 < ord(ch_) <= 0x28FF:     # braille, dot by dot, as kitty draws it
+                    bits, r = ord(ch_) - 0x2800, max(1.0, min(cw, ch) * 0.13)
+                    for row_, pair in enumerate(BRAILLE):
+                        for col_, bit in enumerate(pair):
+                            if bits & bit:
+                                cx, cy = x * cw + (2 * col_ + 1) * cw / 4, y * ch + (2 * row_ + 1) * ch / 8
+                                d.ellipse([cx - r, cy - r, cx + r - 1, cy + r - 1], fill=fg)
+                elif ch_ in "▀▄█":
+                    if ch_ == "█":
+                        d.rectangle([x * cw, y * ch, (x + 1) * cw - 1, (y + 1) * ch - 1], fill=fg)
+                    elif ch_ == "▀":
+                        d.rectangle([x * cw, y * ch, (x + 1) * cw - 1, y * ch + ch // 2 - 1], fill=fg)
                     else:
-                        d.text((x * cw, y * ch), ch_, font=fb if c.bold else f, fill=fg)
-                if c.underscore:                # one pixel (at scale 1), near the cell's foot
-                    d.rectangle([x * cw, (y + 1) * ch - 2 * scale, (x + 1) * cw - 1, (y + 1) * ch - scale - 1], fill=fg)
-                if c.strikethrough:             # the overline: along the cell's top
-                    d.rectangle([x * cw, y * ch, (x + 1) * cw - 1, y * ch + scale - 1], fill=fg)
+                        d.rectangle([x * cw, y * ch + ch // 2, (x + 1) * cw - 1, (y + 1) * ch - 1], fill=fg)
+                else:
+                    d.text((x * cw, y * ch), ch_, font=fb if c.bold else f, fill=fg)
+            if c.underscore:                # one pixel (at scale 1), near the cell's foot
+                d.rectangle([x * cw, (y + 1) * ch - 2 * scale, (x + 1) * cw - 1, (y + 1) * ch - scale - 1], fill=fg)
+            if c.strikethrough:             # the overline: along the cell's top
+                d.rectangle([x * cw, y * ch, (x + 1) * cw - 1, y * ch + scale - 1], fill=fg)
+
+        under = self.under_pictures(cw, ch)
+        if under:
+            # the backgrounds, the pictures under the text on them, then the text, as kitty
+            # and Ghostty draw a picture placed below 0
+            for y in range(self.rows):
+                for x in range(self.cols):
+                    draw(x, y, buf[y][x], text=False)
+            for pic, px, py in under:
+                img.paste(pic, (px, py), pic)
+            for y in range(self.rows):
+                for x in range(self.cols):
+                    draw(x, y, buf[y][x], back=False)
+        else:
+            for y in range(self.rows):
+                row = buf[y]
+                for x in range(self.cols):
+                    draw(x, y, row[x])
         img.save(path)
         return img
 

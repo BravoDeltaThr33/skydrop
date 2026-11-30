@@ -1,5 +1,32 @@
 # Changelog
 
+## 4.0.1
+
+The Radar screen's switches look as they did before 4.0.0, its buttons become
+neat blocks of their own with a thin outline, and the Now screen's humidity
+line is as wide as it was before 4.0.0's hairline.
+
+* **Switches** (Auto, Smooth, the layers, Inspect and the rest) are a check box
+  and a name again, the box green when on, without the lines 4.0.0 drew over,
+  under and beside them, and they line up in columns as before.
+* **Buttons** (the choices such as REF, VEL, Site radar, the tilts and panes,
+  and the keys such as ◀ ▶ − +, in the toolbox, under the map and in the Keys
+  card) each stand as a block of their own. In kitty, Ghostty and skydrop's
+  Windows window each has a thin, smooth outline in its own colors (a lighter
+  amber round the one chosen, a shade lighter than its fill round the rest),
+  its corners rounded and a hair of the background round it, so buttons side
+  by side or stacked no longer run together. The terminal draws the outline as
+  a picture under the button's text. Other terminals (Tilix, GNOME Terminal,
+  Konsole, WezTerm and the rest) show the buttons as plain filled chips, as
+  before 4.0.0.
+* **Humidity**: the line over the next 12 hours on the Now screen is two pixels
+  wide again with a one-pixel darker edge, as before 4.0.0's hairline. Its
+  colors, violet for the driest air to red for the most humid, stay.
+* **Fix**: the quick picture shown while the map moves could keep an empty edge
+  until the finished one came, when the map for that edge was ready just as
+  the picture was being drawn. It's filled in now.
+* README pictures and the screenshots archive retaken.
+
 ## 4.0.0
 
 The Radar screen's toolbox becomes cards that roll up, with every control in it

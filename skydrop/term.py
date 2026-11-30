@@ -101,6 +101,7 @@ class Caps:
         self.sync_answer = None   # what the terminal said about mode 2026 (None: nothing)
         self.sgr_split = False
         self.iterm = False
+        self.under_text = False   # it shows kitty pictures under the text (z below 0): buttons' outlines
         self.app = ""             # the program around a VTE terminal: Tilix, GNOME Terminal
 
     def graphics_auto(self):
@@ -164,6 +165,9 @@ FAMILY_NAMES = {
     "tmux": "tmux", "window": "skydrop window", "linux": "Linux console", "contour": "Contour",
     "rio": "Rio", "warp": "Warp", "tabby": "Tabby", "xtermjs": "xterm.js",
 }
+# the terminals seen to show a kitty picture placed below 0 under the text and over the
+# cells' backgrounds, as the protocol has it (the buttons' outlines, canvas.Outlines)
+UNDER_TEXT = ("kitty", "ghostty", "window")
 # the families that draw the sextants and the other legacy computing blocks themselves,
 # with the oldest version that does (None: every version)
 SEXTANT_FROM = {"kitty": None, "ghostty": None, "wezterm": None, "foot": None, "window": None,
@@ -296,6 +300,7 @@ def apply_profile(caps, env=None):
     # may too
     caps.sgr_split = fam in ("mlterm", "")
     caps.iterm = fam == "iterm2"
+    caps.under_text = fam in UNDER_TEXT
     return caps
 
 

@@ -235,10 +235,10 @@ class ToolboxTests(unittest.TestCase):
         lines, hits = ui.buttons([("Smooth", "on", "t"), ("Opacity", "lbl", None), ("−", "act", "o-"),
                                   ("90%", "val", None), ("+", "act", "o+")], 40)
         text = "".join(t for t, _s in lines[0])
-        for _row, x0, x1, action in hits:      # boxed: thin side lines in the cells that pad them
-            self.assertEqual(text[x0:x1].strip(" ▏▕"), {"t": "■ Smooth", "o-": "−", "o+": "+"}[action])
+        for _row, x0, x1, action in hits:
+            self.assertEqual(text[x0:x1].strip(), {"t": "■ Smooth", "o-": "−", "o+": "+"}[action])
         styles = {s for _t, s in lines[0]}
-        self.assertTrue({"boxon", "btnlbl", "boxact", "btnval"} <= styles)
+        self.assertTrue({"tgonmk", "btnlbl", "chipact", "btnval"} <= styles)
 
     def test_stepper_wraps_whole(self):
         lines, _hits = ui.buttons([("Loop", "lbl", None), ("−", "act", "a"), ("8", "val", None), ("+", "act", "b"),
@@ -334,7 +334,7 @@ class ThemeTests(unittest.TestCase):
     def test_every_style_reads_in_every_theme(self):
         from skydrop.theme import THEMES, Theme, contrast
         quiet = {"faint", "box", "btndis", "tgoffmk", "tabkey", "dim", "paneldim", "inputdim", "tgoff", "btnlbl",
-                 "boxna", "boxoff"}
+                 "chipna"}
         for name in THEMES:
             th = Theme(name)
             for style, (fg, bg, *_rest) in th.styles.items():

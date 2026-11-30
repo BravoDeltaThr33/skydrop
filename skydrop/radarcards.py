@@ -288,7 +288,7 @@ class ListCard:
         def sel(style):
             if isinstance(style, tuple) and style and style[0] == "rgb":
                 return ("rgb", style[1], hilite, style[3] if len(style) > 3 else "")
-            return seldim if style in ("dim", "faint", "label", "btndis", "box") else "sel"
+            return seldim if style in ("dim", "faint", "label", "btndis", "chipna", "box") else "sel"
 
         def pad(line, style):
             used = sum(len(t) for t, _s in line)
@@ -1538,9 +1538,8 @@ class KeysCard(ListCard):
         app = self.app
         layout = str(app.cfg.get("radar_keys") or "skydrop").lower()
         mine = self.mine()
-        edge = (" ", " ") if app.ascii else ("\u258f", "\u2595")     # boxed, like the toolbox's choices
-        out = [{"cells": [("  Layout: ", "label"), (edge[0] + "skydrop" + edge[1], "boxsel" if layout != "wasd" else "boxopt"),
-                          (" ", "text"), (edge[0] + "WASD" + edge[1], "boxsel" if layout == "wasd" else "boxopt"),
+        out = [{"cells": [("  Layout: ", "label"), (" skydrop ", "chipsel" if layout != "wasd" else "chipopt"),
+                          (" ", "text"), (" WASD ", "chipsel" if layout == "wasd" else "chipopt"),
                           ("   W A S D pan, Q E turn, 1-0 products" if layout == "wasd" else
                            "   arrows pan, ( ) turn, + - zoom", "dim")],
                 "action": None, "find": "layout wasd skydrop"}]

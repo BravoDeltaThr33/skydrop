@@ -8,7 +8,7 @@ from collections import OrderedDict
 from . import gfx
 from .crt import CRT
 from .errlog import LOG
-from .theme import rgb_to_16, rgb_to_256
+from .theme import OUTLINED, blend, rgb_to_16, rgb_to_256
 from .util import WIDE_OK, safe_text
 
 _ATTR_CODES = {"b": "1", "d": "2", "i": "3", "u": "4", "r": "7", "o": "53"}
@@ -383,6 +383,122 @@ class _KittyLayer:
             out.append(gfx.kitty_delete_placement(old[0], self.pid(slot)))
 
 
+class Outlines:
+    """The buttons as blocks of their own (the chip* styles, theme.OUTLINED): under each, a
+    kitty picture placed below the text and over the cells' backgrounds (z=-1), see-through
+    inside a thin line in the button's own colors (its fill part of the way to its
+    lettering), its corners rounded, and round that a hair of the background around it, so
+    buttons side by side or stacked never touch. For terminals that show pictures under the
+    text (kitty, Ghostty, the window); in the rest buttons are the plain chips. One picture
+    for each look (a width, its colors), shown wherever a button has that look."""
+
+    BASE = 600              # its picture numbers (the CRT glass's start at 900, the rest at 7000)
+    MOST = 280
+    Z = -1
+
+    def __init__(self, folder="", z=False):
+        self.folder, self.z = folder, z
+        self.ids = {}       # look -> picture number, while a button shows it
+        self.free = []      # numbers the terminal holds a picture in that no button shows
+        self.placed = {}    # (y, x, cols, look) -> (picture number, placement number)
+        self.uses = {}      # picture number -> its placements on screen
+        self.next_id = self.BASE
+        self.next_pid = 1
+        self.keys = frozenset()
+        self.colors = {}    # (style, the style beside it) -> (line, gap)
+
+    def reset(self):
+        """After the terminal dropped every picture (the screen erased, another theme): none
+        shown, none held."""
+        self.ids, self.free, self.placed, self.uses, self.colors = {}, [], {}, {}, {}
+        self.next_id = self.BASE
+
+    @staticmethod
+    def styles():
+        """Every style a button is drawn in: as it is, inside a card, on a table's stripe."""
+        return frozenset(k for name in OUTLINED for k in (name, ("onpanel", name), ("stripe", name)))
+
+    def find(self, canvas):
+        """[(y, x, cols, style, the style beside it)]: each run of cells in a button's style."""
+        keys = self.keys or self.styles()
+        self.keys = keys
+        out, W = [], canvas.w
+        for y in range(canvas.h):
+            row = canvas.styles[y]
+            if keys.isdisjoint(row):
+                continue
+            x = 0
+            while x < W:
+                st = row[x]
+                if st not in keys:
+                    x += 1
+                    continue
+                end = x + 1
+                while end < W and row[end] == st:
+                    end += 1
+                beside = row[x - 1] if x > 0 else row[end] if end < W else "text"
+                out.append((y, x, end - x, st, beside))
+                x = end
+        return out
+
+    def look(self, theme, style, beside, page_known):
+        hit = self.colors.get((style, beside))
+        if hit is None:
+            name = style[1] if isinstance(style, tuple) else style
+            fg, bg = theme.spec(style)[:2]
+            line = blend(bg, fg, OUTLINED.get(name, 0.45))
+            gap = tuple(theme.spec(beside)[1])
+            if theme.default_bg and not page_known and gap == tuple(theme.pal["bg"]):
+                gap = None          # the terminal's own background, its color unknown: left alone
+            hit = self.colors[(style, beside)] = (tuple(line), gap)
+            if len(self.colors) > 400:
+                self.colors.clear()
+        return hit
+
+    def update(self, canvas, theme, cell, out, page_known=True):
+        """Place, move and take away the outlines to match the buttons on `canvas` (None:
+        none)."""
+        cw, ch = cell
+        want = {}
+        if canvas is not None and cw > 0 and ch > 0:
+            for y, x, cols, style, beside in self.find(canvas):
+                line, gap = self.look(theme, style, beside, page_known)
+                want[(y, x, cols, (cols, line, gap, cw, ch))] = True
+        gone = [k for k in self.placed if k not in want]
+        for key in want:
+            if key in self.placed:
+                continue
+            y, x, cols, look = key
+            iid = self.ids.get(look)
+            if iid is None:
+                n, line, gap = look[:3]
+                t = max(1, round(ch / 24))          # a pixel wide on cells up to 35 pixels tall
+                img = gfx.outline_picture(n * cw, ch, line, gap, t, max(2, round(ch * 0.22)))
+                if img is None:
+                    continue
+                if self.free:
+                    iid = self.free.pop()
+                elif self.next_id < self.BASE + self.MOST:
+                    iid, self.next_id = self.next_id, self.next_id + 1
+                else:
+                    continue
+                out.append(gfx.kitty_transmit(iid, img, self.folder, self.z))
+                self.ids[look] = iid
+            pid, self.next_pid = self.next_pid, self.next_pid + 1
+            out.append(f"\x1b[{y + 1};{x + 1}H")
+            out.append(gfx.kitty_place(iid, pid, cols, 1, self.Z))
+            self.placed[key] = (iid, pid)
+            self.uses[iid] = self.uses.get(iid, 0) + 1
+        for key in gone:            # after the new ones, so a look that moved keeps its picture
+            iid, pid = self.placed.pop(key)
+            out.append(gfx.kitty_delete_placement(iid, pid))
+            self.uses[iid] -= 1
+            if not self.uses[iid]:
+                del self.uses[iid]
+                self.ids.pop(key[3], None)
+                self.free.append(iid)
+
+
 class _SixelLayer:
     """Pictures drawn into the cells under them (sixel): text written there later takes
     their place, so each is drawn again whenever it may have been overwritten."""
@@ -482,6 +598,7 @@ class Renderer:
         self.sgr_cache = {}
         self.sgr_crt = False
         self.kitty = _KittyLayer(getattr(term, "caps", None)) if graphics == "kitty" else None
+        self.outlines = self._outlines()
         self.sixel = _cell_layer(graphics)     # sixel or iTerm2 pictures
         self.frames = 0
         self.last_present = 0.0
@@ -503,6 +620,7 @@ class Renderer:
                 self.crt.lost()
             self.graphics = graphics
             self.kitty = _KittyLayer(getattr(self.term, "caps", None)) if graphics == "kitty" else None
+            self.outlines = self._outlines()
             self.sixel = _cell_layer(graphics)
         if cfg is not None:
             self.crt_cfg = cfg
@@ -510,6 +628,13 @@ class Renderer:
             self.crt.configure(self.crt_cfg, self.theme, self.graphics, self.color_mode)
         self.sgr_cache = {}
         self.invalidate()
+
+    def _outlines(self):
+        """The buttons' outlines, where the terminal shows kitty pictures under the text."""
+        caps = getattr(self.term, "caps", None)
+        if self.graphics != "kitty" or not getattr(caps, "under_text", False):
+            return None
+        return Outlines(getattr(caps, "kitty_dir", "") or "", bool(getattr(caps, "kitty_z", False)))
 
     def repaint(self):
         """Draw the last frame again (the CRT's effects move on with time)."""
@@ -526,6 +651,7 @@ class Renderer:
         if self.graphics == "kitty":
             self.term.write(gfx.KITTY_CLEAR_ALL)
             self.kitty = _KittyLayer(getattr(self.term, "caps", None))
+            self.outlines = self._outlines()
             self.crt.lost()
         elif self.graphics in ("sixel", "iterm"):
             self.sixel = _cell_layer(self.graphics)
@@ -594,6 +720,8 @@ class Renderer:
                 # didn't change (the radar after a theme switch or resize) stays blank.
                 out.append(gfx.KITTY_CLEAR_ALL)
                 self.kitty.reset(images=True)
+                if self.outlines is not None:
+                    self.outlines.reset()
                 crt.lost()
             if self.sixel:
                 self.sixel.reset()
@@ -646,6 +774,18 @@ class Renderer:
                 x = run_end
         if self.kitty:
             self.kitty.update(wanted, registry, cell, out)
+            if self.outlines is not None:
+                # none under a tube (its text moves and takes its colors), nor in 256 or 16
+                # colors (the cells' colors are near the theme's, the outline's would show the gap)
+                caps = getattr(self.term, "caps", None)
+                try:
+                    self.outlines.update(None if crt.on or self.color_mode != "truecolor" else src, self.theme,
+                                         cell, out, getattr(caps, "bg_rgb", None) is not None)
+                except Exception as e:          # an outline is never worth the screen: plain chips
+                    LOG.report("outlines", "Button outlines", f"{type(e).__name__}: {e}")
+                    for iid, pid in self.outlines.placed.values():
+                        out.append(gfx.kitty_delete_placement(iid, pid))
+                    self.outlines = None
             if crt.on and crt.pictures:
                 crt.glass_frame(out, now, W, H, cell)              # the glass over the text
             elif crt.glass.any:
