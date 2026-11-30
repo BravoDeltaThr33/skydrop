@@ -461,11 +461,12 @@ class TestAhead(unittest.TestCase):
         now = time.time()
         t0 = now - now % 600 - 1800 + 30
         nexrad.list_keys(http, "https://b", "FWS", "N0B", t0)
+        first = list(http.urls)                  # two days' listings when the half hour spans midnight
+        del http.urls[:]
         nexrad.list_keys(http, "https://b", "FWS", "N0B", t0 + 400)
-        today = [u for u in http.urls if "start-after" in u]
-        self.assertEqual(today[0], today[-1])
+        self.assertEqual(http.urls, first)
         stamp = time.strftime("%H_%M_%S", time.gmtime(t0 - 30))
-        self.assertIn(stamp, today[0])
+        self.assertTrue(first and all("start-after=" in u and stamp in u for u in first))
 
 
 # ---------------------------------------------------------------------------- drawing
