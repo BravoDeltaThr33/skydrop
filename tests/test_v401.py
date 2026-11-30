@@ -381,6 +381,9 @@ class TestWindowUnderText(unittest.TestCase):
 class TestHarness(unittest.TestCase):
     def test_the_screenshots_draw_them_under_the_text(self):
         from gfxharness import GfxTerm
+        from harness import FONT
+        if not os.path.exists(FONT):
+            self.skipTest("the test terminal letters its pictures in DejaVu Sans Mono, as on Linux")
         t = GfxTerm(20, 4, "kitty", cell=(9, 18))
         self.assertTrue(t.caps.under_text)
         t.write("\x1b[48;2;0;0;160m\x1b[2J\x1b[H\x1b[38;2;255;255;255mWW")
