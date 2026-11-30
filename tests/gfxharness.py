@@ -77,6 +77,7 @@ class GfxTerm(FakeTerm):
         self.caps.kitty = mode == "kitty"
         self.caps.sixel = mode == "sixel"
         self.caps.iterm = mode == "iterm"
+        self.caps.under_text = True     # pictures placed below 0 go under the text, as in kitty and Ghostty
         self.caps.name = f"pyte + {mode} test terminal"
         self.cell = cell
         self.k_images = {}
@@ -235,6 +236,21 @@ class GfxTerm(FakeTerm):
         with self.glock:
             return self._snapshot(path, scale)
 
+    def under_pictures(self, cw, ch):
+        """The kitty pictures placed below 0 (the buttons' outlines): under the text."""
+        if self.mode != "kitty":
+            return []
+        out = []
+        for (iid, _pid), (y, x, c, r, z, crop, yoff, xoff) in sorted(self.k_place.items(), key=lambda kv: kv[1][4]):
+            pic = self.k_images.get(iid)
+            if z >= 0 or pic is None:
+                continue
+            size = (c * cw, r * ch) if c and r else pic.size
+            if pic.size != size:
+                pic = pic.resize(size, Image.BICUBIC)
+            out.append((pic.convert("RGBA"), x * cw, y * ch))
+        return out
+
     def _snapshot(self, path, scale=1):
         img = super().snapshot(path, scale)
         cw, ch = 9 * scale, 18 * scale
@@ -244,7 +260,7 @@ class GfxTerm(FakeTerm):
             for (iid, _pid), (y, x, c, r, z, crop, yoff, xoff) in sorted(self.k_place.items(),
                                                                        key=lambda kv: kv[1][4]):
                 pic = self.k_images.get(iid)
-                if pic is None:
+                if pic is None or z < 0:            # under the text: drawn with it (under_pictures)
                     continue
                 if crop:
                     sx, sy, sw, sh = crop

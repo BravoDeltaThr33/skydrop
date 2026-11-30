@@ -5,11 +5,13 @@
 
 It runs the real app, with live data for the ZIP code (Dallas, TX by default), inside a
 test terminal (tests/harness.py, tests/gfxharness.py) that understands kitty and sixel
-pictures, and saves each view as a PNG plus an index.png contact sheet and a README.txt.
+pictures, pictures under the text included, with cells the size of the PNGs' (9 x 18
+pixels, so pictures and the buttons' outlines are drawn for them exactly), and saves each
+view as a PNG plus an index.png contact sheet and a README.txt.
 The warnings-map picture shows a made-up severe weather day, and now-precipitation
 made-up hours of rain turning to ice and snow; both say so.
 
-Needs Linux with Pillow, pyte and the DejaVu Sans Mono font (fonts-dejavu-core).
+Needs Linux with Pillow and pyte; the lettering is skydrop's own DejaVu Sans Mono (skydrop/fonts).
 """
 
 import argparse
@@ -221,7 +223,7 @@ def main():
     base = {"graphics": "kitty", "zip": args.zip, "location_name": "", "refresh_seconds": 3600,
             "sources": {"owm": {"enabled": False}}}
     app, _term, errors = run_app(base, cols, rows, script, home=home, shots_dir=args.out,
-                                 term=GfxTerm(cols, rows, "kitty"), wait_data=40)
+                                 term=GfxTerm(cols, rows, "kitty", cell=(9, 18)), wait_data=40)
     failed = app.store.errors()
     if failed:
         print("data sources that failed while the pictures were taken (they show in the status bar):",

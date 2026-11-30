@@ -203,7 +203,7 @@ class TestPicture(unittest.TestCase):
                 if sum(abs(a - b) for a, b in zip(img.getpixel((x, y)), rgb)) < tol]
 
     def magenta(self, img):
-        """Where the (since 4.0.0 one-pixel, smoothed) magenta line shows, wholly or in part."""
+        """Where the magenta line shows, wholly or in part (its edges are smoothed)."""
         w, h = img.size
         px = img.load()
         return [(x, y) for y in range(h) for x in range(w)

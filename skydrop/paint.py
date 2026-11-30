@@ -729,6 +729,7 @@ class Painter:
         self.base = self.top = None      # see _compose
         self.base_keys = self.top_keys = ()
         self.base_churn = False
+        self.under = []                  # pictures under the text (z below 0): see _under
         self.pic_version = -1
         self.problems = []
         self.cursor = None               # (column, row, block, hollow): the cursor, when shown
@@ -970,11 +971,12 @@ class Painter:
                 self.p_chars = [[None] * cols for _ in range(rows)]
                 self.p_styles = [[None] * cols for _ in range(rows)]
                 self.shown_layers = []
+                self.under = []
                 self.pic_version = -1
                 screen.dirty = set(range(rows))
                 screen.cell = (self.cw, self.ch)
             done = set()
-            for y in sorted(screen.take_dirty()):
+            for y in sorted(screen.take_dirty() | self._under(screen)):
                 if 0 <= y < rows and self._paint_row(screen, y):
                     done.add(y)
             done = self._compose(screen, done, full)
@@ -1012,6 +1014,8 @@ class Painter:
                     and self.colors(rs[end])[1] == bgc:
                 end += 1
             img.paste(bgc, (start * cw, top, end * cw, top + ch))
+            if self.under:
+                self._lay_under(img, y, start, end)
             for xx in range(start, end):
                 c, s = rc[xx], rs[xx]
                 pc[xx], ps[xx] = c, s
@@ -1099,12 +1103,61 @@ class Painter:
             self.layers.popitem(last=False)
         return hit
 
+    def _under(self, screen):
+        """The pictures placed below 0, under the text and over the cells' backgrounds (as
+        kitty and Ghostty draw them: the buttons' outlines), bottom to top. Returns the rows
+        to draw again: where one came, went or changed."""
+        ch, width, height = self.ch, self.cols * self.cw, self.rows * self.ch
+        under = []
+        for pl in sorted(screen.placements.values(), key=lambda pl: (pl.z, pl.seq)):
+            if pl.z >= 0:
+                continue
+            got = self._layer(screen, pl)
+            if got is None:
+                continue
+            img = got[0] if got[0].mode == "RGBA" else got[0].convert("RGBA")
+            x, y = pl.col * self.cw + pl.xoff, pl.row * ch + pl.yoff
+            w, h = img.size
+            if x >= width or y >= height or x + w <= 0 or y + h <= 0:
+                continue
+            under.append(((got[2], x, y), max(0, y // ch), min(self.rows - 1, (y + h - 1) // ch), img, x, y))
+        if [u[0] for u in under] == [u[0] for u in self.under]:
+            return set()
+        before = {u[0]: (u[1], u[2]) for u in self.under}
+        after = {u[0]: (u[1], u[2]) for u in under}
+        redo = set()
+        for k, (t, b) in list(before.items()) + list(after.items()):
+            if k not in before or k not in after:
+                redo.update(range(t, b + 1))
+        if set(before) == set(after):          # the same ones, stacked another way
+            for t, b in after.values():
+                redo.update(range(t, b + 1))
+        self.under = under
+        for y in redo:                         # drawn again whole, the pictures under their text
+            if 0 <= y < self.rows:
+                self.p_chars[y] = [None] * self.cols
+        return redo
+
+    def _lay_under(self, img, y, x0, x1):
+        """The pictures under the text that cover cells x0 to x1 of row y, onto their
+        backgrounds (before their characters go on)."""
+        top, cw = y * self.ch, self.cw
+        for _k, first, last, pic, px, py in self.under:
+            if first <= y <= last:
+                bx0, bx1 = max(x0 * cw, px), min(x1 * cw, px + pic.size[0])
+                by0, by1 = max(top, py), min(top + self.ch, py + pic.size[1])
+                if bx1 > bx0 and by1 > by0:
+                    part = pic.crop((bx0 - px, by0 - py, bx1 - px, by1 - py))
+                    img.paste(part, (bx0, by0), part)
+
     def _shown(self, screen):
         """The pictures over the text, bottom to top: [(what is shown where, its top row,
         its bottom row, image, x, y, opaque)]."""
         ch, width, height = self.ch, self.cols * self.cw, self.rows * self.ch
         out = []
         for pl in sorted(screen.placements.values(), key=lambda pl: (pl.z, pl.seq)):
+            if pl.z < 0:                       # under the text: drawn with it (_under)
+                continue
             got = self._layer(screen, pl)
             if got is None:
                 continue

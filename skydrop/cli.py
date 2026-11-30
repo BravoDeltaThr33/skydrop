@@ -647,7 +647,8 @@ def main(argv=None):
         if c.kitty:
             how = ("in temporary files it reads (it runs on this computer)" if c.kitty_dir else
                    "as compressed pixels" if c.kitty_z else "as PNG")
-            print(f"Pictures:  sent {how}")
+            print(f"Pictures:  sent {how}" + ("; shown under the text too (the buttons' outlines)"
+                                              if c.under_text else ""))
         g = c.graphics_auto()
         art = (f", pictures in {'sextants' if c.art_auto() == 'sextants' else 'half blocks'}"
                if g == "blocks" else "")

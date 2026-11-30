@@ -964,6 +964,13 @@ class TestMapPieces(unittest.TestCase):
             moved = View(lat, lon, 120, 300, 200, mode=mode)
             for v in (view, moved):
                 m._basemap(v, {}, RD.Result(v), wait=20)         # the pieces are here
+            gate = threading.Event()                              # the map from them waits for the first look
+
+            def held(v, draw=m._standin_map):
+                gate.wait(10)
+                return draw(v)
+
+            m._standin_map = held
             old = RD.Result(view)
             old.frames = [(time.time(), Image.new("RGB", (view.w, view.h), (200, 0, 0)))]
             old.sig = "old"
@@ -971,6 +978,7 @@ class TestMapPieces(unittest.TestCase):
             first = m.preview(moved)                              # at once: the old picture, moved
             edge = [first.frames[0][1].getpixel((x, 100)) for x in range(230, 290)]
             self.assertEqual(len(set(edge)), 1, mode)             # the part it didn't have is plain
+            gate.set()
             until = time.time() + 10
             while (m._standin is None or m._standin[0] != moved.key()) and time.time() < until:
                 time.sleep(0.02)

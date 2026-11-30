@@ -903,9 +903,8 @@ def _line_over(img, values, scale, color, n, x0, pw, top, base, cell_h, bg):
     steps = max(2, int((xb - xa) * 2) + 1)
     xs = [xa + (xb - xa) * k / (steps - 1) for k in range(steps)]
     pts = [(x * S, Y(curve(x)) * S) for x in xs]
-    lw = max(1.0, min(1.5, cell_h * 0.05))      # a hairline: one pixel (one and a half on big cells)
-    rim = lw * 0.5                              # half as much again each side, a shade darker (or
-                                                # lighter), so it reads over the area's shade too
+    lw = max(1.5, min(2.5, cell_h * 0.1))       # about as thin as the area's own line
+    rim = max(1.0, lw * 0.3)                    # a one-pixel edge, so it reads over the shade
 
     def mask(width):
         m = gfx.Image.new("L", (w * S, h * S), 0)

@@ -225,14 +225,13 @@ STYLE_SPECS = {
     "tgonmk": ("good", "bg", "b", 10, 4, "b"),
     "tgoff": ("dim", "bg", "", 7, 4, ""),
     "tgoffmk": ("faint", "bg", "", 7, 4, ""),
-    # the same controls in the Radar tab, boxed: a thin line round each in its lettering's
-    # color (over- and underlined, with thin side lines in the cells that pad it)
-    "boxsel": ("ink", "accent_bg", "buo", 0, 3, "buo"),
-    "boxopt": ("chip_text", "chip", "uo", 14, 0, "uo"),
-    "boxact": ("key_text", "key", "buo", 0, 7, "buo"),
-    "boxna": ("faint", "bg", "uo", 8, 4, "uo"),
-    "boxon": ("chip_text", "bg", "buo", 14, 4, "buo"),     # a switch that's on: ■ and its name, bold
-    "boxoff": ("dim", "bg", "uo", 7, 4, "uo"),
+    # the same choices and keys where ui.control() draws them (the Radar tab): alike, and
+    # where the terminal shows pictures under the text each is a block of its own, a thin
+    # line round it (OUTLINED, canvas.Outlines)
+    "chipsel": ("ink", "accent_bg", "b", 0, 3, "b"),
+    "chipopt": ("chip_text", "chip", "", 14, 0, ""),
+    "chipact": ("key_text", "key", "b", 0, 7, "b"),
+    "chipna": ("faint", "bg", "", 8, 4, ""),            # one it lacks now, or can't do now
     "badgewarn": ("ink", "warn_bg", "b", 0, 3, "b"),
     "t_frigid": ("t_frigid", "bg", "b", 13, 4, "b"),
     "t_cold": ("t_cold", "bg", "b", 12, 4, "b"),
@@ -479,6 +478,12 @@ def contrast(a, b):
     """WCAG contrast ratio of two colors (1 to 21)."""
     la, lb = luminance(a), luminance(b)
     return (max(la, lb) + 0.05) / (min(la, lb) + 0.05)
+
+
+# the controls drawn as blocks of their own where the terminal shows pictures under the
+# text (canvas.Outlines): how far each one's thin outline goes from its fill toward its
+# lettering (one with no fill of its own: its lettering's color)
+OUTLINED = {"chipsel": 0.45, "chipopt": 0.45, "chipact": 0.4, "chipna": 1.0}
 
 
 def blend(a, b, t):

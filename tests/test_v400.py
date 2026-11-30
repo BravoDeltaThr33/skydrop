@@ -13,9 +13,9 @@ cells, map pieces), the next radar's newest scan fetched ahead (warm, warm_at), 
 checks that wait for the map to rest, late storm cells, every place name from one download
 (load_place_index) and the startup preload (preload, Settings > Radar > Map > Preload).
 
-Outlined controls (ui.control's boxes, grids with a width per column, the overline in the
-renderer and the Windows window), the map's focal point on the radar shown (RadarManager.focus,
-_draw_home, the marker) and the humidity hairline."""
+The overline in the Windows window, and the map's focal point on the radar shown
+(RadarManager.focus, _draw_home, the marker). 4.0.0's boxed controls and humidity hairline
+gave way to 4.0.1's outlined buttons and the 3.20 line again (test_v401)."""
 
 import base64
 import json
@@ -1218,47 +1218,10 @@ class TestFarMoves(unittest.TestCase):
                 self.assertEqual(calls, [])
 
 
-# ---------------------------------------------------------------------------- outlined controls
-class Out:
-    def __init__(self):
-        self.writes = []
-
-    def write(self, s):
-        self.writes.append(s)
-
-    def flush(self):
-        pass
-
-
-class TestOutlines(unittest.TestCase):
-    KINDS = (("sel", "boxsel"), ("opt", "boxopt"), ("na", "boxna"), ("act", "boxact"), ("on", "boxon"),
-             ("off", "boxoff"))
-
-    def test_every_control_is_boxed(self):
-        for kind, style in self.KINDS:
-            (text, sty), = ui.control("REF", kind)          # one piece, one color: the lines round it meet
-            self.assertEqual(sty, style)
-            self.assertTrue(text.startswith("\u258f") and text.endswith("\u2595"), text)
-            (atext, _asty), = ui.control("REF", kind, ascii_only=True)
-            # as wide in ASCII, the sides left out (a switch's [x] takes two more than its ■)
-            self.assertEqual(len(atext), len(text) + (2 if kind in ("on", "off") else 0))
-            self.assertTrue(atext.isascii() and atext[0] == atext[-1] == " ", atext)
-            for name in T.THEMES:
-                _fg, _bg, attrs, _f16, _b16, a16 = T.Theme(name).spec(style)
-                self.assertTrue(set("uo") <= set(attrs) and set("uo") <= set(a16), (name, style))
-        self.assertEqual(ui.control("Smooth", "on")[0][0], "\u258f■ Smooth\u2595")
-        self.assertEqual(ui.control("Smooth", "off", ascii_only=True)[0][0], " [ ] Smooth ")
-        self.assertEqual(ui.control("90%", "val"), [("90%", "btnval")])      # values and captions aren't
-        self.assertEqual(ui.control("Speed", "lbl"), [("Speed", "btnlbl")])
-
-    def test_the_renderer_overlines(self):
-        from skydrop.canvas import Renderer
-        for mode in ("truecolor", "256", "16"):
-            r = Renderer(Out(), T.Theme("midnight"), mode, "blocks")
-            codes = r.sgr("boxopt")[2:-1].split(";")
-            self.assertIn("4", codes)
-            self.assertIn("53", codes)
-            self.assertNotIn("53", r.sgr("btnopt")[2:-1].split(";"))       # Settings' keys stay as they were
+# ---------------------------------------------------------------------------- overline in the window
+class TestOverline(unittest.TestCase):
+    """4.0.0 drew the Radar tab's controls with lines over and under them; 4.0.1 took those
+    away (see test_v401), but the window still draws an overline as a terminal does."""
 
     def test_the_window_draws_it(self):
         from skydrop import paint, vt
@@ -1275,42 +1238,6 @@ class TestOutlines(unittest.TestCase):
         self.assertEqual(img.getpixel((cw // 2, ch // 2)), (0, 0, 160))
         self.assertTrue(any(img.getpixel((cw // 2, y)) == (255, 255, 0) for y in range(ch // 2, ch)))  # and under
         self.assertEqual(img.getpixel((cw * 3 + cw // 2, 0)), (0, 0, 160))   # not past the text
-
-    def test_switches_line_up_in_columns_as_wide_as_they_need(self):
-        lay = ["Tracks", "Past", "Forecast", "Warnings", "Cities", "Temps", "Range", "Sites", "Markers", "Placefiles"]
-        lines, hits = ui.buttons([(lab, "on" if k % 4 else "off", f"t:{lab}") for k, lab in enumerate(lay)], 43,
-                                 grid=3)
-        self.assertEqual(len(lines), 4)                     # three across, as before the boxes
-        self.assertTrue(all(seglen(ln) <= 43 for ln in lines))
-        spans = {}
-        for _r, x0, x1, _a in hits:
-            spans.setdefault(x0, set()).add(x1 - x0)
-        self.assertEqual(len(spans), 3)
-        self.assertTrue(all(len(w) == 1 for w in spans.values()), spans)   # a column's boxes: one width
-        self.assertEqual(sorted(w for ws in spans.values() for w in ws), [10, 12, 14])
-        for row in lines:                                   # one cell between boxes
-            text = text_of(row)
-            self.assertNotIn("\u2595\u258f", text)
-        chips, chit = ui.buttons([(k, "opt", k) for k in ("REF", "VEL", "SRM", "SW", "CC")], 43, grid=4)
-        self.assertEqual(text_of(chips[0]).split()[:3], ["\u258fREF\u2595", "\u258fVEL\u2595", "\u258fSRM\u2595"])
-        self.assertEqual({x1 - x0 for _r, x0, x1, _a in chit}, {5})      # chips: one width, labels centered
-        self.assertEqual(text_of(chips[1]).strip(), "\u258f CC\u2595")
-
-    def test_the_toolbox_and_the_loop_keys(self):
-        app = FakeApp()
-        out, hits = toolbox(app)
-        boxed = [text_of(out[r])[x0:x1] for r, x0, x1, a in hits if not a.startswith("fold:") and a != "site:menu"]
-        self.assertTrue(boxed)
-        self.assertTrue(all(b[0] == "\u258f" and b[-1] == "\u2595" for b in boxed), boxed)
-        self.assertIn("KFWS", [text_of(out[r])[x0:x1] for r, x0, x1, a in hits if a == "site:menu"])   # a value
-        line, keys = screens2.timeline_line(app, None, 120, 30)
-        texts = [text_of(line)[x0:x1] for _r, x0, x1, _a in keys]
-        self.assertEqual([t.strip("\u258f\u2595") for t in texts], ["|◀", "◀", "▶", "▶", "▶|"])
-        styles = {sty for _t, sty in line}
-        self.assertTrue({"boxact"} <= styles and "btnact" not in styles)
-        app.radar_state["playing"] = True
-        line, keys = screens2.timeline_line(app, None, 120, 30)
-        self.assertIn("boxsel", {sty for _t, sty in line})
 
 
 # ---------------------------------------------------------------------------- the focal point
@@ -1399,23 +1326,6 @@ class TestFocalPoint(unittest.TestCase):
         self.assertEqual(RD.LAYER_NAMES["home"], "Focal point, rings and ZIP outline")
         self.assertIn("radar shown", radarcards.LAYER_HELP["home"])
         self.assertTrue(any("roams" in text for _t, rows in guide.RADAR_GUIDE for _l, text in rows))
-
-
-# ---------------------------------------------------------------------------- the humidity hairline
-class TestHairline(unittest.TestCase):
-    def test_one_pixel_and_a_thin_edge(self):
-        bg = (90, 90, 90)
-        img = Image.new("RGB", (240, 100), bg)
-        out = charts._line_over(img, [50.0] * 12, (0.0, 100.0), lambda v: (255, 40, 40), 12, 0, 240, 10, 90, 20, bg)
-        for x in (5, 60, 120, 200):
-            touched = [y for y in range(100) if sum(abs(a - b) for a, b in zip(out.getpixel((x, y)), bg)) > 24]
-            colored = [y for y in range(100) if out.getpixel((x, y))[0] > 160]
-            self.assertTrue(1 <= len(colored) <= 2, (x, colored))
-            self.assertLessEqual(len(touched), 3, (x, touched))     # 3.19 drew it 4 to 5 pixels thick
-        big = charts._line_over(Image.new("RGB", (480, 200), bg), [50.0] * 12, (0.0, 100.0),
-                                lambda v: (255, 40, 40), 12, 0, 480, 20, 180, 40, bg)
-        colored = [y for y in range(200) if big.getpixel((240, y))[0] > 160]
-        self.assertTrue(1 <= len(colored) <= 2, colored)            # one and a half on big cells
 
 
 if __name__ == "__main__":

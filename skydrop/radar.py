@@ -337,6 +337,7 @@ class Result:
         self.warn_src = {}        # {list, timed}: the warnings drawn
         self.north = None         # the north arrow's box on a turned map
         self.preview = False      # a moved older picture standing in while this one is drawn
+        self.unfilled = False     # (a preview) its empty edge awaits the map from pieces here
         self.empty = False        # no radar scans to show: the map alone (the last note says why)
         self.stamp_box = None     # the time card's box (pixels)
         self.attrib_box = None    # the map credit's box (pixels)
@@ -805,7 +806,17 @@ class RadarManager:
             return hit[1]
         p = self._compose_preview(view)
         if p is not None:
-            self._preview = (key, p)
+            with self.lock:
+                st = self._standin
+                late = p.unfilled and st is not None and st[0] == key
+                if not late:
+                    self._preview = (key, p)
+            if late:
+                # the map from pieces came while this was drawn, too soon to fill the kept
+                # picture: fill it now, or it would stay unfilled
+                p = self._compose_preview(view, st) or p
+                with self.lock:
+                    self._preview = (key, p)
         return p
 
     def _compose_preview(self, view, standin=None):
@@ -823,7 +834,7 @@ class RadarManager:
             return view.merc_to_px(*ov.px_to_merc(px, py))
 
         p = copy.copy(old)
-        p.view, p.preview, p.built_at = view, True, 0.0
+        p.view, p.preview, p.built_at, p.unfilled = view, True, 0.0, False
         idx = max(0, min(len(old.frames) - 1, getattr(old, "shown", len(old.frames) - 1)))
         t, img = old.frames[idx]
         smooth = view.mode == "pixels"
@@ -843,6 +854,7 @@ class RadarManager:
                 frame = gfx.Image.composite(frame.convert("RGB"), st[1].convert("RGB"), cover)
                 filled = True
             else:
+                p.unfilled = True
                 self._want_standin(view)
         p.base = view.turn(old.base, ov, False, fill=view.mapcolors[1]) if old.base is not None else None
         p.l3_frames = old.l3_frames[idx:idx + 1] if old.l3_frames else []

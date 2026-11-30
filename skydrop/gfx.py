@@ -285,6 +285,43 @@ def mesh_transform(img, size, mesh, resample, qs=None):
     return img.transform(size, MESH, mesh, resample)
 
 
+def outline_picture(w, h, line, gap=None, width=1, radius=4):
+    """A button's outline, to lie under its text (canvas.Outlines): a w x h picture,
+    see-through inside a line `width` pixels wide in the color `line`, its corners rounded
+    by `radius` pixels, and round it `width` pixels of `gap` (the background around the
+    button; None: see-through), so the button stands apart from whatever is next to it.
+    Drawn 4x over and shrunk: smooth corners. None without Pillow or room for it."""
+    if not HAVE_PIL or w < 4 * width + 2 or h < 4 * width + 2:
+        return None
+    S = 4
+
+    def cover(inset, r):
+        m = Image.new("L", (w * S, h * S), 0)
+        box = [inset * S, inset * S, (w - inset) * S - 1, (h - inset) * S - 1]
+        draw = ImageDraw.Draw(m)
+        try:
+            draw.rounded_rectangle(box, radius=max(0, r) * S, fill=255)
+        except AttributeError:                  # Pillow before 8.2: square corners
+            draw.rectangle(box, fill=255)
+        return m.resize((w, h), BOX)
+
+    outer, inner = cover(width, radius).tobytes(), cover(2 * width, radius - width).tobytes()
+    px = bytearray(4 * w * h)
+    k = 0
+    for o, i in zip(outer, inner):
+        ring = o - i if o > i else 0
+        if gap is None:
+            px[k:k + 4] = bytes((line[0], line[1], line[2], ring))
+        elif i < 255:                           # the line and the gap round it: all but the inside
+            a = 255 - i
+            t = ring / a
+            px[k:k + 4] = bytes((int(gap[0] + (line[0] - gap[0]) * t + 0.5),
+                                 int(gap[1] + (line[1] - gap[1]) * t + 0.5),
+                                 int(gap[2] + (line[2] - gap[2]) * t + 0.5), a))
+        k += 4
+    return Image.frombytes("RGBA", (w, h), bytes(px))
+
+
 def png_bytes(img, level=1):
     buf = io.BytesIO()
     img.save(buf, format="PNG", compress_level=level)
@@ -380,8 +417,11 @@ def kitty_sweep(now=None, age=20.0):
     _kitty_files[:] = keep
 
 
-def kitty_place(image_id, placement_id, cols, rows):
-    return f"\x1b_Ga=p,i={image_id},p={placement_id},c={cols},r={rows},C=1,q=2\x1b\\"
+def kitty_place(image_id, placement_id, cols, rows, z=0):
+    """Show a picture the terminal holds over `cols` x `rows` cells from the cursor; z below
+    0 puts it under the text (over the cells' backgrounds)."""
+    under = f",z={z}" if z else ""
+    return f"\x1b_Ga=p,i={image_id},p={placement_id},c={cols},r={rows}{under},C=1,q=2\x1b\\"
 
 
 def kitty_delete_placement(image_id, placement_id):
