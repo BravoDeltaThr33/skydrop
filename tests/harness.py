@@ -19,8 +19,10 @@ pyte.graphics.TEXT.setdefault(55, "-strikethrough")
 
 from skydrop.term import Caps  # noqa: E402
 
-FONT = "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf"
-FONTB = "/usr/share/fonts/truetype/dejavu/DejaVuSansMono-Bold.ttf"
+# skydrop's own copies (the same files as Linux's fonts-dejavu-core), so pictures can be
+# drawn on any system
+FONT = os.path.join(os.path.dirname(HERE), "skydrop", "fonts", "DejaVuSansMono.ttf")
+FONTB = os.path.join(os.path.dirname(HERE), "skydrop", "fonts", "DejaVuSansMono-Bold.ttf")
 
 NAMED = {"black": (0, 0, 0), "red": (205, 0, 0), "green": (0, 205, 0), "brown": (205, 205, 0),
          "blue": (0, 0, 238), "magenta": (205, 0, 205), "cyan": (0, 205, 205), "white": (229, 229, 229),

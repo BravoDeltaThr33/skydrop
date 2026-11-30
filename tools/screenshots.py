@@ -11,7 +11,7 @@ view as a PNG plus an index.png contact sheet and a README.txt.
 The warnings-map picture shows a made-up severe weather day, and now-precipitation
 made-up hours of rain turning to ice and snow; both say so.
 
-Needs Linux with Pillow, pyte and the DejaVu Sans Mono font (fonts-dejavu-core).
+Needs Linux with Pillow and pyte; the lettering is skydrop's own DejaVu Sans Mono (skydrop/fonts).
 """
 
 import argparse
