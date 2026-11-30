@@ -850,7 +850,7 @@ class RadarManager:
         p.temps = [(*move(x, y), tc, sid) for x, y, tc, sid in old.temps]
         p.marks = [(*move(x, y), ch, rgb, lab) for x, y, ch, rgb, lab in old.marks if lab != "N"]
         p.site_marks = [(sid, *move(x, y)) for sid, x, y in old.site_marks]
-        p.marker = view.to_px(*view.home)
+        p.marker = view.to_px(*self.focus(view))
         p.warn_boxes, p.hover, p.warn_hits, p.north = [], [], {}, None
         p.patches, p.stamp_box, p.attrib_box = [], None, None
         if ov.site != view.site:
@@ -1051,6 +1051,7 @@ class RadarManager:
         late = None
         try:
             res = Result(view)
+            res.marker = view.to_px(*self.focus(view))
             res.gone = lambda: self._gone(key, kind)
             cfg = self.cfg()
             tables = cfg.get("radar_tables") if isinstance(cfg.get("radar_tables"), dict) else {}
@@ -1447,10 +1448,27 @@ class RadarManager:
                 if mo and mo.get("lat") is not None:
                     self._motion_arrow(d, view, mo, a.get("rgb") or (255, 255, 255))
 
+    def focus(self, view, res=None):
+        """The map's focal point, (lat, lon): on a site radar the radar shown (the one picked,
+        or the one the map roamed to), so the marker and its rings move on with it; on the
+        national mosaic and the small maps, home."""
+        if view.source == "site" and view.site and not view.mini:
+            st = self.site_info(view.site)
+            try:
+                return float(st["lat"]), float(st["lon"])
+            except (KeyError, TypeError, ValueError):
+                pass
+            l3 = res.l3_frames[-1] if res is not None and res.l3_frames else None
+            if l3 is not None and getattr(l3, "lat", None) is not None:
+                return float(l3.lat), float(l3.lon)     # a radar the list lacks (an opened file's)
+        return view.home
+
     def _draw_home(self, d, view, snap, res, pix, lw):
-        """Rings around home and its ZIP code's outline."""
-        mx, my = view.to_px(*view.home)
-        if not view.mini and pix:
+        """The focal point (see focus()) with rings around it, and home's ZIP code outline.
+        The rings are left out when the Range layer draws the radar's own."""
+        mx, my = view.to_px(*self.focus(view, res))
+        ranged = self._wanted(view, "range") and view.shows("range") and bool(res.l3_frames)
+        if not view.mini and pix and not ranged:
             span = view.span_mi
             ring = next((r for r in (5, 10, 25, 50, 100, 200, 400) if r >= span / 6), 400)
             for k in (1, 2, 3):
@@ -3637,7 +3655,7 @@ LAYER_NAMES = {"radar": "Radar", "wire": "Bin outlines", "warn:TO": "Tornado war
                "warn:EW": "Extreme wind warnings", "warn:SV": "Severe thunderstorm warnings",
                "warn:FF": "Flash flood warnings", "warn:SQ": "Snow squall warnings",
                "warn:MA": "Special marine warnings", "warn:DS": "Dust storm warnings", "watches": "Watches",
-               "home": "Home and ZIP outline", "labels": "City names and temperatures", "range": "Range rings",
+               "home": "Focal point, rings and ZIP outline", "labels": "City names and temperatures", "range": "Range rings",
                "tracks": "Storm tracks and symbols", "sites": "Radar sites", "markers": "Markers",
                "legend": "Color legend", "map": "Map background", "compass": "North arrow"}
 

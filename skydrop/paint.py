@@ -1016,7 +1016,7 @@ class Painter:
                 c, s = rc[xx], rs[xx]
                 pc[xx], ps[xx] = c, s
                 if c in (" ", "") or s[2] & vt.INVISIBLE:
-                    if s[2] & (vt.UNDERLINE | vt.STRIKE) and c == " ":
+                    if s[2] & (vt.UNDERLINE | vt.STRIKE | vt.OVERLINE) and c == " ":
                         self._lines(img, xx, top, 1, s)
                     continue
                 cells = 2 if xx + 1 < cols and rc[xx + 1] == "" else 1
@@ -1029,7 +1029,7 @@ class Painter:
                     img.paste(g, box, g)
                 else:
                     img.paste(fg, box, g)
-                if s[2] & (vt.UNDERLINE | vt.STRIKE):
+                if s[2] & (vt.UNDERLINE | vt.STRIKE | vt.OVERLINE):
                     self._lines(img, xx, top, cells, s)
             changed = True
             x = end
@@ -1044,6 +1044,8 @@ class Painter:
         if style[2] & vt.STRIKE:
             y = top + self.strike_y
             img.paste(fg, (x0, y, x1, y + self.strike_line))
+        if style[2] & vt.OVERLINE:                  # along the top of the cell, as Ghostty draws it
+            img.paste(fg, (x0, top, x1, top + self.line))
 
     # -- the pictures --------------------------------------------------------------------
     # The frame is the text with the pictures over it, bottom to top (z, then the order

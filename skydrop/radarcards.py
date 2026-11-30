@@ -552,7 +552,8 @@ LAYER_HELP = {
     "radar": "The radar colors themselves. Layers above it draw over the echoes.",
     "wire": "Thin outlines around each radar bin once a bin is 6 pixels or more across (site radar, pictures).",
     "watches": "Tornado and severe thunderstorm watches, with each one's motion.",
-    "home": "The rings around home, the ZIP code's outline and the home marker.",
+    "home": "The orange marker and the rings around it (the radar shown on site radar, home on the mosaic) "
+            "and your ZIP code's outline.",
     "labels": "City names and station temperatures (the toolbox has a switch for each).",
     "range": "Rings every 50 km (about 30 miles) around the radar shown.",
     "tracks": "Storm tracks, hail, mesocyclone and tornado vortex symbols from the radar's own algorithms.",
@@ -1537,8 +1538,9 @@ class KeysCard(ListCard):
         app = self.app
         layout = str(app.cfg.get("radar_keys") or "skydrop").lower()
         mine = self.mine()
-        out = [{"cells": [("  Layout: ", "label"), ("skydrop", "btnsel" if layout != "wasd" else "btnopt"), (" ", "text"),
-                          ("WASD", "btnsel" if layout == "wasd" else "btnopt"),
+        edge = (" ", " ") if app.ascii else ("\u258f", "\u2595")     # boxed, like the toolbox's choices
+        out = [{"cells": [("  Layout: ", "label"), (edge[0] + "skydrop" + edge[1], "boxsel" if layout != "wasd" else "boxopt"),
+                          (" ", "text"), (edge[0] + "WASD" + edge[1], "boxsel" if layout == "wasd" else "boxopt"),
                           ("   W A S D pan, Q E turn, 1-0 products" if layout == "wasd" else
                            "   arrows pan, ( ) turn, + - zoom", "dim")],
                 "action": None, "find": "layout wasd skydrop"}]

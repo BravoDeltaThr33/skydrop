@@ -504,16 +504,14 @@ def timeline_line(v, res, width, row):
         x += len(text)
 
     play = st.get("playing")
-    add("|◀ " if not asc else "|< ", "btnact", "time:begin")
-    add(" ", "text")
-    add("◀ " if not asc else "< ", "btnact", "time:back")
-    add(" ", "text")
-    add((" ❚❚ " if not asc else " || ") if play else (" ▶ " if not asc else " > "), "btnsel" if play else "btnact",
-        "time:play")
-    add(" ", "text")
-    add(" ▶" if not asc else " >", "btnact", "time:next")
-    add(" ", "text")
-    add(" ▶|" if not asc else " >|", "btnact", "time:end")
+    keys = (("|◀" if not asc else "|<", "act", "time:begin"), ("◀" if not asc else "<", "act", "time:back"),
+            (("❚❚" if not asc else "||") if play else ("▶" if not asc else ">"), "sel" if play else "act", "time:play"),
+            ("▶" if not asc else ">", "act", "time:next"), ("▶|" if not asc else ">|", "act", "time:end"))
+    for k, (label, kind, action) in enumerate(keys):
+        if k:
+            add(" ", "text")
+        (text, style), = ui.control(label, kind, asc)
+        add(text, style, action)
     add("  ", "text")
     frames = res.frames if res is not None else []
     if frames:

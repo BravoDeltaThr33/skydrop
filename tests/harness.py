@@ -12,6 +12,11 @@ sys.path.insert(0, os.path.dirname(HERE))
 import pyte  # noqa: E402
 from PIL import Image, ImageDraw, ImageFont  # noqa: E402
 
+# pyte has no overline (SGR 53, off 55): it rides on strikethrough, which the app never sends,
+# and the snapshot draws it along the top of the cell, as Ghostty does
+pyte.graphics.TEXT.setdefault(53, "+strikethrough")
+pyte.graphics.TEXT.setdefault(55, "-strikethrough")
+
 from skydrop.term import Caps  # noqa: E402
 
 FONT = "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf"
@@ -32,6 +37,7 @@ SHAPES = {
     "\U0001FB7E": [(7 / 8, 0, 1, 1), (0, 0, 1, 1 / 8)],       # right and upper one eighth
     "\U0001FB7F": [(7 / 8, 0, 1, 1), (0, 7 / 8, 1, 1)],       # right and lower one eighth
     "▌": [(0, 0, 0.5, 1)], "▖": [(0, 0.5, 0.5, 1)], "▊": [(0, 0, 0.75, 1)], "▕": [(7 / 8, 0, 1, 1)],
+    "▏": [(0, 0, 1 / 8, 1)],
     "▆": [(0, 0.25, 1, 1)],
     # the eighth blocks the area and bar charts are drawn in, as a terminal draws them
     "█": [(0, 0, 1, 1)], "▉": [(0, 0, 7 / 8, 1)], "▁": [(0, 7 / 8, 1, 1)], "▂": [(0, 6 / 8, 1, 1)],
@@ -177,6 +183,10 @@ class FakeTerm:
                             d.rectangle([x * cw, y * ch + ch // 2, (x + 1) * cw - 1, (y + 1) * ch - 1], fill=fg)
                     else:
                         d.text((x * cw, y * ch), ch_, font=fb if c.bold else f, fill=fg)
+                if c.underscore:                # one pixel (at scale 1), near the cell's foot
+                    d.rectangle([x * cw, (y + 1) * ch - 2 * scale, (x + 1) * cw - 1, (y + 1) * ch - scale - 1], fill=fg)
+                if c.strikethrough:             # the overline: along the cell's top
+                    d.rectangle([x * cw, y * ch, (x + 1) * cw - 1, y * ch + scale - 1], fill=fg)
         img.save(path)
         return img
 

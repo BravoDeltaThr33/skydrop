@@ -11,7 +11,7 @@ from .errlog import LOG
 from .theme import rgb_to_16, rgb_to_256
 from .util import WIDE_OK, safe_text
 
-_ATTR_CODES = {"b": "1", "d": "2", "i": "3", "u": "4", "r": "7"}
+_ATTR_CODES = {"b": "1", "d": "2", "i": "3", "u": "4", "r": "7", "o": "53"}
 COVERED = "\0"  # marks cells owned by a sixel image in the previous frame
 # the graphics modes that draw real pixels (the rest draw pictures in text)
 PIXEL_MODES = ("kitty", "sixel", "iterm")

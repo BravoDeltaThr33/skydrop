@@ -4,12 +4,12 @@ skydrop's **Radar screen becomes a full radar workstation**: Level 2 data, the a
 
 | System | File | Install |
 |---|---|---|
-| Debian, Ubuntu, Mint | `skydrop_3.20.0_all.deb` | `sudo apt install ./skydrop_3.20.0_all.deb` |
-| Any Linux | `skydrop-3.20.0-linux.tar.gz` | `tar xzf skydrop-3.20.0-linux.tar.gz && cd skydrop-3.20.0 && ./install.sh` |
-| macOS | `skydrop-3.20.0-macos.zip` | unzip, then `cd ~/Downloads/skydrop-3.20.0-macos && bash install.sh` |
-| Windows 10 and 11: the app | `skydrop-3.20.0-windows.exe` | download it and double-click it; nothing to install |
-| Windows 10 and 11: in a terminal | `skydrop-3.20.0-windows.zip` | Extract All, then double-click `install.cmd` |
-| Screenshots | `skydrop-3.20.0-screenshots.zip` | every screen, theme, CRT phosphor and drawing mode, sextants included |
+| Debian, Ubuntu, Mint | `skydrop_4.0.0_all.deb` | `sudo apt install ./skydrop_4.0.0_all.deb` |
+| Any Linux | `skydrop-4.0.0-linux.tar.gz` | `tar xzf skydrop-4.0.0-linux.tar.gz && cd skydrop-4.0.0 && ./install.sh` |
+| macOS | `skydrop-4.0.0-macos.zip` | unzip, then `cd ~/Downloads/skydrop-4.0.0-macos && bash install.sh` |
+| Windows 10 and 11: the app | `skydrop-4.0.0-windows.exe` | download it and double-click it; nothing to install |
+| Windows 10 and 11: in a terminal | `skydrop-4.0.0-windows.zip` | Extract All, then double-click `install.cmd` |
+| Screenshots | `skydrop-4.0.0-screenshots.zip` | every screen, theme, CRT phosphor and drawing mode, sextants included |
 
 `SHA256SUMS.txt` has the checksums. skydrop starts with the weather for Dallas,
 TX (75201); press `z` to set your own ZIP code. No account or API key is needed.
@@ -42,7 +42,10 @@ time Windows SmartScreen may say it protected your PC: choose **More info**, the
   month.
 * **The toolbox is a stack of cards** (Radar, Product, Elevation, Loop, Map,
   Layers, Tools) with their controls lined up; a click on a card's title bar
-  rolls it up into the bar and opens it again.
+  rolls it up into the bar and opens it again. Each toggle, chip and key has a
+  thin outline in its theme's colors, so stacked controls don't run together.
+* **The map's diamond and rings mark the radar shown**, and jump to the next
+  radar when the map roams to it (home on the mosaic).
 * **The map turns**, zooms at the mouse, marks its center and copies a place;
   **panes** can stack, and each has its own product, tilt, background and
   smoothing.
@@ -55,5 +58,5 @@ time Windows SmartScreen may say it protected your PC: choose **More info**, the
 * **The tornado alarm** can take other warnings and listen at a point, your
   GPS position, a radius around the radar, a county or an NWS office's area,
   with your own sound file.
-* **Humidity** on the Now screen: a thinner line across the whole chart, violet
-  for dry air to red for humid air.
+* **Humidity** on the Now screen: a hairline across the whole chart, violet for
+  dry air to red for humid air.

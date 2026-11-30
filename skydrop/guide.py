@@ -16,7 +16,9 @@ RADAR_GUIDE = [
         ("Corner card", "radar ID, product, elevation angle and the time of the frame on screen."),
         ("Timeline", "each square is one scan in the loop; the highlighted one is on screen. 'latest' "
                      "means the newest scan; the loop replays the last few scans so you can see movement."),
-        ("Your location", "the orange diamond. The yellow outline is your ZIP code."),
+        ("◆ and rings", "the orange diamond, with rings around it, marks the radar shown on site radar and "
+                        "moves on to the next radar as the map roams; on the mosaic it marks your location. "
+                        "The yellow outline is your ZIP code."),
     ]),
     ("The toolbox", [
         ("Cards", "the sidebar is a stack of cards: Radar (which radar, or the mosaic), Product, Elevation, "

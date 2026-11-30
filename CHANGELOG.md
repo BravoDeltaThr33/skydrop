@@ -1,18 +1,33 @@
 # Changelog
 
-## 3.20.0
+## 4.0.0
 
-The Radar screen's toolbox becomes cards that roll up, the radar redraws about
-twice as fast again (in kitty and Ghostty most of all), far zooms and long drags
-keep up, what the Radar screen needs is preloaded at startup, and the Now
-screen's humidity line is thinner, reaches both edges of its chart and runs from
-cool colors for dry air to warm ones for humid air.
+The Radar screen's toolbox becomes cards that roll up, with every control in it
+outlined; the map's marker and rings follow the radar shown; the radar redraws
+about twice as fast again (in kitty and Ghostty most of all), far zooms and long
+drags keep up, what the Radar screen needs is preloaded at startup, and the Now
+screen's humidity line is a hairline that reaches both edges of its chart and
+runs from cool colors for dry air to warm ones for humid air.
 
 * **The toolbox** is a stack of cards in the order you'd reach for them: Radar
   (site radar or the mosaic, the radar and its scan), Product, Elevation, Loop,
   Map (background, opacity, smoothing, turn and panes), Layers and Tools. In
   each card the captions share a column and the controls after them line up,
   and no button sits alone on a line of its own.
+* **Outlined controls.** Each toggle, chip and key on the Radar screen (the
+  toolbox, the loop's keys under the map, the Keys card) has a thin outline in
+  the color of its lettering, so controls side by side or stacked no longer run
+  together: a thin line down each side, in the cells that pad the label, and a
+  line over and under it. A terminal that can't draw a line over text leaves the
+  outline open at the top; skydrop's own Windows window draws all of it. A
+  switch's ■ (on) or □ (off) is in the switch's own color now, not green, so the
+  outline reads as one. The Layers and Tools switches line up in columns, each
+  column as wide as its widest switch, so three still fit across.
+* **The marker follows the radar.** On a site radar the orange diamond and the
+  rings around it mark the radar shown instead of home, and jump to the next
+  radar when the map roams to it (with *Auto* on) or you pick another; the
+  rings make way for the radar's own when the Range layer is on. On the mosaic
+  and the small maps they mark home, as before. Your ZIP code's outline stays.
 * **Cards roll up.** A click on a card's title bar (its `▾`) rolls the card up
   into the bar, which then sums it up (*Product Reflectivity*, *Layers 8 of 10
   on*), and a second click opens it again. The cards under the toolbox (under
@@ -63,11 +78,13 @@ cool colors for dry air to warm ones for humid air.
   about 40 pictures, freeing an old one made kitty free every picture not on
   screen, so a playing loop showed an empty map for most of its frames (since
   3.14.0). Old pictures now hand their place to new ones instead.
-* **Humidity**: the line over the next 12 hours on the Now screen is about half
-  as thick, reaches both edges of the chart (level beyond the first and last
-  hours, as the temperature's area does), and its colors are reversed: violet
-  for the driest air, then blue, cyan, green, yellow and orange, to red for the
-  most humid. Its legend and the numbers beside it follow.
+* **Humidity**: the line over the next 12 hours on the Now screen is a
+  hairline, one pixel wide (it was about three) with a half-pixel darker edge so
+  it still reads over the temperature's shading, reaches both edges of the
+  chart (level beyond the first and last hours, as the temperature's area
+  does), and its colors are reversed: violet for the driest air, then blue,
+  cyan, green, yellow and orange, to red for the most humid. Its legend and the
+  numbers beside it follow.
 
 ## 3.19.0
 

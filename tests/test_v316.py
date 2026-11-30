@@ -45,7 +45,7 @@ class TestVersion(unittest.TestCase):
 
 
 class TestColors(unittest.TestCase):
-    # since 3.20.0 the spectrum runs cool to warm: violet for the driest air, red for the most humid
+    # since 4.0.0 the spectrum runs cool to warm: violet for the driest air, red for the most humid
     def test_the_whole_spectrum_in_order(self):
         hues = []
         for rh in range(0, 101, 5):
@@ -117,7 +117,7 @@ class TestLineCells(unittest.TestCase):
         self.assertEqual(ks, sorted(ks))
 
     def test_from_edge_to_edge(self):
-        # since 3.20.0 the line runs level out to both edges of the chart, as the area does
+        # since 4.0.0 the line runs level out to both edges of the chart, as the area does
         # (it stopped at the middle of the first hour and of the last)
         n, width = 12, 60
         cells = CO.line_cells([50] * n, (0, 100), width, 4, 21)
@@ -202,6 +202,13 @@ class TestPicture(unittest.TestCase):
         return [(x, y) for y in range(h) for x in range(w)
                 if sum(abs(a - b) for a, b in zip(img.getpixel((x, y)), rgb)) < tol]
 
+    def magenta(self, img):
+        """Where the (since 4.0.0 one-pixel, smoothed) magenta line shows, wholly or in part."""
+        w, h = img.size
+        px = img.load()
+        return [(x, y) for y in range(h) for x in range(w)
+                if px[x, y][0] - px[x, y][1] > 80 and px[x, y][2] - px[x, y][1] > 80]
+
     def test_nothing_without_it(self):
         self.assertEqual(self.image().tobytes(), self.image(line=[40] * 6).tobytes())
         self.assertEqual(self.image().tobytes(), self.image(line=[40] + [None] * 5,
@@ -209,16 +216,16 @@ class TestPicture(unittest.TestCase):
 
     def test_on_its_own_scale(self):
         img = self.image(line=[0, 20, 40, 60, 80, 100], line_color=lambda v: self.MAGENTA)
-        pts = self.where(img, self.MAGENTA)
+        pts = self.magenta(img)
         self.assertTrue(pts)
         left = [y for x, y in pts if x < 70]
         right = [y for x, y in pts if x > 530]
         self.assertGreater(min(left), 115)                             # 0%: down at the floor
         self.assertLess(max(right), 40)                                # 100%: up at the top
-        # since 3.20.0 from the chart's left edge to its right, level beyond the first and
+        # since 4.0.0 from the chart's left edge to its right, level beyond the first and
         # last hours (it ran from the first hour's middle to the last's)
         img = self.image(line=[20, 30, 40, 60, 80, 90], line_color=lambda v: self.MAGENTA)
-        xs = [x for x, _y in self.where(img, self.MAGENTA)]
+        xs = [x for x, _y in self.magenta(img)]
         self.assertLessEqual(min(xs), 1)
         self.assertGreaterEqual(max(xs), 598)
 
@@ -235,11 +242,13 @@ class TestPicture(unittest.TestCase):
     def test_edged_and_out_of_the_band(self):
         img = self.image(line=[30, 50, 70, 50, 30, 10], line_color=lambda v: self.MAGENTA, band=3,
                          bars=[(2, 1.0, (64, 206, 92), "90%")])
-        pts = self.where(img, self.MAGENTA)
+        pts = self.magenta(img)
         self.assertTrue(pts)
         self.assertLess(max(y for _x, y in pts), 140 - 3 * 20 + 3)     # stays over the band
-        dark = T.blend(self.BG, (0, 0, 0), 0.55)
-        self.assertTrue(self.where(img, dark, 12))                     # its darker edge
+        # its darker edge: the card's blue, darker, beside the line
+        darker = [(x, y) for x, y in pts for yy in (y - 1, y + 1) if 0 <= yy < 140 and
+                  sum(img.getpixel((x, yy))) < 0.85 * sum(self.BG) and img.getpixel((x, yy))[2] > img.getpixel((x, yy))[0]]
+        self.assertTrue(darker)
 
 
 class TestNow(unittest.TestCase):

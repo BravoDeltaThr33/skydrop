@@ -165,7 +165,7 @@ RENAMED = {"amber": "weatherstar", "green": "weatherstar"}
 THEMES = list(PALETTES)
 
 # name: (fg role, bg role, attrs, fg16, bg16, attrs16)
-#   attrs: b bold, d dim, i italic, u underline, r reverse
+#   attrs: b bold, d dim, i italic, u underline, o overline, r reverse
 #   16-color fallback indexes: 0 black 1 red 2 green 3 yellow 4 blue 5 magenta 6 cyan 7 white, +8 bright
 STYLE_SPECS = {
     "text": ("text", "bg", "", 7, 4, ""),
@@ -225,6 +225,14 @@ STYLE_SPECS = {
     "tgonmk": ("good", "bg", "b", 10, 4, "b"),
     "tgoff": ("dim", "bg", "", 7, 4, ""),
     "tgoffmk": ("faint", "bg", "", 7, 4, ""),
+    # the same controls in the Radar tab, boxed: a thin line round each in its lettering's
+    # color (over- and underlined, with thin side lines in the cells that pad it)
+    "boxsel": ("ink", "accent_bg", "buo", 0, 3, "buo"),
+    "boxopt": ("chip_text", "chip", "uo", 14, 0, "uo"),
+    "boxact": ("key_text", "key", "buo", 0, 7, "buo"),
+    "boxna": ("faint", "bg", "uo", 8, 4, "uo"),
+    "boxon": ("chip_text", "bg", "buo", 14, 4, "buo"),     # a switch that's on: ■ and its name, bold
+    "boxoff": ("dim", "bg", "uo", 7, 4, "uo"),
     "badgewarn": ("ink", "warn_bg", "b", 0, 3, "b"),
     "t_frigid": ("t_frigid", "bg", "b", 13, 4, "b"),
     "t_cold": ("t_cold", "bg", "b", 12, 4, "b"),

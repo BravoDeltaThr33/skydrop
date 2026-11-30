@@ -17,20 +17,30 @@ _FAMILY = {"sel": "choice", "opt": "choice", "na": "choice", "on": "switch", "of
            "val": "keys", "lbl": "keys", "dis": "keys"}
 
 
+# the kinds of control drawn in a box, and the box's sides: a thin line down the left of the
+# cell before the label and down the right of the cell after it
+BOXED = ("sel", "opt", "na", "act", "on", "off")
+EDGES = ("\u258f", "\u2595")        # ▏ ▕
+
+
 def control(label, kind, ascii_only=False):
-    """One control as [(text, style)]: see buttons()."""
+    """One control as [(text, style)]: see buttons(). Choices, keys and switches are boxed:
+    a thin line all round in the color of their lettering (thin side lines in the cells that
+    pad the label, the label's cells over- and underlined), so controls side by side or
+    stacked never run together. In ASCII the sides are left out."""
+    left, right = (" ", " ") if ascii_only else EDGES
     if kind == "sel":
-        return [(f" {label} ", "btnsel")]
+        return [(f"{left}{label}{right}", "boxsel")]
     if kind == "opt":
-        return [(f" {label} ", "btnopt")]
+        return [(f"{left}{label}{right}", "boxopt")]
     if kind == "na":      # a choice the radar doesn't have now: faint, still clickable
-        return [(f" {label} ", "btndis")]
+        return [(f"{left}{label}{right}", "boxna")]
     if kind == "on":
-        return [("[x]" if ascii_only else "■", "tgonmk"), (f" {label}", "tgon")]
+        return [(f"{left}{'[x]' if ascii_only else '■'} {label}{right}", "boxon")]
     if kind == "off":
-        return [("[ ]" if ascii_only else "□", "tgoffmk"), (f" {label}", "tgoff")]
+        return [(f"{left}{'[ ]' if ascii_only else '□'} {label}{right}", "boxoff")]
     if kind == "act":
-        return [(f" {label} ", "btnact")]
+        return [(f"{left}{label}{right}", "boxact")]
     if kind == "val":
         return [(str(label), "btnval")]
     if kind == "lbl":
@@ -48,29 +58,14 @@ def buttons(items, width, indent=2, gap=1, ascii_only=False, grid=0):
       'val' / 'lbl'  a value (bold) or a caption (dim) between keys
       'na'           a choice the radar lacks right now (faint, still clickable)
       'dis'          unavailable
-    Neighbours of the same kind sit one space apart, different kinds two, so each group
-    reads as a unit. grid=N lines the items up in N columns (the layer switches).
+    Each control but a value, caption or 'dis' is boxed (see control()). Neighbours of the
+    same kind sit one space apart, different kinds two, so each group reads as a unit.
+    grid=N lines the items up in N columns (the layer switches).
     Returns (lines, hits); hits are (row, x0, x1, action) in the lines."""
     lines, hits = [], []
-    if grid:   # chips in a grid share one width, so the columns line up like a keypad
-        chipw = max((len(str(lab)) for lab, kind, _a in items if kind in ("sel", "opt", "na", "act")), default=0)
-        items = [(str(lab).center(chipw) if kind in ("sel", "opt", "na", "act") else lab, kind, a)
-                 for lab, kind, a in items]
-    cells = [(control(label, kind, ascii_only), kind, action) for label, kind, action in items]
     if grid:
-        chips = all(kind in ("sel", "opt", "na", "act") for _s, kind, _a in cells)
-        colw = max(seglen(c[0]) for c in cells) + (1 if chips else 2) if cells else 1
-        cols = max(1, min(grid, (width - indent + 2) // colw))
-        for i in range(0, len(cells), cols):
-            row, x = [(" " * indent, "text")], indent
-            for segs, kind, action in cells[i:i + cols]:
-                w = seglen(segs)
-                if action and kind not in ("lbl", "dis"):
-                    hits.append((len(lines), x, x + w, action))
-                row += segs + [(" " * (colw - w), "text")]
-                x += colw
-            lines.append(row)
-        return lines, hits
+        return _grid(items, width, indent, ascii_only, grid)
+    cells = [(control(label, kind, ascii_only), kind, action) for label, kind, action in items]
     def spacing(prev, kind):
         if prev is None:
             return 0
@@ -105,6 +100,35 @@ def buttons(items, width, indent=2, gap=1, ascii_only=False, grid=0):
             prev = kind
     if row:
         lines.append([(" " * indent, "text")] + row)
+    return lines, hits
+
+
+def _grid(items, width, indent, ascii_only, most):
+    """buttons() in up to `most` columns, as many as fit: chips share one width, their labels
+    centered, so they line up like a keypad; switches share their column's width, so a
+    column's boxes line up and the columns take no more room than they need."""
+    chip = ("sel", "opt", "na", "act")
+    chipw = max((len(str(lab)) for lab, kind, _a in items if kind in chip), default=0)
+    items = [(str(lab).center(chipw) if kind in chip else str(lab), kind, a) for lab, kind, a in items]
+    natural = [seglen(control(lab, kind, ascii_only)) for lab, kind, _a in items]
+    gap = 1 if all(kind in BOXED for _l, kind, _a in items) else 2
+    for cols in range(max(1, most), 0, -1):
+        widths = [max(natural[j::cols], default=0) for j in range(cols)]
+        if cols == 1 or indent + sum(widths) + gap * (cols - 1) <= width:
+            break
+    lines, hits = [], []
+    for i in range(0, len(items), cols):
+        row, x = [(" " * indent, "text")], indent
+        for j, (lab, kind, action) in enumerate(items[i:i + cols]):
+            if kind in ("on", "off"):          # a switch's box as wide as its column's widest
+                lab = lab.ljust(len(lab) + widths[j] - natural[i + j])
+            segs = control(lab, kind, ascii_only)
+            w = seglen(segs)
+            if action and kind not in ("lbl", "dis"):
+                hits.append((len(lines), x, x + w, action))
+            row += segs + ([(" " * (widths[j] + gap - w), "text")] if j < cols - 1 else [])
+            x += widths[j] + gap
+        lines.append(row)
     return lines, hits
 
 
