@@ -1,5 +1,24 @@
 # Changelog
 
+## 4.0.2
+
+The Stations screen's *Last 24 hours* chart covers the whole day.
+
+* **Stations**: the chart under the station you pick shows all 24 hours, an
+  hour a bar, from 24 hours ago on the left to now on the right, with the
+  times along the bottom where they fall. At a station that reports every few
+  minutes it showed only the last 12 hours or so, because skydrop asked the
+  National Weather Service for at most 150 reports; it now gets every report
+  of the day. The last bar is the last hour, so it no longer sits empty just
+  after the clock turns over. An hour with no reports stays empty, and the
+  count beside the title is the reports in the chart.
+* **The line under the chart** keeps its parts apart (*41° to 58° · wind up to
+  15 mph · pressure +0.36 inHg*); they ran together.
+* **Now screen**: the 24-hour high and low and the 24-hour rain come from every
+  report of the last day. At a station that reports every five minutes they
+  covered only the last eight hours.
+* The screenshots archive's Stations picture retaken.
+
 ## 4.0.1
 
 The Radar screen's switches look as they did before 4.0.0, its buttons become

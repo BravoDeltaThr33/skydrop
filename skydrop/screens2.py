@@ -1054,8 +1054,11 @@ def station_detail(s, m, v, W):
         L += labeled_wrap("Raw report", o["raw"], W, lw=12, style="dim")
     hist = m.get("_hist", {}).get(s["id"])
     if hist is not None:
-        L.append(ui.section("Last 24 hours", note=f"{len(hist)} reports"))
-        L += last_day_charts(hist, F, W, time.time(), v, s.get("id") or "")
+        now = time.time()
+        start, end = last_day(now)
+        n = sum(1 for r in hist if r.get("t") is not None and start <= r["t"] < end)
+        L.append(ui.section("Last 24 hours", note=f"{n} report{'' if n == 1 else 's'}"))
+        L += last_day_charts(hist, F, W, now, v, s.get("id") or "")
         L.append([])
         for r in hist[:8]:
             L.append(clip([("  " + F.time(r["t"]).rjust(8), "label"), (F.t(r["temp"]).rjust(5), temp_style(r["temp"])),
@@ -1067,22 +1070,31 @@ def station_detail(s, m, v, W):
     return L
 
 
+def last_day(now):
+    """The 24 hours the Stations chart shows, (start, end): to the next ten-minute mark
+    after `now`, so its hour bars move on as the reports come in (they're asked for every
+    ten minutes), not at every redraw, and the last one always holds the last hour."""
+    end = (int(now) // 600 + 1) * 600
+    return end - 86400, end
+
+
 def last_day_charts(hist, F, width, now, v=None, sid=""):
-    """A station's last 24 hours as solid bar charts, an hour a bar: the temperature, the
-    strongest wind and the pressure, the hours along the bottom, the ranges in a line
-    under them. Where the terminal draws pictures, each chart's bars are one, every bar
+    """A station's last 24 hours as solid bar charts, an hour a bar, the last one ending
+    now (last_day): the temperature, the strongest wind and the pressure, the times along
+    the bottom where they fall, the ranges in a line under them. An hour without reports
+    stays empty. Where the terminal draws pictures, each chart's bars are one, every bar
     outlined in a darker shade of its color; elsewhere they're text, a sliver apart."""
-    h_now = int(now) // 3600 * 3600
-    hours = [h_now - (23 - k) * 3600 for k in range(24)]
-    bins = {h: [] for h in hours}
+    start, end = last_day(now)
+    bins = [[] for _ in range(24)]
     for r in hist:
-        if r.get("t") is not None and int(r["t"]) // 3600 * 3600 in bins:
-            bins[int(r["t"]) // 3600 * 3600].append(r)
+        t = r.get("t")
+        if t is not None and start <= t < end:
+            bins[int((t - start) // 3600)].append(r)
 
     def each(key, pick):
         out = []
-        for h in hours:
-            xs = [r[key] for r in bins[h] if r.get(key) is not None]
+        for rows in bins:
+            xs = [r[key] for r in rows if r.get(key) is not None]
             out.append(pick(xs) if xs else None)
         return out
 
@@ -1096,9 +1108,16 @@ def last_day_charts(hist, F, width, now, v=None, sid=""):
         return []
     w = width - 2
     gutter = 7
-    slot = max(1, (w - gutter) // len(hours))
-    labels = ui.time_labels(hours, F, slot, now, room=6)
+    slot = max(1, (w - gutter) // len(bins))
     pictures = v is not None and v.images.pixels and gfx.HAVE_PIL
+
+    def times():
+        """The line under the last chart: the times where they fall, Now at the end."""
+        row, at = [(" " * gutter, "text")], 0
+        for c, text in ui.span_labels(start, end, F, slot):
+            row += [(" " * (c - at), "text"), (text, "dim")]
+            at = c + len(text)
+        return row
 
     def bars(name, vals, height, lo, hi, style, tops, last):
         plot = None
@@ -1107,12 +1126,13 @@ def last_day_charts(hist, F, width, now, v=None, sid=""):
             colors = [v.theme.spec(style(x) if callable(style) else style[i] if isinstance(style, list) else style)[0]
                       if x is not None else (0, 0, 0) for i, x in enumerate(vals)]
             back = v.theme.rgb("card_bg")
-            key = f"sthist:{sid}:{name}:{hours[-1]}:{hash(tuple(vals))}:{v.theme.name}:{back}"
-            plot = v.images.block(f"sthist{name}", key, slot * len(hours), height,
+            key = f"sthist:{sid}:{name}:{end}:{hash(tuple(vals))}:{v.theme.name}:{back}"
+            plot = v.images.block(f"sthist{name}", key, slot * len(bins), height,
                                   lambda mode, pw, ph: bars_image(vals, lo, hi, colors, pw, ph, back)
                                   if mode == "pixels" else None, back=back)
-        return bar_chart(vals, w, height, lo=lo, hi=hi, style=style, tops=tops, gutter=gutter, title=name,
-                         base=last, labels=labels if last else None, plot=plot)
+        lines = bar_chart(vals, w, height, lo=lo, hi=hi, style=style, tops=tops, gutter=gutter, title=name,
+                          base=last, plot=plot)
+        return lines + [times()] if last and lines else lines
     out, notes = [], []
     for k, (name, vals) in enumerate(charts):
         last = k == len(charts) - 1
@@ -1141,7 +1161,7 @@ def last_day_charts(hist, F, width, now, v=None, sid=""):
             first_p = next(x for x in vals if x is not None)
             notes.append(f"pressure {F.press_delta(nums[-1] - first_p)}")
     out = [[("  ", "text")] + ln if ln else [] for ln in out]
-    return out + wrap("   ".join(notes), width, "dim", 2)
+    return out + wrap(" · ".join(notes), width, "dim", 2)
 
 
 def render_stations(m, v, W, H, printing=False):
