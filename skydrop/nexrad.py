@@ -39,20 +39,31 @@ class L3Error(ValueError):
 class Product:
     """A product family the radar screen can show.
 
-    tilts: one entry per elevation slot, lowest first (0.5, 0.9, 1.3, 1.8, 2.4, 3.1
-    degrees in most scan strategies); each entry lists AWIPS IDs to try in order,
-    because some slots use the super-resolution product and others the regular one."""
+    tilts: one entry per elevation slot (see SLOTS); each entry lists AWIPS IDs to
+    try in order, because some slots use the super-resolution product and others
+    the regular one.  Level 2 products have no slots: their elevations come from
+    the volume itself, and the view's tilt is the angle in tenths of a degree."""
 
-    def __init__(self, key, name, short, tilts, palette, kind="value", smooth=True, tgftp=None):
+    def __init__(self, key, name, short, tilts, palette, kind="value", smooth=True, tgftp=None, moment=None,
+                 tdwr=False):
         self.key, self.name, self.short = key, name, short
         self.tilts, self.palette, self.kind = tilts, palette, kind
         self.smooth, self.tgftp = smooth, tgftp or []
+        self.moment = moment            # Level 2 moment (REF, VEL, ...), or None for Level 3
+        self.level2 = moment is not None
+        self.tdwr = tdwr                # made by Terminal Doppler Weather Radars only
 
 
-def _six(letter, alt=None):
-    slots = ["0", "A", "1", "B", "2", "3"]
+# Elevation slots of the Level 3 product IDs (N0B, NAB, N1B ...).  Saved settings
+# use indexes 0 to 5, so the three extra low slots some radars have (X, Y, Z,
+# below 0.5 degrees) come after them here and first in SLOT_ORDER.
+SLOTS = ["0", "A", "1", "B", "2", "3", "X", "Y", "Z"]
+SLOT_ORDER = [6, 7, 8, 0, 1, 2, 3, 4, 5]
+
+
+def _slots(letter, alt=None, n=9):
     out = []
-    for slot in slots:
+    for slot in SLOTS[:n]:
         ids = [f"N{slot}{letter}"]
         if alt:
             ids.append(f"N{slot}{alt}")
@@ -60,57 +71,132 @@ def _six(letter, alt=None):
     return out
 
 
+def _six(letter, alt=None):
+    return _slots(letter, alt, 6)
+
+
+L2_TILT = 5          # Level 2 views start at 0.5 degrees (tilt is in tenths of a degree)
+
 PRODUCTS = [
-    Product("ref", "Reflectivity", "Ref", _six("B", "Q"), "ref",
+    Product("ref", "Reflectivity", "Ref", _slots("B", "Q"), "ref",
             tgftp=["DS.p94r0", "DS.p94ra", "DS.p94r1", "DS.p94rb", "DS.p94r2", "DS.p94r3"]),
-    Product("vel", "Velocity", "Vel", _six("G", "U"), "vel",
+    Product("ref8", "Reflectivity (legacy)", "Ref", _slots("Q"), "ref",
+            tgftp=["DS.p94r0", "DS.p94ra", "DS.p94r1", "DS.p94rb", "DS.p94r2", "DS.p94r3"]),
+    Product("tref", "TDWR reflectivity", "TRef", [["TZ0"], ["TZ1"], ["TZ2"]], "ref", tdwr=True),
+    Product("tzl", "TDWR long-range reflectivity", "TZL", [["TZL"]], "ref", tdwr=True),
+    Product("vel", "Velocity", "Vel", _slots("G", "U"), "vel",
             tgftp=["DS.p99v0", "DS.p99va", "DS.p99v1", "DS.p99vb", "DS.p99v2", "DS.p99v3"]),
+    Product("vel8", "Velocity (legacy)", "Vel", _slots("U"), "vel",
+            tgftp=["DS.p99v0", "DS.p99va", "DS.p99v1", "DS.p99vb", "DS.p99v2", "DS.p99v3"]),
+    Product("tvel", "TDWR velocity", "TVel", [["TV0"], ["TV1"], ["TV2"]], "vel", tdwr=True),
     Product("srv", "Storm-relative velocity", "SRV", [["N0S"], ["N1S"], ["N2S"], ["N3S"]], "vel",
             tgftp=["DS.56rm0", "DS.56rm1", "DS.56rm2", "DS.56rm3"]),
-    Product("cc", "Correlation coefficient", "CC", _six("C"), "cc",
+    Product("sw", "Spectrum width", "SW", [["NSW"]], "sw", smooth=False, tgftp=["DS.p30sw"]),
+    Product("cc", "Correlation coefficient", "CC", _slots("C"), "cc",
             tgftp=["DS.161c0", "DS.161ca", "DS.161c1", "DS.161cb", "DS.161c2", "DS.161c3"]),
-    Product("zdr", "Differential reflectivity", "ZDR", _six("X"), "zdr",
+    Product("zdr", "Differential reflectivity", "ZDR", _slots("X"), "zdr",
             tgftp=["DS.159x0", "DS.159xa", "DS.159x1", "DS.159xb", "DS.159x2", "DS.159x3"]),
-    Product("kdp", "Specific differential phase", "KDP", _six("K"), "kdp",
+    Product("kdp", "Specific differential phase", "KDP", _slots("K"), "kdp",
             tgftp=["DS.163k0", "DS.163ka", "DS.163k1", "DS.163kb", "DS.163k2", "DS.163k3"]),
-    Product("hc", "Hydrometeor classification", "HC", _six("H"), "hc", kind="class", smooth=False,
+    Product("hc", "Hydrometeor classification", "HC", _slots("H"), "hc", kind="class", smooth=False,
             tgftp=["DS.165h0", "DS.165ha", "DS.165h1", "DS.165hb", "DS.165h2", "DS.165h3"]),
     Product("hhc", "Hybrid hydrometeor class", "HHC", [["HHC"]], "hc", kind="class", smooth=False,
             tgftp=["DS.177hh"]),
     Product("et", "Echo tops", "Tops", [["EET"]], "et", tgftp=["DS.135et"]),
+    Product("et8", "Echo tops (legacy)", "Tops", [["NET"]], "et", smooth=False, tgftp=["DS.p41et"]),
     Product("vil", "Vertically integrated liquid", "VIL", [["DVL"]], "vil", tgftp=["DS.134il"]),
+    Product("vil8", "Vertically integrated liquid (legacy)", "VIL", [["NVL"]], "vil", smooth=False,
+            tgftp=["DS.57vil"]),
     Product("rate", "Rain rate", "Rate", [["DPR"]], "rate", tgftp=["DS.176pr"]),
     Product("p1h", "1-hour rainfall", "1-hr", [["DAA"]], "precip", tgftp=["DS.170aa"]),
+    Product("p3h", "3-hour rainfall", "3-hr", [["DU3"]], "precip"),
+    Product("p24", "24-hour rainfall (to 12Z)", "24-hr", [["DU6"]], "precip"),
     Product("pst", "Storm-total rainfall", "Total", [["DTA"]], "precip", tgftp=["DS.172dt"]),
     Product("cr", "Composite reflectivity", "Comp", [["NCR"]], "ref", smooth=False, tgftp=["DS.p37cr"]),
 ]
+for _key, _mom in (("l2ref", "REF"), ("l2vel", "VEL"), ("l2sw", "SW"), ("l2zdr", "ZDR"), ("l2phi", "PHI"),
+                   ("l2rho", "RHO"), ("l2cfp", "CFP")):
+    _pal = {"REF": "ref", "VEL": "vel", "SW": "sw", "ZDR": "zdr", "PHI": "phi", "RHO": "cc", "CFP": "cfp"}[_mom]
+    _name = {"REF": "Reflectivity", "VEL": "Velocity", "SW": "Spectrum width", "ZDR": "Differential reflectivity",
+             "PHI": "Differential phase", "RHO": "Correlation coefficient",
+             "CFP": "Clutter filter power removed"}[_mom]
+    PRODUCTS.append(Product(_key, f"{_name} (Level 2)", _mom, [], _pal, smooth=_mom not in ("CFP",), moment=_mom))
 PRODUCT_BY_KEY = {p.key: p for p in PRODUCTS}
+L2_PRODUCTS = [p.key for p in PRODUCTS if p.level2]
+# a Level 3 file's product code -> the product it is (an opened file says what it holds)
+PRODUCT_BY_CODE = {153: "ref", 94: "ref8", 19: "ref8", 20: "ref8", 32: "ref8", 180: "tref", 186: "tzl",
+                   154: "vel", 99: "vel8", 27: "vel8", 182: "tvel", 56: "srv", 30: "sw", 161: "cc", 159: "zdr",
+                   163: "kdp", 165: "hc", 177: "hhc", 135: "et", 41: "et8", 134: "vil", 57: "vil8", 176: "rate",
+                   170: "p1h", 173: "p3h", 172: "pst", 37: "cr", 38: "cr"}
+# the Level 2 moment closest to a Level 3 product (an opened Level 2 file shows it)
+L2_OF = {"ref": "l2ref", "ref8": "l2ref", "tref": "l2ref", "tzl": "l2ref", "cr": "l2ref", "vel": "l2vel",
+         "vel8": "l2vel", "tvel": "l2vel", "srv": "l2vel", "sw": "l2sw", "zdr": "l2zdr", "cc": "l2rho",
+         "kdp": "l2phi"}
 
-# Level 3 categories as Supercell Wx groups them; the first product is the default.
+# Level 3 categories in toolbox order; the first product is the default.
 CATEGORIES = [
-    ("REF", "Reflectivity", ["ref", "cr"]),
-    ("VEL", "Velocity", ["vel"]),
+    ("REF", "Reflectivity", ["ref", "ref8", "tref", "tzl", "cr"]),
+    ("VEL", "Velocity", ["vel", "vel8", "tvel"]),
     ("SRM", "Storm-relative motion", ["srv"]),
+    ("SW", "Spectrum width", ["sw"]),
     ("CC", "Correlation coefficient", ["cc"]),
     ("ZDR", "Differential reflectivity", ["zdr"]),
     ("KDP", "Specific differential phase", ["kdp"]),
     ("HC", "Hydrometeor classification", ["hc", "hhc"]),
-    ("VIL", "Vertically integrated liquid", ["vil"]),
-    ("ET", "Echo tops", ["et"]),
-    ("ACC", "Precipitation", ["rate", "p1h", "pst"]),
+    ("VIL", "Vertically integrated liquid", ["vil", "vil8"]),
+    ("ET", "Echo tops", ["et", "et8"]),
+    ("ACC", "Precipitation", ["rate", "p1h", "p3h", "p24", "pst"]),
 ]
-VARIANT_NAMES = {"ref": "Base", "cr": "Composite", "hc": "Base", "hhc": "Hybrid", "rate": "Rate",
-                 "p1h": "1-hour", "pst": "Storm total"}
+VARIANT_NAMES = {"ref": "Super-res", "ref8": "Legacy", "tref": "TDWR", "tzl": "TDWR long range", "cr": "Composite",
+                 "vel": "Super-res", "vel8": "Legacy", "tvel": "TDWR", "hc": "Base", "hhc": "Hybrid",
+                 "vil": "Digital", "vil8": "Legacy", "et": "Enhanced", "et8": "Legacy", "rate": "Rate",
+                 "p1h": "1-hour", "p3h": "3-hour", "p24": "24-hour", "pst": "Storm total"}
 
 
 def category_of(key):
     for cat in CATEGORIES:
         if key in cat[2]:
             return cat
+    prod = PRODUCT_BY_KEY.get(key)
+    if prod is not None and prod.level2:
+        return ("L2", "Level 2", L2_PRODUCTS)
     return CATEGORIES[0]
 
 
-TILT_NAMES = ["0.5°", "0.9°", "1.3°", "1.8°", "2.4°", "3.1°"]   # typical; the file says the real angle
+# typical angles of the slots; the file says the real angle
+TILT_NAMES = ["0.5°", "0.9°", "1.3°", "1.8°", "2.4°", "3.1°", "X", "Y", "Z"]
+
+
+def tilt_label(prod, tilt):
+    """Short label for a view's elevation: '0.5°' (or the slot letter for low extra slots)."""
+    if prod is not None and prod.level2:
+        return f"{tilt / 10.0:.1f}°"
+    if prod is not None and prod.tdwr:
+        return f"#{tilt + 1}"
+    return TILT_NAMES[tilt] if 0 <= tilt < len(TILT_NAMES) else f"#{tilt + 1}"
+
+
+def tilt_to_l2(prod, tilt):
+    """A Level 3 slot index -> a Level 2 angle in tenths (for switching products)."""
+    if prod is not None and prod.level2:
+        return tilt
+    try:
+        return int(round(float(TILT_NAMES[tilt].rstrip("°")) * 10))
+    except (IndexError, ValueError):
+        return L2_TILT
+
+
+def tilt_from_l2(tenths, prod):
+    """A Level 2 angle in tenths -> the nearest Level 3 slot of prod."""
+    if prod is None or prod.level2:
+        return tenths
+    best, bd = 0, 1e9
+    for k in range(min(len(prod.tilts), 6)):
+        d = abs(float(TILT_NAMES[k].rstrip("°")) * 10 - tenths)
+        if d < bd:
+            best, bd = k, d
+    return best
+
 
 # Storm-algorithm overlays: AWIPS ID on AWS (when there) and the tgftp folder.
 OVERLAYS = {"sti": ("NST", "DS.58sti"), "hail": ("NHI", "DS.p59hi"), "meso": ("NMD", "DS.141md"),
@@ -118,6 +204,7 @@ OVERLAYS = {"sti": ("NST", "DS.58sti"), "hail": ("NHI", "DS.p59hi"), "meso": ("N
 
 # Maximum range (km) and bin size (km) for products whose header doesn't say.
 PRODUCT_GEOMETRY = {
+    180: (89, 0.15), 182: (89, 0.15), 186: (417, 0.3),
     94: (460, 1.0), 99: (300, 0.25), 153: (460, 0.25), 154: (300, 0.25), 155: (300, 0.25),
     56: (230, 1.0), 159: (300, 0.25), 161: (300, 0.25), 163: (300, 0.25), 165: (300, 0.25),
     134: (460, 1.0), 135: (346, 1.0), 138: (230, 0.25), 169: (230, 2.0), 170: (230, 0.25), 172: (230, 0.25),
@@ -169,7 +256,12 @@ class Level3:
     """One decoded Level 3 product."""
 
     def __init__(self, data, name=""):
+        self._reset(name)
+        self._parse(data)
+
+    def _reset(self, name=""):
         self.name = name
+        self.level2 = False
         self.radials = []        # [(start_az, width, bytes of levels)]
         self.nbins = 0
         self.first_bin = 0
@@ -187,7 +279,6 @@ class Level3:
         self.texts = []          # [{x, y, text}]
         self.tables = []         # tabular alphanumeric pages (lists of lines)
         self.generic = None
-        self._parse(data)
 
     # -- basics ------------------------------------------------------------------
     @staticmethod
@@ -217,8 +308,9 @@ class Level3:
         off = self._start(data)
         hdr = _HDR.unpack_from(data, off)
         pdb = _PDB.unpack_from(data, off + 18)
-        (_div, lat, lon, height, code, opmode, vcp, _seq, volnum, vdate, vtime, gdate, gtime,
+        (_div, lat, lon, height, code, opmode, vcp, seq, volnum, vdate, vtime, gdate, gtime,
          p1, p2, elnum, p3) = pdb[:17]
+        self.seq = seq
         self.thresholds = list(pdb[17:33])
         p4to10 = list(pdb[33:40])
         self.params = [p1, p2, p3] + p4to10           # p1, p2, p3, p4..p10
@@ -239,7 +331,8 @@ class Level3:
             msg = msg[:120] + body
         self._msg = msg
         geo = PRODUCT_GEOMETRY.get(code)
-        if code in (94, 99, 153, 154, 155, 56, 159, 161, 163, 165, 19, 20, 27, 30, 32, 37, 38, 134, 135):
+        if code in (94, 99, 153, 154, 155, 56, 159, 161, 163, 165, 19, 20, 27, 30, 32, 37, 38, 134, 135,
+                    180, 182, 186):
             if code not in (32, 37, 38, 134, 135):
                 self.elevation = p3 / 10.0
         self._values_for(code)
@@ -608,7 +701,7 @@ class Level3:
         az = (math.degrees(math.atan2(x_km, y_km)) + 360.0) % 360.0
         if self.elevation:
             rng = slant_range(rng, self.elevation)
-        b = int(rng / self.bin_km) - self.first_bin
+        b = int(math.floor(rng / self.bin_km - self.first_bin))
         if b < 0 or b >= self.nbins:
             return None, None, "outside the radar's range"
         for start, width, data in self._radials_near(az):
@@ -636,7 +729,8 @@ class Level3:
         mode = VCP_MODE.get(self.vcp) or ("precip" if self.vcp and self.vcp // 10 != 3 else "clear air")
         return {"code": self.code, "vcp": self.vcp, "mode": mode, "elevation": self.elevation,
                 "time": self.vol_time, "gen": self.gen_time, "lat": self.lat, "lon": self.lon,
-                "height_ft": self.height_ft}
+                "height_ft": self.height_ft, "seq": getattr(self, "seq", None),
+                "vol_num": getattr(self, "vol_num", None), "el_num": getattr(self, "el_num", None)}
 
 
 def _az_in(az, start, width):
@@ -814,6 +908,11 @@ def _mesh(view, l3, nrows, daz, cell):
     """Pillow MESH data mapping map pixels to (range bin, azimuth row) in the polar image.
 
     Cells are refined near the radar, where azimuth changes quickly across a cell."""
+    return _mesh_quads(view, l3, nrows, daz, cell)[0]
+
+
+def _mesh_quads(view, l3, nrows, daz, cell):
+    """(_mesh's data, the same worked out for gfx.mesh_transform), kept for the next frame."""
     key = (view.geo_key(), round(l3.lat, 4), round(l3.lon, 4), l3.elevation, l3.bin_km, l3.first_bin,
            l3.nbins, nrows, cell, l3.raster is not None and l3.raster[1:])
     hit = _mesh_cache.get(key)
@@ -876,15 +975,18 @@ def _mesh(view, l3, nrows, daz, cell):
             add(xs[i], ys[j], xs[i + 1], ys[j + 1], top[i], bot[i], bot[i + 1], top[i + 1])
     if len(_mesh_cache) > 12:
         _mesh_cache.pop(next(iter(_mesh_cache)))
-    _mesh_cache[key] = mesh
-    return mesh
+    hit = _mesh_cache[key] = (mesh, gfx.quads(mesh))
+    return hit
+
+
+_SPECIAL = [255 if v < 2 else 0 for v in range(256)]
+_KEEP = [0 if v == 0 else 255 for v in range(256)]
 
 
 def render(l3, view, lut, smooth=False):
     """Draw a decoded product for this view as an RGBA image.
 
     lut: (rgb bytes for 256 levels, alpha list of 256)."""
-    rgb, alpha = lut
     cell = 4 if view.w < 400 else 8 if view.w < 1200 else 12
     if l3.raster is not None:
         rows, width, _cs, _x0, _y0 = l3.raster
@@ -894,16 +996,27 @@ def render(l3, view, lut, smooth=False):
         src, nrows, daz = _polar_image(l3)
     else:
         return gfx.Image.new("RGBA", (view.w, view.h), (0, 0, 0, 0))
-    mesh = _mesh(view, l3, nrows, daz, cell)
+    mesh, qs = _mesh_quads(view, l3, nrows, daz, cell)
     size = (view.w, view.h)
-    near = src.transform(size, gfx.MESH, mesh, gfx.NEAREST)
+    near = gfx.mesh_transform(src, size, mesh, gfx.NEAREST, qs)
     if smooth:
-        soft = src.transform(size, gfx.MESH, mesh, gfx.BILINEAR)
-        special = near.point([255 if v < 2 else 0 for v in range(256)])
-        levels = gfx.Image.composite(near, soft, special)
+        # Blend only between real values: next to "below threshold", range folding or
+        # missing data the levels keep their own colour (a blend there would invent
+        # values, such as strong inbound velocity at the edge of every echo). The levels
+        # and that mask go through the mesh together, as two bands of one picture.
+        special = src.point(_SPECIAL)
+        soft, edge = gfx.mesh_transform(gfx.Image.merge("LA", (src, special)), size, mesh,
+                                        gfx.BILINEAR, qs).split()
+        levels = gfx.Image.composite(near, soft, edge.point(_KEEP))
     else:
         levels = near
-    pimg = gfx.Image.frombytes("P", size, levels.tobytes())
+    return colorize(levels, lut)
+
+
+def colorize(levels, lut):
+    """Levels ('L') coloured with a lookup from palettes.lut: an RGBA picture."""
+    rgb, alpha = lut
+    pimg = gfx.Image.frombytes("P", levels.size, levels.tobytes())
     pimg.putpalette(rgb)
     out = pimg.convert("RGB")
     out.putalpha(levels.point(alpha))
@@ -930,21 +1043,27 @@ def key_time(key):
         return None
 
 
-def list_keys(http, base, site3, awips, since, ttl=30):
-    """Keys for one product newer than `since` (epoch), oldest first."""
+def list_keys(http, base, site3, awips, since, ttl=30, until=None):
+    """Keys for one product from `since` to `until` (epoch; now when None), oldest first."""
+    import urllib.parse
     out = []
     now = time.time()
-    days = sorted({time.gmtime(since)[:3], time.gmtime(now)[:3]})
+    until = min(until or now, now)
+    first_day, last_day = int(since // 86400), int(until // 86400)
+    days = [time.gmtime(d * 86400)[:3] for d in range(max(first_day, last_day - 6), last_day + 1)]
+    today = time.gmtime(now)[:3]
     for y, mo, d in days:
         prefix = f"{site3}_{awips}_{y:04d}_{mo:02d}_{d:02d}_"
-        after = time.strftime(f"{site3}_{awips}_%Y_%m_%d_%H_%M_%S", time.gmtime(since))
+        # from the start of since's 10 minutes: the same address for a while, so a pan or
+        # zoom finds the listing here (until its ttl) rather than asking again each second
+        after = time.strftime(f"{site3}_{awips}_%Y_%m_%d_%H_%M_%S", time.gmtime(since // 600 * 600))
         token = None
+        old = (y, mo, d) != today and until < now - 3600
         for _page in range(6):
             url = f"{base}/?list-type=2&prefix={prefix}&start-after={after}"
             if token:
-                import urllib.parse
                 url += "&continuation-token=" + urllib.parse.quote(token, safe="")
-            text = http.get_text(url, ttl=ttl)
+            text = http.get_text(url, ttl=6 * 3600 if old else ttl, disk_ttl=7 * 86400 if old else 0)
             out += _KEY_RE.findall(text)
             m = re.search(r"<NextContinuationToken>([^<]+)</NextContinuationToken>", text)
             if not m or "<IsTruncated>true</IsTruncated>" not in text:
@@ -954,10 +1073,45 @@ def list_keys(http, base, site3, awips, since, ttl=30):
     keys = []
     for k in sorted(out, key=lambda k: key_time(k) or 0):
         t = key_time(k)
-        if t and t >= since and k not in seen:
+        if t and since <= t <= until + 1 and k not in seen:
             seen.add(k)
             keys.append(k)
     return keys
+
+
+def site_product_ids(http, base, site3, ttl=86400):
+    """Every product ID the bucket has ever held for a site (one listing)."""
+    text = http.get_text(f"{base}/?list-type=2&prefix={site3}_&delimiter=_", ttl=ttl, disk_ttl=3 * 86400)
+    out = set()
+    for p in re.findall(r"<Prefix>([^<]+)</Prefix>", text):
+        parts = p.split("_")
+        if len(parts) == 3 and parts[0] == site3 and parts[1]:
+            out.add(parts[1])
+    return out
+
+
+def has_recent(http, base, site3, awips, since, until, ttl=900):
+    """True when the bucket holds a scan of this product between since and until."""
+    after = time.strftime(f"{site3}_{awips}_%Y_%m_%d_%H_%M_%S", time.gmtime(since))
+    text = http.get_text(f"{base}/?list-type=2&prefix={site3}_{awips}_&start-after={after}&max-keys=1", ttl=ttl)
+    for k in _KEY_RE.findall(text):
+        t = key_time(k)
+        if t and t <= until + 1:
+            return True
+    return False
+
+
+def thin(items, n):
+    """At most n items spread evenly, always keeping the newest (last)."""
+    if n <= 0:
+        return []
+    if len(items) <= n:
+        return list(items)
+    if n == 1:
+        return [items[-1]]
+    step = (len(items) - 1) / float(n - 1)
+    idx = sorted({int(round(len(items) - 1 - k * step)) for k in range(n)})
+    return [items[i] for i in idx]
 
 
 # ----------------------------------------------------------------------------
@@ -976,7 +1130,8 @@ def parse_sites(j):
         elev = p.get("elevation") or {}
         out.append({"id": sid, "name": p.get("name") or sid, "lat": float(coords[1]), "lon": float(coords[0]),
                     "elev_m": elev.get("value") if isinstance(elev, dict) else None,
-                    "type": p.get("stationType") or "WSR-88D"})
+                    "type": p.get("stationType") or "WSR-88D", "tz": p.get("timeZone") or "",
+                    "rda": (p.get("rda") or {}).get("properties", {}) if isinstance(p.get("rda"), dict) else {}})
     return out
 
 

@@ -470,6 +470,11 @@ class Speaker:
         except OSError:
             return False
 
+    def playing(self):
+        """True while a sound started with play_file (or tone) is still playing."""
+        self._bg = [p for p in self._bg if p.poll() is None]
+        return bool(self._bg)
+
     def tone(self, kind="chime"):
         if kind not in ("chime", "nwr"):
             return False

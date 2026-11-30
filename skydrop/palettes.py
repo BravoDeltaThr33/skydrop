@@ -1,11 +1,12 @@
-"""Radar colour tables in the GRLevelX .pal format (the format Supercell Wx uses too).
+"""Radar colour tables in the GRLevelX .pal format.
 
 The built-in tables follow the familiar National Weather Service colour scales.
-To use your own, put a .pal file named after the table in
-~/.config/skydrop/palettes/ (ref.pal, vel.pal, cc.pal, zdr.pal, kdp.pal,
-hc.pal, et.pal, vil.pal, rate.pal or precip.pal).  Values are in the
-GRLevelX "internal" units (dBZ, m/s, km, mm, ...) unless the file has a Scale:
-line that converts them, exactly as in GRLevel3 and Supercell Wx.
+To use your own, pick a file or an address for a table in Settings > Radar >
+Color tables, or put a .pal file named after the table in
+~/.config/skydrop/palettes/ (ref.pal, vel.pal, sw.pal, cc.pal, zdr.pal,
+kdp.pal, phi.pal, cfp.pal, hc.pal, et.pal, vil.pal, rate.pal or precip.pal).
+Values are in the GRLevelX "internal" units (dBZ, m/s, km, mm, ...) unless the
+file has a Scale: line that converts them, as GRLevel3 reads them.
 
 Supported lines: Units, Scale, Offset, Step, Color, Color4, SolidColor,
 SolidColor4, RF and ND.  "Color: value r g b [r2 g2 b2]" blends from the first
@@ -215,10 +216,58 @@ Color: 2.00  255   0   0
 Color: 3.00  255   0 255
 Color: 4.00  255 255 255
 """,
+    "sw": """
+; Spectrum width in knots: smooth air dim, turbulent or sheared air bright
+Units: KT
+Scale: 1.94384
+Step: 5
+Color:  0   60  62  78
+Color:  4  105 108 130
+Color:  8    0 150 215
+Color: 12   25 205 100
+Color: 16  245 225  35
+Color: 20  250 140  10
+Color: 25  225  35  35
+Color: 30  250  90 205
+Color: 40  255 250 255
+RF: 119 0 125
+""",
+    "phi": """
+; Differential phase in degrees (rises through heavy rain)
+Units: deg
+Step: 30
+Color:   0   55  60 115
+Color:  30   35 115 200
+Color:  60   25 190 205
+Color:  90   35 195  85
+Color: 120  165 215  40
+Color: 150  245 225  45
+Color: 180  250 155  25
+Color: 210  235  75  45
+Color: 240  215  35  95
+Color: 270  195  65 190
+Color: 300  155 120 240
+Color: 360  230 230 255
+RF: 119 0 125
+""",
+    "cfp": """
+; Clutter filter power removed in dB: how much the clutter filter took out
+Units: dB
+Step: 10
+Color4:  0   80  84  96 110
+Color:   5   95 125 170
+Color:  10   55 165 220
+Color:  20   35 205 120
+Color:  30  235 225  40
+Color:  40  250 140  20
+Color:  50  225  40  40
+Color:  60  250 115 215
+Color:  80  255 255 255
+""",
 }
 
 # Native decoder units -> GRLevelX internal units (m/s, km, mm, mm/h).
-CANON = {56: 1 / 1.94384, 55: 1 / 1.94384, 135: 1 / 3.28084, 138: 25.4, 169: 25.4, 170: 25.4, 172: 25.4,
+CANON = {56: 1 / 1.94384, 55: 1 / 1.94384, 30: 1 / 1.94384, 28: 1 / 1.94384, 41: 1 / 3.28084, 135: 1 / 3.28084, 138: 25.4, 169: 25.4, 170: 25.4, 172: 25.4,
          173: 25.4, 174: 25.4, 175: 25.4, 176: 25.4, 78: 25.4, 79: 25.4, 80: 25.4}
 
 
@@ -290,10 +339,72 @@ class ColorTable:
 
 
 _cache = {}
+_chosen = {}        # table -> a file or an address (Settings > Radar > Color tables)
+_fetch = [None]     # fetch(url) -> text, set by the radar
+
+
+TABLE_NAMES = {"ref": "Reflectivity", "vel": "Velocity", "sw": "Spectrum width", "cc": "Correlation coefficient",
+               "zdr": "Differential reflectivity", "kdp": "Specific differential phase", "phi": "Differential phase",
+               "cfp": "Clutter filter power removed", "hc": "Hydrometeor classes", "et": "Echo tops",
+               "vil": "Vertically integrated liquid", "rate": "Rain rate", "precip": "Precipitation totals"}
+
+
+def configure(tables, fetch=None):
+    """The tables chosen in Settings (name -> file path or address); fetch reads an address."""
+    _chosen.clear()
+    for k, v in (tables or {}).items():
+        if k in BUILTIN and str(v or "").strip():
+            _chosen[k] = str(v).strip()
+    if fetch is not None:
+        _fetch[0] = fetch
+
+
+def source_of(name):
+    """Where a table comes from: ('chosen', file or address), ('folder', path) or ('built-in', '')."""
+    if _chosen.get(name):
+        return "chosen", _chosen[name]
+    path = os.path.join(PALETTE_DIR, f"{name}.pal")
+    if os.path.isfile(path):
+        return "folder", path
+    return "built-in", ""
+
+
+def _chosen_table(name, src):
+    if src.startswith(("https://", "http://")):
+        if _fetch[0] is None:
+            return None
+        try:
+            text = _fetch[0](src)
+        except Exception:   # an address that fails: the next source takes over
+            return None
+        key = (name, src, hash(text))
+        if key not in _cache:
+            t = ColorTable(text, name, src)
+            _cache[key] = t if t.stops else None
+        return _cache[key]
+    path = os.path.expanduser(src)
+    try:
+        mtime = os.path.getmtime(path)
+    except OSError:
+        return None
+    key = (name, path, mtime)
+    if key not in _cache:
+        try:
+            with open(path, encoding="utf-8", errors="replace") as fh:
+                t = ColorTable(fh.read(), name, path)
+            _cache[key] = t if t.stops else None
+        except OSError:
+            _cache[key] = None
+    return _cache[key]
 
 
 def load(name):
-    """The colour table to use: a user file if there is one, else the built-in."""
+    """The colour table to use: the one chosen in Settings, else a file in the palettes
+    folder, else the built-in."""
+    if _chosen.get(name):
+        t = _chosen_table(name, _chosen[name])
+        if t is not None:
+            return t
     path = os.path.join(PALETTE_DIR, f"{name}.pal")
     try:
         mtime = os.path.getmtime(path)

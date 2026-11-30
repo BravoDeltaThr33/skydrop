@@ -14,7 +14,7 @@
 if [ -z "${BASH_VERSION:-}" ]; then exec bash "$0" "$@"; fi
 set -u
 
-VERSION="3.18.0"
+VERSION="4.0.0"
 SRC="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SHARE="${XDG_DATA_HOME:-$HOME/.local/share}"
 DATA="$SHARE/skydrop"
@@ -91,7 +91,7 @@ apt_install() {  # apt_install pkg... (asks for the sudo password once)
 It asks for your password only if it needs to add a system package."
 [ -f "$SRC/skydrop/__main__.py" ] || die "run this from the unpacked skydrop folder (the skydrop/ folder is missing)."
 
-printf '\n%s  💧 skydrop %s%s   terminal weather: Supercell-style NEXRAD radar, a warnings crawl and a tornado alarm\n' "$B" "$VERSION" "$N"
+printf '\n%s  💧 skydrop %s%s   terminal weather: NEXRAD radar, a warnings crawl and a tornado alarm\n' "$B" "$VERSION" "$N"
 
 # --------------------------------------------------------------------------- python
 step "Checking Python"
@@ -361,7 +361,7 @@ fi
 printf '  Themes:     weatherstar, midnight, retro8s, star4000 and magnetic (light), in Settings\n'
 printf '  CRT mode:   an old tube: Settings, Display, CRT effect; %sc%s there opens the effects card (try %sskydrop --crt%s)\n' "$B" "$N" "$B" "$N"
 printf '  Settings:   key %s0%s; %sEnter%s opens a section, %s/%s finds a setting, %sS%s saves, %sT%s tests, %sD%s discards\n' "$B" "$N" "$B" "$N" "$B" "$N" "$B" "$N" "$B" "$N" "$B" "$N"
-printf '  Radar:      key %s4%s: one NEXRAD site like Supercell Wx; press %si%s there for the guide card\n' "$B" "$N" "$B" "$N"
+printf '  Radar:      key %s4%s: one NEXRAD site at full resolution; press %si%s there for the guide card\n' "$B" "$N" "$B" "$N"
 printf '  Alarm:      a new Tornado Warning for your ZIP code sounds the NOAA alarm; test it with %sskydrop --test-alarm%s\n' "$B" "$N"
 printf '  Read aloud: press %ss%s on any forecast screen      TV mode: press %sL%s for Local on the 8s\n' "$B" "$N" "$B" "$N"
 printf '  Help:       press %s?%s inside the app, or see %s\n' "$B" "$N" "$(tilde "$DATA")/README.md"

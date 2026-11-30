@@ -324,6 +324,9 @@ def set_options(cfg, pairs):
                 return 2
             continue
         item = FIELD_BY_KEY.get(key.strip())
+        if item is None and key.strip() in ("placefiles", "map_markers"):
+            cfg[key.strip()] = raw.strip()     # the older one-line lists (the cards' lists replace them)
+            continue
         if item is None:
             print(f"{APP}: unknown setting '{key}'", file=sys.stderr)
             return 2
@@ -641,6 +644,10 @@ def main(argv=None):
         sync = {None: "(no reply)", 0: "not recognized", 1: "supported (on)", 2: "supported", 3: "always on",
                 4: "not supported"}
         print(f"Mode 2026: {sync.get(c.sync_answer, c.sync_answer)} (synchronized output)")
+        if c.kitty:
+            how = ("in temporary files it reads (it runs on this computer)" if c.kitty_dir else
+                   "as compressed pixels" if c.kitty_z else "as PNG")
+            print(f"Pictures:  sent {how}")
         g = c.graphics_auto()
         art = (f", pictures in {'sextants' if c.art_auto() == 'sextants' else 'half blocks'}"
                if g == "blocks" else "")
@@ -676,6 +683,7 @@ def main(argv=None):
         if app is not None:
             app.speech.shutdown()
         term.leave()
+        gfx.kitty_sweep()          # picture files the terminal didn't read and delete
     # Downloads still in flight would otherwise hold the exit until they time out.
     sys.stdout.flush()
     sys.stderr.flush()

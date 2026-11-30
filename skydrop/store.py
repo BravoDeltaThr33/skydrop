@@ -34,7 +34,7 @@ SOURCE_LABELS = {
     "nws_taf": "NWS airport forecast (TAF)",
     "nws_forecast": "NWS 7-day forecast", "nws_hourly": "NWS hourly forecast",
     "nws_grid": "NWS gridpoint data", "nws_alerts": "NWS alerts",
-    "nws_alerts_area": "NWS alerts for your state",
+    "nws_alerts_area": "NWS alerts for your state", "nws_alerts_alarm": "NWS alerts for the alarm's place",
     "nws_afd": "NWS forecast discussion", "nws_hwo": "NWS hazardous weather outlook",
     "nws_headlines": "NWS office headlines", "nws_stories": "NWS weather stories",
     "nws_briefing": "NWS office briefing", "nws_radio": "NOAA Weather Radio",
@@ -294,6 +294,7 @@ class DataStore:
         self.history_busy = set()
         self.stations_busy = False
         self.stations_visible = False
+        self.alarm_gps = None              # the GPS position, for an alarm that follows it
         self.gen = 0                      # bumped when the location changes
         self._tls = threading.local()     # the generation a worker thread writes for
         self.last_prune = time.time()
@@ -502,6 +503,7 @@ class DataStore:
                               lambda: self.http.get_json(f"{base}/alerts/active?status=actual&point="
                                                          f"{loc['lat']:.4f},{loc['lon']:.4f}", geo, ttl=fast,
                                                          force=force, min_age=10)))
+                calls += self._alarm_feed(cfg, base, pts, geo, fast, force)
             if S.enabled(cfg, "iem"):
                 ibase = S.url(cfg, "iem")
                 calls.append((self._task, "iem_sbw",
@@ -933,12 +935,46 @@ class DataStore:
             ("nws_radio", lambda: self._nws_radio(cfg, base, pts, loc, force), True),
         ]
         self._parallel([(self._task, k, fn, quiet) for k, fn, quiet in jobs] +
-                       [(self._guard, self._nws_obs, cfg, base, pts, geo, ld, force)], 4)
+                       [(self._guard, self._nws_obs, cfg, base, pts, geo, ld, force)] +
+                       self._alarm_feed(cfg, base, pts, geo, fast, force), 4)
+
+    def radar_sites(self):
+        """Every radar (the NWS list, kept on disk for a month), for the background watch's
+        alarm radius round a radar."""
+        from . import nexrad
+        cfg = self.cfg_copy()
+        got = []
+        for sid, kind in (("nws", "WSR-88D"), ("tdwr", "TDWR")):
+            if not S.enabled(cfg, sid):
+                continue
+            try:
+                j = self.http.get_json(f"{S.url(cfg, sid)}/radar/stations?stationType={kind}", nws_headers(cfg),
+                                       ttl=7 * 86400, disk_ttl=30 * 86400)
+            except ApiError:
+                continue
+            have = {g["id"] for g in got}
+            got += [x for x in nexrad.parse_sites(j) if x["id"] not in have]
+        return got
+
+    def _alarm_feed(self, cfg, base, pts, hdr, ttl, force):
+        """The alerts at the tornado alarm's own point or county, when it listens somewhere other
+        than your ZIP code (your state's alerts may not cover it): a task for _parallel."""
+        from .alerts import alarm_feed_query
+        q = alarm_feed_query(cfg, pts, self.alarm_gps)
+        if not q:
+            with self.lock:
+                self.entries.pop("nws_alerts_alarm", None)
+            return []
+
+        def fetch():
+            return {"q": q, "feed": self.http.get_json(f"{base}/alerts/active?status=actual&{q}", hdr, ttl=ttl,
+                                                       force=force, min_age=10)}
+        return [(self._task, "nws_alerts_alarm", fetch)]
 
     def _placefiles(self, cfg, force):
         """GRLevelX placefiles from Settings, each fetched as often as it asks (Refresh:)."""
         from . import placefile
-        want = placefile.urls(cfg.get("placefiles"))
+        want = [e["url"] for e in placefile.entries(cfg) if e["on"]]
         keys = {"pf:" + u for u in want}
         with self.lock:
             gone = [k for k in self.entries if k.startswith("pf:") and k not in keys]

@@ -8,6 +8,7 @@ same escape sequences there once the console's VT modes are on, so everything
 past reading and writing is shared. open_terminal() picks the right one.
 """
 
+import base64
 import codecs
 import locale
 import os
@@ -16,7 +17,9 @@ import select
 import signal
 import struct
 import sys
+import tempfile
 import time
+import zlib
 
 try:
     import fcntl
@@ -47,11 +50,12 @@ _SS3 = {"A": KEY_UP, "B": KEY_DOWN, "C": KEY_RIGHT, "D": KEY_LEFT, "H": KEY_HOME
 
 
 class Mouse:
-    """A mouse event: kind is press, release, drag, wheel_up or wheel_down."""
-    __slots__ = ("kind", "button", "x", "y")
+    """A mouse event: kind is press, release, drag, move, wheel_up or wheel_down; mods has
+    1 for Shift, 2 for Alt and 4 for Ctrl held."""
+    __slots__ = ("kind", "button", "x", "y", "mods")
 
-    def __init__(self, kind, button, x, y):
-        self.kind, self.button, self.x, self.y = kind, button, x, y
+    def __init__(self, kind, button, x, y, mods=0):
+        self.kind, self.button, self.x, self.y, self.mods = kind, button, x, y, mods
 
     def __repr__(self):
         return f"Mouse({self.kind},{self.button},{self.x},{self.y})"
@@ -70,6 +74,8 @@ class Caps:
     def __init__(self):
         self.name = ""            # e.g. "kitty 0.35.2", "Tilix (VTE 7600)"
         self.kitty = False        # kitty graphics protocol answered OK
+        self.kitty_z = False      # it takes compressed pixels (o=z)
+        self.kitty_dir = ""       # it reads pictures from temporary files here (it runs on this computer)
         self.sixel = False        # DA1 advertises sixel
         self.truecolor = False
         self.colors = 16
@@ -353,6 +359,22 @@ def _env_caps(caps):
         names.append(prog)
     caps.name = " / ".join(names) or (term or "unknown terminal")
     return apply_profile(caps)
+
+
+_Z_PIXEL = base64.standard_b64encode(zlib.compress(b"\0\0\0")).decode("ascii")
+
+
+def _kitty_probe_file():
+    """A one-pixel picture in a temporary file, to ask whether the terminal reads pictures
+    from files (one on this computer can; one at the other end of ssh can't): (path, the
+    path for the query), or None."""
+    try:
+        fd, path = tempfile.mkstemp(prefix="skydrop-tty-graphics-protocol-", suffix=".rgb")
+        with os.fdopen(fd, "wb") as fh:
+            fh.write(b"\0\0\0")
+    except OSError:
+        return None
+    return path, base64.standard_b64encode(path.encode("utf-8")).decode("ascii")
 
 
 class Terminal:
@@ -706,14 +728,15 @@ class Terminal:
             except ValueError:
                 return None
             x, y = x - 1, y - 1
+            mods = (bt >> 2) & 7          # Shift 1, Alt 2, Ctrl 4
             if bt & 64:
                 if bt & 3 >= 2:  # sideways scrolling
                     return None
-                return Mouse("wheel_up" if (bt & 3) == 0 else "wheel_down", 0, x, y)
+                return Mouse("wheel_up" if (bt & 3) == 0 else "wheel_down", 0, x, y, mods)
             button = bt & 3
             if bt & 32:
-                return Mouse("move" if button == 3 else "drag", button, x, y)
-            return Mouse("press" if final == "M" else "release", button, x, y)
+                return Mouse("move" if button == 3 else "drag", button, x, y, mods)
+            return Mouse("press" if final == "M" else "release", button, x, y, mods)
         if final == "~":
             first = params.split(";")[0]
             if first == "200":
@@ -740,10 +763,14 @@ class Terminal:
         """Ask the terminal what it supports. Call in raw mode, before drawing."""
         caps = self.caps
         caps.probed = True
-        # kitty pictures?, XTVERSION, cell size, window size, background, DA2, synchronized
+        # kitty pictures? (sent as they are, compressed, and in a file only a terminal on this
+        # computer can read), XTVERSION, cell size, window size, background, DA2, synchronized
         # output?, then DA1, which every terminal answers, last: its answer ends the wait
-        queries = ("\x1b_Gi=31,s=1,v=1,a=q,t=d,f=24;AAAA\x1b\\" + "\x1b[>q" + "\x1b[16t" + "\x1b[14t" +
-                   "\x1b]11;?\x1b\\" + "\x1b[>c" + "\x1b[?2026$p" + "\x1b[c")
+        probe_file = None if caps.tmux else _kitty_probe_file()
+        queries = ("\x1b_Gi=31,s=1,v=1,a=q,t=d,f=24;AAAA\x1b\\" +
+                   "\x1b_Gi=32,s=1,v=1,a=q,t=d,f=24,o=z;" + _Z_PIXEL + "\x1b\\" +
+                   (f"\x1b_Gi=33,s=1,v=1,a=q,t=t,f=24;{probe_file[1]}\x1b\\" if probe_file else "") +
+                   "\x1b[>q" + "\x1b[16t" + "\x1b[14t" + "\x1b]11;?\x1b\\" + "\x1b[>c" + "\x1b[?2026$p" + "\x1b[c")
         if caps.tmux:
             queries = "\x1b[c"
         try:
@@ -771,6 +798,14 @@ class Terminal:
         text = got.decode("latin-1")
         if re.search(r"\x1b_Gi=31;OK", text):
             caps.kitty = True
+            caps.kitty_z = bool(re.search(r"\x1b_Gi=32;OK", text))
+            if probe_file and re.search(r"\x1b_Gi=33;OK", text):
+                caps.kitty_dir = os.path.dirname(probe_file[0])
+        if probe_file:
+            try:
+                os.unlink(probe_file[0])        # the terminal deletes it when it reads it; or it didn't
+            except OSError:
+                pass
         m = re.search(r"\x1b\[\?([0-9;]*)c", text)
         if m:
             caps.da1 = m.group(1)

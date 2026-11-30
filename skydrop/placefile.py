@@ -1,11 +1,11 @@
-"""GRLevelX placefiles: the overlay format Supercell Wx, GRLevel3 and RadarScope read
-(spotter positions, lightning, storm attributes, station plots, range rings and more).
+"""GRLevelX placefiles: the overlay format GRLevel3 and RadarScope read (spotter positions,
+lightning, storm attributes, station plots, range rings and more).
 
 Statements: Title, Refresh / RefreshSeconds, Threshold, Color, HSLuv, Font, IconFile, Icon,
 Text, Place, Line, Polygon, Triangles, Image, Object ... End: (pixel offsets from an anchor),
 TimeRange, and ; comments.
 
-Thresholds follow Supercell Wx: 0 or 999+ always shows; a positive threshold shows while the
+Thresholds: 0 or 999+ always shows; a positive threshold shows while the
 map distance (center to the nearest edge, nautical miles) is at or below it; a negative one
 only when zoomed out past it. Items with a TimeRange show only in loop frames inside it.
 """
@@ -43,6 +43,25 @@ def urls(text):
             if part not in out:
                 out.append(part)
     return out[:20]
+
+
+def entries(cfg):
+    """The Placefiles card's list: [{url, on, thresholds, title}] (the older one-line setting
+    while the list is empty)."""
+    out, seen = [], set()
+    lst = cfg.get("placefile_list")
+    for e in lst if isinstance(lst, list) else []:
+        if not isinstance(e, dict):
+            continue
+        url = str(e.get("url") or "").strip()
+        if not url or url in seen or not (re.match(r"(?i)https?://\S+$", url) or is_local(url)):
+            continue
+        seen.add(url)
+        out.append({"url": url, "on": e.get("on", True) is not False,
+                    "thresholds": e.get("thresholds", True) is not False, "title": str(e.get("title") or "")[:60]})
+    if not out:
+        out = [{"url": u, "on": True, "thresholds": True, "title": ""} for u in urls(cfg.get("placefiles"))]
+    return out[:40]
 
 
 def is_local(url):
@@ -424,6 +443,11 @@ def draw(img, d, view, pf, res, pix, http=None, at_time=None):
     scale = 1.0 if pix else 0.18          # object pixel offsets shrink on the small block map
     hover = getattr(res, "hover", None)
     fonts = {}
+    use_thr = pf.get("thresholds", True)  # the Placefiles card can ignore a file's Threshold lines
+    opt = getattr(view, "opt", None)
+    shadow = opt("shadow", True) if opt else True
+    turn = getattr(view, "rot", 0.0) or 0.0
+    big = {"small": 0.85, "large": 1.25}.get(opt("text", "normal") if opt else "normal", 1.0)
 
     def pos(item, p):
         a = item["at"]
@@ -435,7 +459,7 @@ def draw(img, d, view, pf, res, pix, http=None, at_time=None):
     def font(num):
         size, bold = pf["fonts"].get(num, (11, 1))
         if num not in fonts:
-            fonts[num] = gfx.font(max(8, int(size * (1.15 if view.w > 900 else 1.0))), bold=True)
+            fonts[num] = gfx.font(max(8, int(size * big * (1.15 if view.w > 900 else 1.0))), bold=True)
         return fonts[num]
 
     margin = 40
@@ -446,7 +470,7 @@ def draw(img, d, view, pf, res, pix, http=None, at_time=None):
                 continue
         elif not t or not (t[0] <= at_time < t[1]):
             continue
-        if not shown(item["thr"], dist):
+        if use_thr and not shown(item["thr"], dist):
             continue
         k = item["k"]
         if k in ("icon", "text", "place"):
@@ -462,7 +486,7 @@ def draw(img, d, view, pf, res, pix, http=None, at_time=None):
                         d.point((x, y), fill=(255, 255, 255, 255))
                     rad = 6 if pix else 1.5
                 elif pix:
-                    canvas, r = _rotated(icon, spec["hx"], spec["hy"], item["angle"])
+                    canvas, r = _rotated(icon, spec["hx"], spec["hy"], item["angle"] - turn)
                     _paste_clipped(img, canvas, int(round(x - r)), int(round(y - r)))
                     rad = max(6, min(spec["w"], spec["h"]) / 2)
                 else:
@@ -480,8 +504,10 @@ def draw(img, d, view, pf, res, pix, http=None, at_time=None):
                 lh = (getattr(fnt, "size", 12) or 12) + 2
                 y0 = y - lh * (len(lines) - 1) / 2
                 for i, ln in enumerate(lines):
+                    if shadow:   # a drop shadow under the text (Settings > Radar > Hover text)
+                        gfx.draw_text(d, (x + 1.5, y0 + i * lh + 1.5), ln, fnt, (0, 0, 0, 190), anchor="mm")
                     gfx.draw_text(d, (x, y0 + i * lh), ln, fnt, item["color"][:3] + (255,), anchor="mm",
-                                  stroke=2, stroke_fill=(0, 0, 0, 200))
+                                  stroke=1 if shadow else 0, stroke_fill=(0, 0, 0, 160))
                 if hover is not None and item["hover"] and at_time is None:
                     hover.append(("pt", x, y, max(8, lh / 2 + 2), item["hover"]))
             else:  # place: a dot with its name

@@ -45,24 +45,25 @@ class TestVersion(unittest.TestCase):
 
 
 class TestColors(unittest.TestCase):
+    # since 4.0.0 the spectrum runs cool to warm: violet for the driest air, red for the most humid
     def test_the_whole_spectrum_in_order(self):
         hues = []
         for rh in range(0, 101, 5):
             r, g, b = (c / 255 for c in T.humidity_rgb(rh))
             hues.append(colorsys.rgb_to_hsv(r, g, b)[0])
-        self.assertEqual(hues, sorted(hues))                           # red, orange, yellow ... violet
+        self.assertEqual(hues, sorted(hues, reverse=True))             # violet, blue, cyan ... red
         self.assertEqual(len(set(hues)), len(hues))
-        self.assertLess(hues[0], 0.02)                                 # red
-        self.assertTrue(0.12 < hues[7] < 0.2)                          # yellow at 35%
+        self.assertGreater(hues[0], 0.72)                              # violet
+        self.assertTrue(0.55 < hues[3] < 0.67)                         # blue at 15%
         self.assertTrue(0.28 < hues[10] < 0.42)                        # green at 50%
-        self.assertTrue(0.55 < hues[17] < 0.67)                        # blue at 85%
-        self.assertGreater(hues[20], 0.72)                             # violet
+        self.assertTrue(0.12 < hues[13] < 0.2)                         # yellow at 65%
+        self.assertLess(hues[20], 0.02)                                # red
 
     def test_ends(self):
         r, g, b = T.humidity_rgb(0)
-        self.assertTrue(r > g + 150 and r > b + 150)                   # the driest air red
+        self.assertTrue(b > g + 120 and r > g + 60)                    # the driest air violet
         r, g, b = T.humidity_rgb(100)
-        self.assertTrue(b > g + 120 and r > g + 60)                    # the most humid violet
+        self.assertTrue(r > g + 150 and r > b + 150)                   # the most humid red
         self.assertEqual(T.humidity_rgb(-20), T.humidity_rgb(0))
         self.assertEqual(T.humidity_rgb(140), T.humidity_rgb(100))
 
@@ -75,9 +76,9 @@ class TestColors(unittest.TestCase):
                 self.assertGreaterEqual(T.contrast(fg, th.pal["bg"]), 3.0, f"{name}:{style}")
             self.assertGreater(len(set(colors)), 15, name)
             r, g, b = colors[0]
-            self.assertTrue(r > g + 100 and r > b + 100, name)         # still red on a light card
+            self.assertTrue(b > g + 80 and r > g + 40, name)           # still violet on a light card
             r, g, b = colors[-1]
-            self.assertTrue(b > g + 80 and r > g + 40, name)           # and violet
+            self.assertTrue(r > g + 100 and r > b + 100, name)         # and red
 
     def test_a_background_of_your_own(self):
         th = T.Theme("weatherstar", background="#06102A")
@@ -86,9 +87,9 @@ class TestColors(unittest.TestCase):
 
     def test_sixteen_colors(self):
         th = T.Theme("weatherstar")
-        self.assertIn(th.spec("rh0")[3], (1, 9))                       # red
+        self.assertIn(th.spec("rh0")[3], (4, 5, 12, 13))               # blue to violet
         self.assertIn(th.spec("rh10")[3], (2, 10))                     # green
-        self.assertIn(th.spec("rh20")[3], (4, 5, 12, 13))              # blue to violet
+        self.assertIn(th.spec("rh20")[3], (1, 9))                      # red
 
     def test_style_of(self):
         self.assertEqual(T.humidity_style(0), "rh0")
@@ -111,16 +112,17 @@ class TestLineCells(unittest.TestCase):
         self.assertEqual(max(first), 4)                                # 12%: in the bottom row
         self.assertEqual(min(last), 0)                                 # 99%: in the top row
         ks = [k for _c, k in sorted((c, k) for (_r, c), (_g, k) in cells.items())]
-        self.assertLessEqual(ks[0], 3)                                 # red at the start
-        self.assertGreaterEqual(ks[-1], 19)                            # violet at the end
+        self.assertLessEqual(ks[0], 3)                                 # violet at the start (dry)
+        self.assertGreaterEqual(ks[-1], 19)                            # red at the end (humid)
         self.assertEqual(ks, sorted(ks))
 
-    def test_from_the_first_hour_to_the_last(self):
+    def test_from_edge_to_edge(self):
+        # since 4.0.0 the line runs level out to both edges of the chart, as the area does
+        # (it stopped at the middle of the first hour and of the last)
         n, width = 12, 60
         cells = CO.line_cells([50] * n, (0, 100), width, 4, 21)
         cols = sorted({c for _r, c in cells})
-        self.assertEqual(cols[0], int(0.5 * width / n))                # the first hour's middle
-        self.assertEqual(cols[-1], int((n - 0.5) * width / n))         # the last hour's
+        self.assertEqual(cols, list(range(width)))
         self.assertEqual({k for _g, k in cells.values()}, {10})
 
     def test_gaps_and_too_few(self):
@@ -200,6 +202,13 @@ class TestPicture(unittest.TestCase):
         return [(x, y) for y in range(h) for x in range(w)
                 if sum(abs(a - b) for a, b in zip(img.getpixel((x, y)), rgb)) < tol]
 
+    def magenta(self, img):
+        """Where the (since 4.0.0 one-pixel, smoothed) magenta line shows, wholly or in part."""
+        w, h = img.size
+        px = img.load()
+        return [(x, y) for y in range(h) for x in range(w)
+                if px[x, y][0] - px[x, y][1] > 80 and px[x, y][2] - px[x, y][1] > 80]
+
     def test_nothing_without_it(self):
         self.assertEqual(self.image().tobytes(), self.image(line=[40] * 6).tobytes())
         self.assertEqual(self.image().tobytes(), self.image(line=[40] + [None] * 5,
@@ -207,15 +216,18 @@ class TestPicture(unittest.TestCase):
 
     def test_on_its_own_scale(self):
         img = self.image(line=[0, 20, 40, 60, 80, 100], line_color=lambda v: self.MAGENTA)
-        pts = self.where(img, self.MAGENTA)
+        pts = self.magenta(img)
         self.assertTrue(pts)
         left = [y for x, y in pts if x < 70]
         right = [y for x, y in pts if x > 530]
         self.assertGreater(min(left), 115)                             # 0%: down at the floor
         self.assertLess(max(right), 40)                                # 100%: up at the top
-        xs = [x for x, _y in pts]
-        self.assertGreater(min(xs), 30)                                # from the first hour's middle
-        self.assertLess(max(xs), 570)                                  # to the last's
+        # since 4.0.0 from the chart's left edge to its right, level beyond the first and
+        # last hours (it ran from the first hour's middle to the last's)
+        img = self.image(line=[20, 30, 40, 60, 80, 90], line_color=lambda v: self.MAGENTA)
+        xs = [x for x, _y in self.magenta(img)]
+        self.assertLessEqual(min(xs), 1)
+        self.assertGreaterEqual(max(xs), 598)
 
     def test_colored_along_its_length(self):
         def color(v):
@@ -223,18 +235,20 @@ class TestPicture(unittest.TestCase):
         img = self.image(line=[5, 20, 40, 60, 80, 95], line_color=color)
         self.assertTrue(self.where(img, T.humidity_rgb(5), 30))
         self.assertTrue(self.where(img, T.humidity_rgb(95), 30))
-        red = self.where(img, T.humidity_rgb(5), 30)
-        violet = self.where(img, T.humidity_rgb(95), 30)
-        self.assertLess(max(x for x, _y in red), min(x for x, _y in violet))
+        dry = self.where(img, T.humidity_rgb(5), 30)
+        humid = self.where(img, T.humidity_rgb(95), 30)
+        self.assertLess(max(x for x, _y in dry), min(x for x, _y in humid))
 
     def test_edged_and_out_of_the_band(self):
         img = self.image(line=[30, 50, 70, 50, 30, 10], line_color=lambda v: self.MAGENTA, band=3,
                          bars=[(2, 1.0, (64, 206, 92), "90%")])
-        pts = self.where(img, self.MAGENTA)
+        pts = self.magenta(img)
         self.assertTrue(pts)
         self.assertLess(max(y for _x, y in pts), 140 - 3 * 20 + 3)     # stays over the band
-        dark = T.blend(self.BG, (0, 0, 0), 0.55)
-        self.assertTrue(self.where(img, dark, 12))                     # its darker edge
+        # its darker edge: the card's blue, darker, beside the line
+        darker = [(x, y) for x, y in pts for yy in (y - 1, y + 1) if 0 <= yy < 140 and
+                  sum(img.getpixel((x, yy))) < 0.85 * sum(self.BG) and img.getpixel((x, yy))[2] > img.getpixel((x, yy))[0]]
+        self.assertTrue(darker)
 
 
 class TestNow(unittest.TestCase):

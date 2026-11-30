@@ -927,16 +927,16 @@ SBW_STYLE = {"TO": ("Tornado Warning", (255, 30, 30)), "SV": ("Severe Thundersto
              "DS": ("Dust Storm Warning", (230, 200, 160))}
 
 
-def build_sbw(j, loc, radius_mi=250):
+def build_sbw(j, loc, radius_mi=250, now=None, keep_expired=False):
     out = []
-    now = time.time()
+    now = now or time.time()
     for f in (j or {}).get("features") or []:
         p = f.get("properties") or {}
         rings = geojson_rings(f.get("geometry"))
         if not rings:
             continue
         exp = iso_epoch(p.get("expire_utc") or p.get("expire") or p.get("polygon_end"))
-        if exp is not None and exp < now:
+        if exp is not None and exp < now and not keep_expired:
             continue
         lons = [pt[0] for ring in rings for pt in ring]
         lats = [pt[1] for ring in rings for pt in ring]
@@ -953,11 +953,27 @@ def build_sbw(j, loc, radius_mi=250):
                     "bbox": (min(lons), min(lats), max(lons), max(lats)),
                     "bearing": bearing_deg(loc["lat"], loc["lon"], clat, clon) if loc else None,
                     "wind": num(p.get("windtag")), "hail": num(p.get("hailtag")), "tornado": p.get("tornadotag"),
-                    "damage": p.get("damagetag"), "sig": p.get("significance"),
+                    "damage": p.get("damagetag"), "sig": p.get("significance"), "status": p.get("status"),
+                    "eventid": p.get("eventid"), "year": p.get("year"), "product_id": p.get("product_id"),
+                    "begin": iso_epoch(p.get("polygon_begin") or p.get("issue")),
+                    "end": iso_epoch(p.get("polygon_end")) or exp,
+                    "flood_damage": p.get("floodtag_damage"), "squall": p.get("squalltag"),
+                    "windthreat": p.get("windthreat"), "hailthreat": p.get("hailthreat"),
                     "id": f"{p.get('wfo')}.{phen}.{p.get('significance')}.{p.get('eventid')}.{p.get('year') or ''}",
                     "emergency": bool(p.get("is_emergency")), "pds": bool(p.get("is_pds"))})
     out.sort(key=lambda w: (not w["inside"], w["dist"] if w["dist"] is not None else 9e9))
     return out
+
+
+def _alarm_alerts(store, cfg, pts):
+    """The NWS alerts at the tornado alarm's own point or county (when it has one), as fetched
+    for the place it listens at now."""
+    from .alerts import alarm_feed_query, build_alarm_alerts
+    got = store.get("nws_alerts_alarm")
+    q = alarm_feed_query(cfg, pts, getattr(store, "alarm_gps", None))
+    if not q or not isinstance(got, dict) or got.get("q") != q:
+        return []
+    return build_alarm_alerts(got.get("feed"))
 
 
 def build_watches(j, loc, radius_mi=300):
@@ -1222,7 +1238,7 @@ MODEL_DEFAULTS = {
     "daily": [], "alerts": [], "air": {}, "air_om": {}, "overview": None, "minutely": [], "afd": None,
     "hwo": None, "office": {}, "radio": {}, "astro": {}, "outlooks": [], "lsrs": [], "sbw": [], "watches": [],
     "almanac": {}, "zcta": {}, "stations": {}, "errors": {}, "off": {}, "notes": {}, "updated": 0.0, "now": {},
-    "markers": [], "area_alerts": [], "placefiles": [],
+    "markers": [], "area_alerts": [], "alarm_alerts": [], "placefiles": [], "sbw_all": [],
     "alerts_at": None, "state_map": None, "state_alerts": [],
 }
 
@@ -1307,11 +1323,14 @@ def build_model(store, cfg):
         "outlooks": _safe("storm outlooks", build_outlooks, g("iem_outlook"), default=[]),
         "lsrs": _safe("storm reports", build_lsrs, g("iem_lsr"), loc, default=[]) if loc else [],
         "sbw": _safe("warning polygons", build_sbw, g("iem_sbw"), loc, default=[]) if has_loc else [],
+        # every warning in the country, for a radar map moved far from home and its Alerts card
+        "sbw_all": _safe("warning polygons", build_sbw, g("iem_sbw"), loc, 10 ** 6, default=[]) if has_loc else [],
         "watches": _safe("storm watches", build_watches, g("iem_watches"), loc, default=[]) if has_loc else [],
         "almanac": _safe("almanac", build_almanac, g("acis"), default={}),
         "zcta": zcta,
-        "markers": parse_markers(cfg.get("map_markers")),
+        "markers": marker_entries(cfg),
         "placefiles": _safe("placefiles", loaded_placefiles, store, cfg, default=[]),
+        "alarm_alerts": _safe("alerts for the alarm", _alarm_alerts, store, cfg, pts, default=[]),
         "area_alerts": _safe("alerts around you", build_area_alerts, g("nws_alerts_area"), g("nws_alerts"),
                              _safe("warning polygons", build_sbw, g("iem_sbw"), loc, 300, default=[])
                              if has_loc else [], loc, pts, zcta, None, 250, g("iem_watches"), default=[])
@@ -1333,14 +1352,32 @@ def build_model(store, cfg):
 
 
 def loaded_placefiles(store, cfg):
-    """The placefiles from Settings that have loaded, in the order they're listed."""
-    from .placefile import urls
+    """The placefiles switched on in the Placefiles card that have loaded, in its order, each
+    with the card's choices (title, whether its Threshold lines count)."""
+    from .placefile import entries
     out = []
-    for u in urls(cfg.get("placefiles")):
-        pf = store.get("pf:" + u)
+    for e in entries(cfg):
+        pf = store.get("pf:" + e["url"]) if e["on"] else None
         if pf:
-            out.append(pf)
+            out.append(dict(pf, thresholds=e["thresholds"], title=e["title"] or pf.get("title") or ""))
     return out
+
+
+def marker_entries(cfg):
+    """The Markers card's list: [{name, lat, lon, icon, color, image}] (the older one-line
+    setting while the list is empty)."""
+    out = []
+    lst = cfg.get("marker_list")
+    for m in lst if isinstance(lst, list) else []:
+        if not isinstance(m, dict):
+            continue
+        lat, lon = num(m.get("lat")), num(m.get("lon"))
+        if lat is None or lon is None or not (-90 <= lat <= 90 and -180 <= lon <= 180):
+            continue
+        out.append({"name": safe_text(str(m.get("name") or ""))[:40], "lat": lat, "lon": lon,
+                    "icon": str(m.get("icon") or "pin"), "color": str(m.get("color") or ""),
+                    "image": str(m.get("image") or "")})
+    return out[:200] if out else parse_markers(cfg.get("map_markers"))
 
 
 def parse_markers(text):

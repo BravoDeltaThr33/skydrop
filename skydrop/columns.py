@@ -355,7 +355,8 @@ ASCII_LINE = "'-."                      # a line high, in the middle or low in i
 def line_cells(values, scale, width, height, steps, ascii_only=False):
     """A line through `values` as cells of text, `width` cells wide and `height` rows tall:
     each value at the middle of its share of the width, straight between them (across any
-    gap), on `scale` (lo, hi), lo at the foot and hi at the top. Returns {(row, column):
+    gap) and level from the first value to the left edge and from the last to the right
+    edge, on `scale` (lo, hi), lo at the foot and hi at the top. Returns {(row, column):
     (glyph, k)}, k the color step (0 to steps - 1) of where the line is there along the
     scale. In braille dots, two across and four down a cell, joined up and down where the
     line climbs or falls; in ASCII one character a column, ' - or . as it runs high, in the
@@ -368,6 +369,8 @@ def line_cells(values, scale, width, height, steps, ascii_only=False):
     span = (hi - lo) or 1.0
 
     def at(p):
+        if p <= known[0][0]:
+            return known[0][1]
         for (i0, a), (i1, b) in zip(known, known[1:]):
             if p <= i1:
                 return a + (b - a) * (p - i0) / (i1 - i0)
@@ -375,14 +378,10 @@ def line_cells(values, scale, width, height, steps, ascii_only=False):
 
     across = width if ascii_only else width * 2     # dots (or characters) across
     down = height * (len(ASCII_LINE) if ascii_only else 4)
-    first, last = known[0][0], known[-1][0]
     bits, where = {}, {}
     prev = None
     for xd in range(across):
         p = (xd + 0.5) * n / across - 0.5
-        if p < first or p > last:
-            prev = None
-            continue
         frac = max(0.0, min(1.0, (at(p) - lo) / span))
         yd = int(round((1.0 - frac) * (down - 1)))
         if ascii_only:

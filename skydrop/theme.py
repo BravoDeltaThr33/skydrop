@@ -165,7 +165,7 @@ RENAMED = {"amber": "weatherstar", "green": "weatherstar"}
 THEMES = list(PALETTES)
 
 # name: (fg role, bg role, attrs, fg16, bg16, attrs16)
-#   attrs: b bold, d dim, i italic, u underline, r reverse
+#   attrs: b bold, d dim, i italic, u underline, o overline, r reverse
 #   16-color fallback indexes: 0 black 1 red 2 green 3 yellow 4 blue 5 magenta 6 cyan 7 white, +8 bright
 STYLE_SPECS = {
     "text": ("text", "bg", "", 7, 4, ""),
@@ -225,6 +225,14 @@ STYLE_SPECS = {
     "tgonmk": ("good", "bg", "b", 10, 4, "b"),
     "tgoff": ("dim", "bg", "", 7, 4, ""),
     "tgoffmk": ("faint", "bg", "", 7, 4, ""),
+    # the same controls in the Radar tab, boxed: a thin line round each in its lettering's
+    # color (over- and underlined, with thin side lines in the cells that pad it)
+    "boxsel": ("ink", "accent_bg", "buo", 0, 3, "buo"),
+    "boxopt": ("chip_text", "chip", "uo", 14, 0, "uo"),
+    "boxact": ("key_text", "key", "buo", 0, 7, "buo"),
+    "boxna": ("faint", "bg", "uo", 8, 4, "uo"),
+    "boxon": ("chip_text", "bg", "buo", 14, 4, "buo"),     # a switch that's on: ■ and its name, bold
+    "boxoff": ("dim", "bg", "uo", 7, 4, "uo"),
     "badgewarn": ("ink", "warn_bg", "b", 0, 3, "b"),
     "t_frigid": ("t_frigid", "bg", "b", 13, 4, "b"),
     "t_cold": ("t_cold", "bg", "b", 12, 4, "b"),
@@ -257,11 +265,12 @@ ANSI16 = [(0, 0, 0), (170, 0, 0), (0, 170, 0), (170, 110, 0), (0, 0, 170), (170,
           (255, 255, 85), (85, 85, 255), (255, 85, 255), (85, 255, 255), (255, 255, 255)]
 
 
-# relative humidity along the whole spectrum (the Now screen's humidity line): red for the
-# driest air, then orange, yellow, green, cyan and blue, to violet for the most humid
-HUMIDITY_STOPS = ((0.0, (255, 54, 54)), (100 / 6, (255, 140, 0)), (200 / 6, (255, 228, 0)),
-                  (50.0, (48, 220, 72)), (400 / 6, (0, 212, 232)), (500 / 6, (64, 132, 255)),
-                  (100.0, (192, 96, 255)))
+# relative humidity along the whole spectrum (the Now screen's humidity line): cool for dry
+# air, warm for humid air: violet for the driest, then blue, cyan, green, yellow and orange,
+# to red for the most humid
+HUMIDITY_STOPS = ((0.0, (192, 96, 255)), (100 / 6, (64, 132, 255)), (200 / 6, (0, 212, 232)),
+                  (50.0, (48, 220, 72)), (400 / 6, (255, 228, 0)), (500 / 6, (255, 140, 0)),
+                  (100.0, (255, 54, 54)))
 # a style for every 5%, rh0 (0%) to rh20 (100%), each made to stand out on the theme's cards
 HUMIDITY_STYLES = tuple(f"rh{k}" for k in range(21))
 
@@ -478,8 +487,8 @@ def blend(a, b, t):
 
 
 def humidity_rgb(rh, *backs):
-    """The color of a relative humidity (%) along the spectrum: red for the driest air, then
-    orange, yellow, green, cyan and blue, to violet for the most humid. Given the colors
+    """The color of a relative humidity (%) along the spectrum: violet for the driest air,
+    then blue, cyan, green, yellow and orange, to red for the most humid. Given the colors
     it's drawn on (a card, the page), a color that wouldn't stand out from each of them (a
     contrast under 3) is made lighter on dark ones, darker on light ones."""
     rh = max(0.0, min(100.0, float(rh)))

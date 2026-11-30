@@ -250,7 +250,7 @@ def columns(v, slot, values, width, height, **kw):
 def next_hours(m, F, width, hours=12, v=None):
     """The next 12 hours in one chart: the temperature as an area along the top, the
     humidity as a line over it (0% at the area's foot, 100% at its top) colored along the
-    whole spectrum, red for the driest air to violet for the most humid, and under them a
+    whole spectrum, violet for the driest air to red for the most humid, and under them a
     bar for each hour precipitation may fall, as tall as its chance and colored by what
     falls, as on weather radar (rain in greens, light to heavy; storms gold; snow white;
     sleet pink; freezing rain magenta; a wintry mix violet); the hours along the bottom

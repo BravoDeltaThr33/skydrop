@@ -1,5 +1,176 @@
 # Changelog
 
+## 4.0.0
+
+The Radar screen's toolbox becomes cards that roll up, with every control in it
+outlined; the map's marker and rings follow the radar shown; the radar redraws
+about twice as fast again (in kitty and Ghostty most of all), far zooms and long
+drags keep up, what the Radar screen needs is preloaded at startup, and the Now
+screen's humidity line is a hairline that reaches both edges of its chart and
+runs from cool colors for dry air to warm ones for humid air.
+
+* **The toolbox** is a stack of cards in the order you'd reach for them: Radar
+  (site radar or the mosaic, the radar and its scan), Product, Elevation, Loop,
+  Map (background, opacity, smoothing, turn and panes), Layers and Tools. In
+  each card the captions share a column and the controls after them line up,
+  and no button sits alone on a line of its own.
+* **Outlined controls.** Each toggle, chip and key on the Radar screen (the
+  toolbox, the loop's keys under the map, the Keys card) has a thin outline in
+  the color of its lettering, so controls side by side or stacked no longer run
+  together: a thin line down each side, in the cells that pad the label, and a
+  line over and under it. A terminal that can't draw a line over text leaves the
+  outline open at the top; skydrop's own Windows window draws all of it. A
+  switch's ■ (on) or □ (off) is in the switch's own color now, not green, so the
+  outline reads as one. The Layers and Tools switches line up in columns, each
+  column as wide as its widest switch, so three still fit across.
+* **The marker follows the radar.** On a site radar the orange diamond and the
+  rings around it mark the radar shown instead of home, and jump to the next
+  radar when the map roams to it (with *Auto* on) or you pick another; the
+  rings make way for the radar's own when the Range layer is on. On the mosaic
+  and the small maps they mark home, as before. Your ZIP code's outline stays.
+* **Cards roll up.** A click on a card's title bar (its `▾`) rolls the card up
+  into the bar, which then sums it up (*Product Reflectivity*, *Layers 8 of 10
+  on*), and a second click opens it again. The cards under the toolbox (under
+  the mouse, storm cells, alerts in view, the nowcast) roll up too. They stay
+  as you leave them; Settings > Radar > Toolbox lists the ones rolled up.
+* **Faster pans and zooms.** The new radar picture now comes in about a third
+  of a second (it took about a second), and the finished loop in 0.6 to 1.2
+  seconds on the mosaic and about 1.3 on a site radar (1 to 2 seconds and 3 to
+  4 before). A build for a view you've already left is dropped instead of
+  finished; keys and the wheel wait less before building; the map's pieces for
+  the next zoom in and out and the mosaic around the view are fetched ahead;
+  place names come from a wider area that the next views reuse; a site radar's
+  frames are drawn one after another, which is quicker than all at once; and a
+  picture is put on the screen the moment it's ready.
+* **Far zooms and long drags.** Zooming from the whole country into a town or
+  dragging the map across the country left the map empty for 2 to 4 seconds on
+  a site radar. The picture from before now stays on screen, moved and zoomed,
+  also when the map moves on to another radar (the wheel keeps zooming at the
+  mouse); the new radar's picture follows in half a second to a second and its
+  loop a second or two later (4 to 5 seconds before). While the wheel turns,
+  the radar nearest the place it zooms on gets its whole loop fetched, newest
+  scan first and ahead of the radars the map passes on the way; under a drag
+  the radar gets its newest scan. The picture starts the moment the map rests
+  instead of at the next redraw, and each scan is drawn in half the time, the
+  same picture (the steps that bend the radar's circles onto the map go to
+  Pillow worked out, once per view). Work for a view already left stops at
+  once (downloads, drawing, storm cells); a scan wanted twice at once is read
+  once; the check of which products a radar has waits until the map rests;
+  storm cells, the nowcast and warnings come beside the loop's scans, and a
+  slow storm-cell server no longer holds the loop back.
+* **Kept connections.** Requests to the same server go over one connection
+  instead of opening a new one (and its encryption handshake) each time: each
+  map piece, listing or scan after the first comes 0.1 to 0.3 seconds sooner.
+* **Preload** (Settings > Radar > Map, on): a moment after startup skydrop
+  fetches in the background what the Radar screen needs: its picture, the radar
+  list, every place name in the country (one download of about 20,000), the map
+  for the whole country at every zoom from 680 miles across out, for the region
+  around home at 340 and 480 miles and around home closer in, and the newest
+  scans of the radars near home. The map is kept for a month: 40 to 60 MB the
+  first time (depending on the window's size), and later startups only check
+  it. What you're looking at always goes first.
+* **Pictures in kitty and Ghostty** go through a temporary file that the
+  terminal reads itself, when skydrop runs on the same computer, instead of as
+  PNG through the terminal: handing a picture over takes 3 to 5 milliseconds
+  instead of 40 to 80. Over SSH they go as compressed pixels. `skydrop --probe`
+  says which.
+* **kitty: the radar loop no longer goes blank.** Once skydrop had sent kitty
+  about 40 pictures, freeing an old one made kitty free every picture not on
+  screen, so a playing loop showed an empty map for most of its frames (since
+  3.14.0). Old pictures now hand their place to new ones instead.
+* **Humidity**: the line over the next 12 hours on the Now screen is a
+  hairline, one pixel wide (it was about three) with a half-pixel darker edge so
+  it still reads over the temperature's shading, reaches both edges of the
+  chart (level beyond the first and last hours, as the temperature's area
+  does), and its colors are reversed: violet for the driest air, then blue,
+  cyan, green, yellow and orange, to red for the most humid. Its legend and the
+  numbers beside it follow.
+
+## 3.19.0
+
+The Radar screen becomes a full radar workstation: Level 2 data, the airport
+radars, an archive back to the 1990s, a map that turns, up to four panes with
+their own settings, managers for layers, placefiles, markers, color tables and
+keys, and an alert list with every warning's text.
+
+* **Level 2**: the radar's whole scan, read by skydrop itself: REF, VEL, SW,
+  ZDR, PHI, RHO and CFP at every tilt the radar scanned, live from NOAA's
+  real-time feed (the newest sweep within about a minute) or from the archive.
+  Level 3 stays the default; Level 2 downloads only when picked (4 to 20 MB a
+  scan).
+* **TDWR airport radars** with their reflectivity and velocity, and more Level
+  3: spectrum width, the older 8-bit reflectivity and velocity, legacy VIL and
+  echo tops, 3- and 24-hour rainfall, and the extra low tilts some radars make.
+  Products and tilts a radar doesn't make are dimmed.
+* **Radars**: the Sites card (`S`) lists every radar by distance, with a
+  filter; `*` stars one for the toolbox's list, *Home* (`H`) goes back to
+  yours, middle-click picks the nearest NEXRAD, and the mouse over a radar on
+  the map names it.
+* **Timeline and archive**: loop length in minutes (1 minute to 48 hours),
+  speed in minutes of radar a second, a pause at the end; *Archive* (`A`, `{`
+  `}` an hour) shows any past time, warnings included, and `O` opens a Level 2
+  or Level 3 file or a saved warning text, from disk or an address.
+* **The map** turns (right-drag, `(` `)`, `^` for north up), zooms at the mouse
+  in finer steps (one a wheel notch; double-click too), marks its center (`C`),
+  shows the mouse's place in every pane, and copies a place (`X`) through the
+  terminal's clipboard. A status line under it gives the mouse's latitude and
+  longitude and the radar's clock, in the time zone and 12- or 24-hour clock you
+  pick. Your own map tile address, the map text size and the attribution are
+  settings.
+* **The national mosaic is sharp and smooth at every zoom.** It comes on its
+  own grid (cells of about a kilometer) instead of as a picture the map's size
+  drawn square by square, and is read back to dBZ: it is drawn with the
+  reflectivity color table, blended from cell to cell with rounded edges
+  (Smoothing off shows the cells), has a dBZ legend and the dBZ under the mouse,
+  and *Hide below* applies to it. Precipitation type, the archive and the backup
+  mosaic are drawn smooth too.
+* **The map moves quickly.** A pan or zoom took about 5 seconds to redraw.
+  Now the old picture moves into place at once, filled out with the map
+  already at hand, and the new one follows in under a second (about a second
+  at a zoom not seen before). The map's lines come in pieces that the next
+  view reuses, loading alongside the radar; pieces from the zoom you came from
+  stand in until the new ones arrive; and the mosaic is fetched with room
+  around the view.
+* **Panes**: 1, 2 side by side, 2 stacked or 4; click one (or `V`) to steer it
+  from the toolbox; each has its own product, tilt, background and smoothing;
+  drag the divider to resize them.
+* **Layers card**: every layer in drawing order, each warning type its own
+  layer, map labels above or below the radar, and which panes show each.
+* **Warnings** in every impact level (considerable, destructive, catastrophic,
+  observed, tornado possible), dimmed once over in loops and the archive, in
+  colors you can change on the Warning colors card; the mouse over an outline
+  names it. The **Alerts card** (`W`) lists every storm-based warning in the
+  country, nearest first, with its counties, and shows its full text and every
+  update.
+* **Placefiles card** (each on or off, with its own name and thresholds, in
+  drawing order), **Markers card** (a name, a place, a shape and a color, or a
+  picture; `@` adds one at the mouse), **Color tables card** (each product's
+  table built in, from a file or an address, with a preview), **Radar data
+  card** (each scan's time, source and size), bin outlines when zoomed in, and
+  radar units (speed, distance, echo tops, rain) of their own.
+* **Hover text** in the sidebar, in a box by the mouse, or both, and a shadow
+  under placefile text.
+* **GPS**: gpsd, a serial NMEA receiver or Windows' location; `G` keeps the
+  map on you, and the GPS card shows the fix. Not yet tried with real GPS
+  hardware.
+* **Keys**: every radar action has a key you can change on the Keys card, and
+  Settings > Radar > Keys has a second layout, WASD (W A S D pan, Q E turn,
+  `[` `]` tilt, `` ` `` and 1 to 0 Level 3 products, F1 to F7 Level 2). The
+  help card, the guide card and the toolbox show the keys of the layout in use.
+* **Settings > Radar** has its settings in 14 groups that open like sections,
+  and every card above.
+* **The tornado alarm** can take other warnings too (severe thunderstorm, flash
+  flood, extreme wind, snow squall, special marine, dust storm) and listen at a
+  point, your GPS position, a radius around the radar, a county or an NWS
+  office's area instead of your ZIP code, with your own sound file if you like;
+  the background watch does the same.
+* New data sources: the Level 2 archive, the Level 2 real-time feed and the
+  TDWR list, each with its own switch in Settings > Data sources; the NWS county
+  lists and IEM's warning texts and office list come through the NWS and IEM
+  sources.
+* The .deb is the same file each time it is built from the same tree: every
+  file in it gets the release's time.
+
 ## 3.18.0
 
 skydrop looks its best in every terminal. kitty and Ghostty are the standard,

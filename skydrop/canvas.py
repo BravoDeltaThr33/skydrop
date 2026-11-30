@@ -11,7 +11,7 @@ from .errlog import LOG
 from .theme import rgb_to_16, rgb_to_256
 from .util import WIDE_OK, safe_text
 
-_ATTR_CODES = {"b": "1", "d": "2", "i": "3", "u": "4", "r": "7"}
+_ATTR_CODES = {"b": "1", "d": "2", "i": "3", "u": "4", "r": "7", "o": "53"}
 COVERED = "\0"  # marks cells owned by a sixel image in the previous frame
 # the graphics modes that draw real pixels (the rest draw pictures in text)
 PIXEL_MODES = ("kitty", "sixel", "iterm")
@@ -282,12 +282,25 @@ class ImageRegistry:
 
 
 class _KittyLayer:
-    def __init__(self):
+    # Pictures the terminal keeps for us at most (a loop's frames come back without being sent
+    # again). Past these the least recently shown picture's id takes the next one: sent into an
+    # id the terminal holds, a picture replaces the old one. Never deleted with d=I: kitty (0.32
+    # at least) then frees every picture not on screen, not just that one, and a playing loop's
+    # other frames go blank.
+    MAX_PICTURES = 40
+    MAX_BYTES = 160 * 1024 * 1024
+
+    def __init__(self, caps=None):
         self.ids = OrderedDict()   # (key, w, h) -> image id
         self.sizes = {}            # image id -> bytes the terminal keeps for it
         self.placed = {}           # slot -> (image id, y, x, cols, rows)
         self.pids = {}
         self.next_id = 7000
+        self.spare = []            # ids the terminal holds a single pixel for, to take new pictures
+        # how pictures go: in temporary files when the terminal runs on this computer and
+        # reads them (no encoding at all), else compressed pixels or PNG through the terminal
+        self.folder = getattr(caps, "kitty_dir", "") or ""
+        self.z = bool(getattr(caps, "kitty_z", False))
 
     def reset(self, images=False):
         self.placed = {}
@@ -295,29 +308,65 @@ class _KittyLayer:
             # the terminal no longer holds any of our pictures: send each one again
             self.ids = OrderedDict()
             self.sizes = {}
+            self.spare = []
+
+    def _new_id(self, need, busy, out):
+        """An id for a picture of `need` bytes: a new one while the terminal keeps few, else the
+        least recently shown picture's (not on screen, nor about to be). Past the bytes, older
+        ones shrink to a pixel and wait as spares."""
+        total = sum(self.sizes.values())
+        if len(self.ids) < self.MAX_PICTURES and total + need <= self.MAX_BYTES:
+            return self._fresh()
+        reuse = None
+        for ck, iid in list(self.ids.items()):
+            if iid in busy:
+                continue
+            if reuse is not None and total + need <= self.MAX_BYTES:
+                break
+            del self.ids[ck]
+            total -= self.sizes.pop(iid, 0)
+            if reuse is None:
+                reuse = iid
+            else:
+                out.append(gfx.kitty_shrink(iid))
+                self.sizes[iid] = 4
+                self.spare.append(iid)
+        return reuse if reuse is not None else self._fresh()
+
+    def _fresh(self):
+        if self.spare:
+            return self.spare.pop()
+        self.next_id += 1
+        return self.next_id - 1
 
     def pid(self, slot):
         if slot not in self.pids:
             self.pids[slot] = len(self.pids) + 1
         return self.pids[slot]
 
+    def _key(self, slot, cols, rows, registry, cell):
+        w, h = min(cols * cell[0], 2400), min(rows * cell[1], 1600)
+        return (registry.current[slot].key, w, h, registry.tint_key), w, h
+
     def update(self, wanted, registry, cell, out):
-        cw, ch = cell
         keep = set()
+        # on screen now, or about to be: no new picture may take their ids
+        busy = {v[0] for v in self.placed.values()}
+        busy |= {self.ids[ck] for ck in (self._key(s, c, r, registry, cell)[0] for s, _y, _x, c, r in wanted)
+                 if ck in self.ids}
         for slot, y, x, cols, rows in wanted:
-            spec = registry.current[slot]
-            w, h = min(cols * cw, 2400), min(rows * ch, 1600)
-            ck = (spec.key, w, h, registry.tint_key)
+            ck, w, h = self._key(slot, cols, rows, registry, cell)
             iid = self.ids.get(ck)
             if iid is None:
                 img = registry.image(slot, w, h)
                 if img is None:
                     continue
-                iid = self.next_id
-                self.next_id += 1
-                out.append(gfx.kitty_transmit(iid, img))
+                need = img.size[0] * img.size[1] * 4
+                iid = self._new_id(need, busy, out)
+                busy.add(iid)
+                out.append(gfx.kitty_transmit(iid, img, self.folder, self.z))
                 self.ids[ck] = iid
-                self.sizes[iid] = img.size[0] * img.size[1] * 4
+                self.sizes[iid] = need
             else:
                 self.ids.move_to_end(ck)
             keep.add(slot)
@@ -332,17 +381,6 @@ class _KittyLayer:
         for slot in [s for s in self.placed if s not in keep]:
             old = self.placed.pop(slot)
             out.append(gfx.kitty_delete_placement(old[0], self.pid(slot)))
-        # stay well inside kitty's image memory quota (it silently drops images past it)
-        in_use = {v[0] for v in self.placed.values()}
-        total = sum(self.sizes.values())
-        for ck, iid in list(self.ids.items()):
-            if len(self.ids) <= 40 and total <= 160 * 1024 * 1024:
-                break
-            if iid in in_use:
-                continue
-            del self.ids[ck]
-            total -= self.sizes.pop(iid, 0)
-            out.append(gfx.kitty_delete_image(iid))
 
 
 class _SixelLayer:
@@ -443,7 +481,7 @@ class Renderer:
         self.prev_s = None
         self.sgr_cache = {}
         self.sgr_crt = False
-        self.kitty = _KittyLayer() if graphics == "kitty" else None
+        self.kitty = _KittyLayer(getattr(term, "caps", None)) if graphics == "kitty" else None
         self.sixel = _cell_layer(graphics)     # sixel or iTerm2 pictures
         self.frames = 0
         self.last_present = 0.0
@@ -464,7 +502,7 @@ class Renderer:
                 self.term.write(gfx.KITTY_CLEAR_ALL)
                 self.crt.lost()
             self.graphics = graphics
-            self.kitty = _KittyLayer() if graphics == "kitty" else None
+            self.kitty = _KittyLayer(getattr(self.term, "caps", None)) if graphics == "kitty" else None
             self.sixel = _cell_layer(graphics)
         if cfg is not None:
             self.crt_cfg = cfg
@@ -487,7 +525,7 @@ class Renderer:
         """Forget every image the terminal holds (after Ctrl-Z/fg or Ctrl-L) and redraw."""
         if self.graphics == "kitty":
             self.term.write(gfx.KITTY_CLEAR_ALL)
-            self.kitty = _KittyLayer()
+            self.kitty = _KittyLayer(getattr(self.term, "caps", None))
             self.crt.lost()
         elif self.graphics in ("sixel", "iterm"):
             self.sixel = _cell_layer(self.graphics)

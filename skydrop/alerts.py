@@ -337,8 +337,10 @@ def _from_sbw(w, now):
         tags["hail"] = f"{w['hail']:.2f}"
     if w.get("wind"):
         tags["wind"] = f"{w['wind']:.0f} MPH"
+    wfo = str(w.get("wfo") or "").upper()
     return {"id": key, "key": key, "src": "IEM", "event": w.get("name") or "Warning", "phen": phen, "sig": sig,
-            "action": "", "office": "", "severity": None, "urgency": None, "certainty": None, "msgtype": "Alert",
+            "action": "", "office": ("K" + wfo) if len(wfo) == 3 else wfo, "severity": None, "urgency": None,
+            "certainty": None, "msgtype": "Alert",
             "headline": None, "nws_headline": "", "desc": "", "instruction": "", "area": "",
             "sender": f"NWS {w.get('wfo') or ''}".strip(), "issued": w.get("issue"), "start": w.get("issue"),
             "end": exp, "rings": w.get("rings") or [], "ugc": [], "same": [], "tags": tags,
@@ -532,23 +534,248 @@ def prune_claims(now=None, keep=3 * 86400):
         pass
 
 
-def alarm_events(alerts, cfg):
-    """Alarms due now: [(kind, alert, claim key)], kind 'tornado' or 'warning'.
+# the warnings that can sound the full alarm (Settings > Tornado alarm > Warning types), their
+# names, and their codes in the SAME header that starts the alarm
+ALARM_KINDS = ("TO", "SV", "FF", "EW", "SQ", "MA", "DS")
+ALARM_KIND_NAMES = {"TO": "Tornado", "SV": "Severe thunderstorm", "FF": "Flash flood", "EW": "Extreme wind",
+                    "SQ": "Snow squall", "MA": "Special marine", "DS": "Dust storm"}
+SAME_EVENTS = {"TO": "TOR", "SV": "SVR", "FF": "FFW", "EW": "EWW", "SQ": "SQW", "MA": "SMW", "DS": "DSW"}
+EVENT_PHEN = {"tornado warning": "TO", "severe thunderstorm warning": "SV", "flash flood warning": "FF",
+              "extreme wind warning": "EW", "snow squall warning": "SQ", "special marine warning": "MA",
+              "dust storm warning": "DS"}
+ALARM_WHERE = ("zip", "point", "gps", "radar", "county", "office", "anywhere")
+# offices outside the lower 48 whose four-letter ids don't end in their three-letter ones
+OFFICE_ALIAS = {"TJSJ": "SJU", "PHFO": "HFO", "PAFC": "AFC", "PAFG": "AFG", "PAJK": "AJK", "PGUM": "GUM"}
 
-    A Tornado Warning covering the ZIP code is a 'tornado' alarm; an upgrade of one to a
-    tornado emergency sounds again.  Other warnings covering the ZIP code are 'warning'."""
+
+def alarm_types(cfg):
+    """The warning types that sound the full alarm: Tornado Warnings unless the setting says more."""
+    got = [t for t in re.split(r"[^A-Z]+", str(cfg.get("alarm_types") or "").upper()) if t in ALARM_KINDS]
+    return list(dict.fromkeys(got)) or ["TO"]
+
+
+def office3(code):
+    """KFWD, FWD, 'FWD (Dallas/Fort Worth, TX)', PHFO -> the office's three letters (FWD, HFO)."""
+    m = re.match(r"\s*([A-Za-z]{3,4})\b", str(code or ""))
+    if not m:
+        return ""
+    c = m.group(1).upper()
+    if c in OFFICE_ALIAS:
+        return OFFICE_ALIAS[c]
+    return c[1:] if len(c) == 4 and c[0] in "KPT" else c if len(c) == 3 else ""
+
+
+def county_code(raw):
+    """'48113', '048113', 'TXC113' or 'Dallas County, TX (TXC113)' -> ('TXC113', '048113'),
+    the county's NWS zone and SAME codes; None when there's no county in it."""
+    from .statemap import FIPS_STATE, STATES
+    s = str(raw or "").upper()
+    m = re.search(r"\b([A-Z]{2})C(\d{3})\b", s)
+    if m:
+        st = STATES.get(m.group(1))
+        return (m.group(0), "0" + st[0] + m.group(2)) if st else None
+    m = re.search(r"(?<!\d)0?(\d{2})(\d{3})(?!\d)", s)
+    if m:
+        st = FIPS_STATE.get(m.group(1))
+        return (f"{st}C{m.group(2)}", "0" + m.group(1) + m.group(2)) if st else None
+    return None
+
+
+def county_name_of(raw):
+    """'Dallas County, TX (TXC113)' -> 'Dallas County, TX'; '' when it's only a code."""
+    name = str(raw or "").split("(")[0].strip(" ,")
+    return "" if county_code(name) or not re.search(r"[A-Za-z]{3}", name) else name
+
+
+def parse_point(raw):
+    """'32.78, -96.80' -> (32.78, -96.8); None when it isn't a place on Earth."""
+    nums = re.findall(r"-?\d+(?:\.\d+)?", str(raw or ""))
+    if len(nums) != 2:
+        return None
+    lat, lon = float(nums[0]), float(nums[1])
+    if not (-90 <= lat <= 90 and -180 <= lon <= 180) or (lat == 0 and lon == 0):
+        return None
+    return lat, lon
+
+
+def _spell(code):
+    return " ".join(str(code))
+
+
+def alarm_place(cfg, pts=None, gps=None, radar=None):
+    """Where the full alarm listens (Settings > Tornado alarm > Where): {kind, text, say, ...}.
+
+    zip: warnings covering your ZIP code (the default); point: a place you set; gps: where the
+    GPS says you are; radar: within a radius of a radar; county: a county you pick (yours when
+    none is set); office: everything one NWS office issues (yours when none is set); anywhere:
+    every warning in the country. None while it can't be told (no GPS position yet...)."""
+    from .config import intval
+    pts = pts or {}
+    where = str(cfg.get("alarm_where") or "zip").lower()
+    if where == "point":
+        p = parse_point(cfg.get("alarm_point"))
+        if not p:
+            return None
+        return {"kind": "point", "lat": p[0], "lon": p[1], "text": f"at {p[0]:.3f}, {p[1]:.3f}",
+                "say": "for your alarm point"}
+    if where == "gps":
+        if not gps or gps.get("lat") is None:
+            return None
+        return {"kind": "point", "lat": gps["lat"], "lon": gps["lon"], "text": "at your GPS position",
+                "say": "for your location", "gps": True}
+    if where == "radar":
+        if not radar or radar.get("lat") is None:
+            return None
+        miles = intval(cfg, "alarm_radius", 5, 250)
+        sid = str(radar.get("id") or "")
+        return {"kind": "radius", "lat": radar["lat"], "lon": radar["lon"], "miles": miles, "site": sid,
+                "text": f"within {miles} mi of {sid or 'the radar'}",
+                "say": f"within {miles} miles of radar {_spell(sid)}" if sid else f"within {miles} miles"}
+    if where == "county":
+        raw = cfg.get("alarm_county")
+        cc = county_code(raw)
+        name = county_name_of(raw) if cc else ""
+        if not cc:
+            cc = county_code(_ugc_from_url(pts.get("county")))
+            name = county_label(pts.get("county_name"), pts.get("state")) if cc else ""
+        if not cc:
+            return None
+        name = name or cc[0]
+        return {"kind": "county", "ugc": cc[0], "same": cc[1], "text": f"covers {name}", "say": f"for {name}"}
+    if where == "office":
+        o = office3(cfg.get("alarm_office")) or office3(pts.get("cwa") or pts.get("gridId"))
+        if not o:
+            return None
+        return {"kind": "office", "office": o, "text": f"issued by NWS {o}",
+                "say": f"from the National Weather Service office {_spell(o)}"}
+    if where == "anywhere":
+        return {"kind": "anywhere", "text": "", "say": ""}
+    return {"kind": "zip", "text": "covers your ZIP code", "say": "for your area"}
+
+
+def alarm_radar(cfg, sites, loc=None, shown=None):
+    """The radar an alarm radius is round: the one the Radar screen shows, else the Radar site
+    setting, else Home radar, else the one nearest home. {id, lat, lon} or None."""
+    by_id = {x.get("id"): x for x in sites or []}
+    for sid in (shown, cfg.get("radar_site"), cfg.get("radar_home_site")):
+        sid = str(sid or "").strip().upper()
+        if sid in by_id and by_id[sid].get("lat") is not None:
+            return by_id[sid]
+    if loc and loc.get("lat") is not None:
+        best = None
+        for x in sites or []:
+            if x.get("type", "WSR-88D") != "WSR-88D" or x.get("lat") is None:
+                continue
+            d = distance_mi(loc["lat"], loc["lon"], x["lat"], x["lon"])
+            if d is not None and (best is None or d < best[0]):
+                best = (d, x)
+        if best:
+            return best[1]
+    return None
+
+
+def alarm_feed_query(cfg, pts=None, gps=None):
+    """The NWS alerts query that covers the alarm's place when your state's alerts may not:
+    'point=lat,lon' or 'zone=TXC113' (None: the state's alerts and the warning polygons do)."""
     from .config import on
+    if not on(cfg, "tornado_alarm"):
+        return None
+    place = alarm_place(cfg, pts, gps)
+    if place is None:
+        return None
+    if place["kind"] == "point":
+        return f"point={place['lat']:.4f},{place['lon']:.4f}"
+    if place["kind"] == "county":
+        return f"zone={place['ugc']}"
+    return None
+
+
+def build_alarm_alerts(feed, now=None):
+    """The alerts at the alarm's own point or county (NWS), for alarm_events."""
+    now = now or time.time()
     out = []
-    for a in alerts:
-        if not a.get("in_zip"):
-            continue
-        tor = a["phen"] == "TO" and a["sig"] == "W" or (not a["phen"] and a["event"].lower() == "tornado warning")
-        if tor and on(cfg, "tornado_alarm"):
-            out.append(("tornado", a, a["key"] + (".EMERGENCY" if a.get("emergency") else "")))
-        elif a["sig"] == "W" or "warning" in a["event"].lower():
-            if (cfg.get("warning_alarm") or "chime") != "off":
-                out.append(("warning", a, a["key"]))
+    for feat in (feed or {}).get("features") or []:
+        a = _from_nws(feat, now)
+        if a is not None:
+            out.append(a)
     return out
+
+
+def _ident(a):
+    """An alert's VTEC event, the same whichever feed it came from."""
+    parts = str(a.get("key") or "").split(".")
+    if len(parts) >= 4 and parts[3].isdigit():
+        return (office3(parts[0]), parts[1], parts[2], int(parts[3]))
+    return a.get("key")
+
+
+def at_place(a, place):
+    """Is this alert at the alarm's place?"""
+    kind = place["kind"]
+    if kind == "zip":
+        return bool(a.get("in_zip"))
+    if kind == "anywhere":
+        return True
+    rings = a.get("rings") or []
+    if kind == "point":
+        return bool(rings) and point_in_rings(place["lon"], place["lat"], rings)
+    if kind == "radius":
+        d = distance_to_rings(place["lat"], place["lon"], rings) if rings else None
+        return d is not None and d <= place["miles"]
+    if kind == "county":
+        return place["ugc"] in (a.get("ugc") or []) or place["same"] in (a.get("same") or [])
+    if kind == "office":
+        return office3(a.get("office") or str(a.get("sender") or "").replace("NWS", "")) == place["office"]
+    return False
+
+
+def alarm_events(alerts, cfg, place=None, extra=None, wide=None, now=None):
+    """Alarms due now: [(kind, alert, claim key)], the most urgent first; kind 'tornado' (the
+    full alarm) or 'warning' (the chime).
+
+    The full alarm is for a warning of the types in Settings > Tornado alarm > Warning types
+    (Tornado Warnings unless you add more) at the alarm's place (your ZIP code unless you pick
+    another); a warning upgraded to an emergency sounds again.  Other warnings covering your ZIP
+    code chime.  extra: the NWS alerts for the alarm's own point or county; wide: every warning
+    polygon in the country (model sbw_all), for places outside your state."""
+    from .config import on
+    now = now or time.time()
+    place = place or {"kind": "zip"}
+    types = set(alarm_types(cfg))
+    pool, seen, own = [], set(), set()
+    for a in alerts or []:
+        pool.append(a)
+        seen.add(_ident(a))
+    if place["kind"] != "zip":
+        for a in extra or []:
+            own.add(_ident(a))
+            if _ident(a) not in seen:
+                pool.append(a)
+                seen.add(_ident(a))
+        for w in wide or []:
+            a = _from_sbw(w, now)
+            if a is not None and _ident(a) not in seen:
+                pool.append(a)
+                seen.add(_ident(a))
+    out = []
+    loud = on(cfg, "tornado_alarm")
+    chime = (cfg.get("warning_alarm") or "chime") != "off"
+    for a in pool:
+        event = (a.get("event") or "").lower()
+        phen = a.get("phen") or EVENT_PHEN.get(event, "")
+        warning = a.get("sig") == "W" or (not a.get("sig") and "warning" in event)
+        if loud and warning and phen in types and (_ident(a) in own or at_place(a, place)):
+            out.append(("tornado", a, a["key"] + (".EMERGENCY" if a.get("emergency") else "")))
+        elif warning and chime and a.get("in_zip"):
+            out.append(("warning", a, a["key"]))
+    out.sort(key=lambda e: (e[0] != "tornado", e[1].get("rank", 50), -(e[1].get("issued") or 0)))
+    return out
+
+
+def same_event(a):
+    """The SAME event code that starts this warning's alarm (TOR, SVR, FFW...)."""
+    phen = a.get("phen") or EVENT_PHEN.get((a.get("event") or "").lower(), "")
+    return SAME_EVENTS.get(phen, "TOR")
 
 
 # ----------------------------------------------------------------------------

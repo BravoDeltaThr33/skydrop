@@ -28,7 +28,7 @@ except ImportError:          # pragma: no cover - the window needs Pillow; Scree
 from .theme import ANSI16
 
 # cell attributes
-BOLD, DIM, ITALIC, UNDERLINE, REVERSE, INVISIBLE, STRIKE, BLINK = 1, 2, 4, 8, 16, 32, 64, 128
+BOLD, DIM, ITALIC, UNDERLINE, REVERSE, INVISIBLE, STRIKE, BLINK, OVERLINE = 1, 2, 4, 8, 16, 32, 64, 128, 256
 
 DEFAULT_FG = (229, 229, 229)
 DEFAULT_BG = (0, 0, 0)
@@ -662,6 +662,10 @@ class Screen:
                 self.attrs &= ~INVISIBLE
             elif code == 29:
                 self.attrs &= ~STRIKE
+            elif code == 53:
+                self.attrs |= OVERLINE
+            elif code == 55:
+                self.attrs &= ~OVERLINE
         self._set_style()
 
     @staticmethod

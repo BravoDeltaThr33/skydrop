@@ -879,10 +879,11 @@ def area_image(values, lo, hi, w, h, bg, color, cols=1, rows=1, head=0, left=0, 
 
 def _line_over(img, values, scale, color, n, x0, pw, top, base, cell_h, bg):
     """A second series over an area chart (area_image's `line`): a smooth curve through its
-    values (each at the middle of its share of the width, from the first to the last) on
-    its own scale, lo at the area's floor and hi at the top of the plot, colored along its
-    length by color(value), round at its ends, and edged with a darker shade of the card
-    (a lighter one on a light card) so it reads over the area's shade as well as off it."""
+    values (each at the middle of its share of the width) on its own scale, lo at the
+    area's floor and hi at the top of the plot, carried on level from the first value to the
+    plot's left edge and from the last to its right edge, as the area is, colored along its
+    length by color(value), and edged with a darker shade of the card (a lighter one on a
+    light card) so it reads over the area's shade as well as off it."""
     w, h = img.size
     known = [(i, v) for i, v in enumerate(values) if v is not None]
     if len(known) < 2 or base - top < 2:
@@ -897,21 +898,18 @@ def _line_over(img, values, scale, color, n, x0, pw, top, base, cell_h, bg):
         return top + (1.0 - max(0.0, min(1.0, (v - lo) / span))) * (base - top)
 
     curve = smooth_curve([X(i) for i, _v in known], [max(lo, min(hi, v)) for _i, v in known])
-    xa, xb = X(known[0][0]), X(known[-1][0])
+    xa, xb = x0, w                              # edge to edge, level beyond the first and last values
     S = 4                                       # drawn 4x over and shrunk: smooth edges
     steps = max(2, int((xb - xa) * 2) + 1)
     xs = [xa + (xb - xa) * k / (steps - 1) for k in range(steps)]
     pts = [(x * S, Y(curve(x)) * S) for x in xs]
-    lw = max(2.0, min(5.0, cell_h * 0.19))      # heavier than the area's own line
-    rim = max(1.0, lw * 0.35)
+    lw = max(1.0, min(1.5, cell_h * 0.05))      # a hairline: one pixel (one and a half on big cells)
+    rim = lw * 0.5                              # half as much again each side, a shade darker (or
+                                                # lighter), so it reads over the area's shade too
 
     def mask(width):
         m = gfx.Image.new("L", (w * S, h * S), 0)
-        md = gfx.ImageDraw.Draw(m)
-        md.line(pts, fill=255, width=max(1, int(round(width * S))), joint="curve")
-        r = width * S / 2
-        for px, py in (pts[0], pts[-1]):         # round ends
-            md.ellipse([px - r, py - r, px + r, py + r], fill=255)
+        gfx.ImageDraw.Draw(m).line(pts, fill=255, width=max(1, int(round(width * S))), joint="curve")
         return m.resize((w, h), gfx.BOX)
 
     light = 0.299 * bg[0] + 0.587 * bg[1] + 0.114 * bg[2] > 140

@@ -6,7 +6,6 @@ import os
 import random
 import sys
 import tempfile
-import types
 import unittest
 from unittest import mock
 
@@ -320,35 +319,56 @@ class TestBookkeeping(unittest.TestCase):
 
 
 class TestRadarClock(unittest.TestCase):
-    def app(self, speed):
-        from skydrop import app as A
-        idx = next(i for i, s in enumerate(A.SCREENS) if s[0] == "radar")
-        st = {"playing": True, "nframes": 6, "frame": 0, "tick": 0.0, "hold": 0}
-        return A, types.SimpleNamespace(radar_state=st, idx=idx, local8s=None, cfg={"radar_speed": speed})
+    """The loop runs on radar time: frames 5 minutes apart at 20 minutes a second are a
+    quarter second apart, and the last one holds for the end pause."""
+
+    def app(self, speed=20, delay=1000):
+        from skydrop.radarapp import RadarScreen
+
+        class Fake(RadarScreen):
+            def screen_name(self):
+                return "radar"
+
+        a = Fake()
+        a.radar_state = {"playing": True, "frame": 0, "tick": T0, "hold": 0,
+                         "times": [1.7e9 + 300 * i for i in range(6)]}
+        a.local8s = None
+        a.cfg = {"radar_loop_speed": speed, "radar_loop_delay": delay}
+        return a
 
     def test_frames_on_due_times(self):
-        A, app = self.app(4)
+        app = self.app()
         st = app.radar_state
         r = random.Random(1)
         t = T0
-        st["tick"] = T0
-        advanced = []
+        due_before = app.next_frame_at()
+        seen = []
         while t < T0 + 10:
             t += r.choice([0.004, 0.02, 0.05, 0.1, 0.11])        # wakes for keys, the glass, anything
-            if A.App.animate(app, t):
-                advanced.append(t)
-            due = A.App.next_frame_at(app)
-            k = round((due - T0) / 0.25)
-            self.assertAlmostEqual(due, T0 + k * 0.25, delta=1e-6)   # the due times stay on their grid
-            self.assertGreater(due, t - 0.25)
-        steps = [b - a for a, b in zip(advanced, advanced[1:])]
-        self.assertTrue(all(s > 0.13 for s in steps), steps)   # never early, however often it wakes
+            frame = st["frame"]
+            if app.animate(t):
+                seen.append((frame, due_before))
+            due = app.next_frame_at()
+            self.assertGreater(due, t - 0.3)
+            due_before = due
+        # each frame is due exactly its wait after the one before: no drift, never early
+        for (f, d0), (_f1, d1) in zip(seen, seen[1:]):
+            want = 1.0 if f + 1 == 5 else 0.25       # the frame that was up: the last one holds for the pause
+            self.assertAlmostEqual(d1 - d0, want, delta=1e-6)
+
+    def test_waits_follow_radar_time(self):
+        app = self.app(speed=5, delay=2500)
+        times = [0, 300, 900, 1200]
+        self.assertAlmostEqual(app.frame_wait(times, 0), 1.0)      # 5 minutes at 5 a second
+        self.assertAlmostEqual(app.frame_wait(times, 1), 2.0)      # a 10 minute gap takes twice as long
+        self.assertAlmostEqual(app.frame_wait(times, 3), 2.5)      # the last: the end pause
+        app.cfg["radar_loop_speed"] = 99.99
+        self.assertAlmostEqual(app.frame_wait(times, 0), 0.05, delta=0.001)
 
     def test_long_pause_starts_fresh(self):
-        A, app = self.app(4)
+        app = self.app()
         st = app.radar_state
-        st["tick"] = T0
-        self.assertTrue(A.App.animate(app, T0 + 30))
+        self.assertTrue(app.animate(T0 + 30))
         self.assertEqual(st["tick"], T0 + 30)
 
 

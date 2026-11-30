@@ -268,6 +268,13 @@ def build_deb(out_dir, ver):
         for folder, dirs, _files in os.walk(stage):
             for d in dirs:
                 os.chmod(os.path.join(folder, d), 0o755)
+        # every file and folder gets the release's time, so the same tree builds the same .deb
+        # (dpkg-deb only lowers times later than SOURCE_DATE_EPOCH: a build before it kept the clock's)
+        when = release_time()
+        for folder, dirs, names in os.walk(stage):
+            for name in dirs + names:
+                os.utime(os.path.join(folder, name), (when, when))
+        os.utime(stage, (when, when))
         out = os.path.join(out_dir, f"skydrop_{ver}_all.deb")
         subprocess.run(["dpkg-deb", "--root-owner-group", "-Zxz", "--build", stage, out], check=True,
                        stdout=subprocess.DEVNULL)
