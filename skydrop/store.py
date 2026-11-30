@@ -18,7 +18,7 @@ from .config import DEFAULT_NWS_BASE, intval, save_config
 from .errlog import LOG
 from .net import ApiError, Http, prune_disk_cache, rebase, with_params
 from .paths import CACHE_DIR, USAGE_PATH
-from .util import dig, distance_mi, num
+from .util import dig, distance_mi, iso_epoch, num
 from .wxmath import nws_val
 
 OPEN_METEO_GEOCODE = "https://geocoding-api.open-meteo.com"
@@ -95,6 +95,39 @@ def nws_headers(cfg, accept="application/geo+json"):
     if flags:
         hdrs["Feature-Flags"] = flags
     return hdrs
+
+
+OBS_PAGE = 500          # the most reports NWS sends in one answer
+
+
+def observations(get, url, since, headers, ttl, force=False, pages=4):
+    """A station's reports from `since` (epoch seconds) on, newest first, as one
+    FeatureCollection; `url` is its /observations address. NWS sends at most 500 an
+    answer (a station that reports every five minutes has about 300 a day), so while an
+    answer is full and still newer than `since`, the reports before its oldest are asked
+    for too, up to `pages` answers. A later answer that fails keeps what came."""
+    start = dt.datetime.fromtimestamp(since, dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    j = get(with_params(url, start=start, limit=OBS_PAGE), headers, ttl=ttl, force=force)
+    if not isinstance(j, dict):
+        return j
+    feats = [f for f in j.get("features") or [] if isinstance(f, dict)]
+    page, seen = feats, {dig(f, "properties", "timestamp") for f in feats}
+    for _ in range(pages - 1):
+        times = [(iso_epoch(dig(f, "properties", "timestamp")), dig(f, "properties", "timestamp")) for f in page]
+        times = [x for x in times if x[0] is not None]
+        if len(page) < OBS_PAGE or not times or min(times)[0] <= since:
+            break
+        try:
+            nxt = get(with_params(url, start=start, end=min(times)[1], limit=OBS_PAGE), headers, ttl=ttl, force=force)
+        except ApiError:
+            break
+        page = [f for f in (nxt.get("features") if isinstance(nxt, dict) else None) or [] if isinstance(f, dict)]
+        new = [f for f in page if dig(f, "properties", "timestamp") not in seen]    # `end` may be included
+        if not new:
+            break
+        seen.update(dig(f, "properties", "timestamp") for f in new)
+        feats += new
+    return dict(j, features=feats)
 
 
 def owm_ready(cfg):
@@ -1114,11 +1147,12 @@ class DataStore:
             return
         self.set("nws_station", {"id": station, "name": name})
         hour = int(time.time()) // 3600 * 3600
-        since = dt.datetime.fromtimestamp(hour - 26 * 3600, dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
         self._task("nws_obs", lambda: get(f"{base}/stations/{station}/observations/latest",
                                           geo, ttl=300, force=force))
-        self._task("nws_obs_hist", lambda: get(with_params(f"{base}/stations/{station}/observations",
-                                                           start=since, limit=100), geo, ttl=600, force=force))
+        # every report of the last 26 hours, for the 24-hour high and low and rain (a
+        # hundred was only eight hours at a station that reports every five minutes)
+        self._task("nws_obs_hist", lambda: observations(get, f"{base}/stations/{station}/observations",
+                                                        hour - 26 * 3600, geo, 600, force))
         if re.fullmatch(r"[KPT][A-Z0-9]{3}", station or ""):
             self._task("nws_taf", lambda: self._nws_taf(base, station, ld, force), quiet404=True)
         else:
@@ -1568,10 +1602,10 @@ class DataStore:
             try:
                 base = S.url(cfg, "nws")
                 hour = int(time.time()) // 3600 * 3600
-                since = dt.datetime.fromtimestamp(hour - 26 * 3600, dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-                self._task(key, lambda: self.http.get_json(with_params(f"{base}/stations/{sid}/observations",
-                                                                       start=since, limit=150),
-                                                           nws_headers(cfg), ttl=600))
+                # the whole day, however often the station reports (150 reports was only
+                # about 12 hours at one that reports every five minutes)
+                self._task(key, lambda: observations(self.http.get_json, f"{base}/stations/{sid}/observations",
+                                                     hour - 24 * 3600, nws_headers(cfg), 600))
             finally:
                 self.history_busy.discard(sid)
 

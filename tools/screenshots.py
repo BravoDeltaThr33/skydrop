@@ -33,7 +33,8 @@ from skydrop import icons  # noqa: E402
 SCREENS = [("1", "now", "Now"), ("2", "hourly", "Hourly"), ("3", "ten-day", "10-Day"), ("4", "radar", "Radar"),
            ("5", "stations", "Stations"), ("6", "alerts", "Alerts"), ("7", "air", "Air & UV"),
            ("8", "sky", "Sky & Almanac"), ("9", "nws-radio", "NWS & Radio"), ("0", "settings", "Settings")]
-WAIT = {"4": 9.0, "3": 3.0, "8": 3.0}          # seconds a screen gets before its picture is taken
+WAIT = {"4": 9.0, "3": 3.0, "8": 3.0, "5": 5.0}  # seconds a screen gets before its picture is taken
+# (5: the selected station's whole day of reports, about a megabyte, is fetched when it opens)
 
 
 def simulate_outbreak(app, term):

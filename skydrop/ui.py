@@ -343,6 +343,29 @@ def time_labels(times, F, slot, now=None, room=10):
     return out
 
 
+def span_labels(start, end, F, per_hour, room=6):
+    """Labels for a time line from `start` to `end` (now), `per_hour` cells an hour: round
+    hours (every 1, 2, 3, 6 or 12, far enough apart to read) centered where they fall,
+    "3 PM" where there's room, else "3p", and "Now" at the end; an hour that would crowd
+    "Now" or run off the start gives way. Returns [(cell, text)], cells from the start."""
+    cells = int(round((end - start) / 3600 * per_hour))
+    step = next((k for k in (1, 2, 3, 6, 12) if per_hour * k >= room), 12)
+    name = F.hour if per_hour * step >= 7 else F.hour_short
+    now_at = max(0, cells - 3)
+    lt = F.local(start)
+    t = start + (3600 - (lt.minute * 60 + lt.second)) % 3600       # the first round hour
+    out, taken = [], -1
+    while t < end:
+        if F.local(t).hour % step == 0:
+            text = name(t)
+            c = int(round((t - start) / 3600 * per_hour - len(text) / 2))
+            if c > taken and c + len(text) < now_at:
+                out.append((c, text))
+                taken = c + len(text)
+        t += 3600
+    return out + [(now_at, "Now")]
+
+
 def kv(label, value, width, lw=16, style="value"):
     segs = value if isinstance(value, list) else [(str(value), style)]
     return clip([("  " + label.ljust(lw), "label")] + segs, width)
