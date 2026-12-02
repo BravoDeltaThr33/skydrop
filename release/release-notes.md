@@ -4,12 +4,12 @@ skydrop's **Radar screen becomes a full radar workstation**: Level 2 data, the a
 
 | System | File | Install |
 |---|---|---|
-| Debian, Ubuntu, Mint | `skydrop_4.0.2_all.deb` | `sudo apt install ./skydrop_4.0.2_all.deb` |
-| Any Linux | `skydrop-4.0.2-linux.tar.gz` | `tar xzf skydrop-4.0.2-linux.tar.gz && cd skydrop-4.0.2 && ./install.sh` |
-| macOS | `skydrop-4.0.2-macos.zip` | unzip, then `cd ~/Downloads/skydrop-4.0.2-macos && bash install.sh` |
-| Windows 10 and 11: the app | `skydrop-4.0.2-windows.exe` | download it and double-click it; nothing to install |
-| Windows 10 and 11: in a terminal | `skydrop-4.0.2-windows.zip` | Extract All, then double-click `install.cmd` |
-| Screenshots | `skydrop-4.0.2-screenshots.zip` | every screen, theme, CRT phosphor and drawing mode, sextants included |
+| Debian, Ubuntu, Mint | `skydrop_4.0.3_all.deb` | `sudo apt install ./skydrop_4.0.3_all.deb` |
+| Any Linux | `skydrop-4.0.3-linux.tar.gz` | `tar xzf skydrop-4.0.3-linux.tar.gz && cd skydrop-4.0.3 && ./install.sh` |
+| macOS | `skydrop-4.0.3-macos.zip` | unzip, then `cd ~/Downloads/skydrop-4.0.3-macos && bash install.sh` |
+| Windows 10 and 11: the app | `skydrop-4.0.3-windows.exe` | download it and double-click it; nothing to install |
+| Windows 10 and 11: in a terminal | `skydrop-4.0.3-windows.zip` | Extract All, then double-click `install.cmd` |
+| Screenshots | `skydrop-4.0.3-screenshots.zip` | every screen, theme, CRT phosphor and drawing mode, sextants included |
 
 `SHA256SUMS.txt` has the checksums. skydrop starts with the weather for Dallas,
 TX (75201); press `z` to set your own ZIP code. No account or API key is needed.
@@ -64,3 +64,6 @@ time Windows SmartScreen may say it protected your PC: choose **More info**, the
 * **Stations**: a station's *Last 24 hours* chart shows the whole day, an hour a
   bar, ending now (stations that report every few minutes showed about 12
   hours).
+* **Hourly**: the *Next 48 hours* chart has a 0 to 100% scale for the chance of
+  precipitation at its right, and its key names the brighter columns, each
+  hour's amount, with the wettest hours' amount in a tag.
