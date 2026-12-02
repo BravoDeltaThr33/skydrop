@@ -60,9 +60,10 @@ def _strip(W, H, colors):
     return st.resize((W, H), gfx.NEAREST)
 
 
-def _tag(d, xy, text, fnt, fill, ink, anchor="mb", pad=(0.45, 0.18)):
+def _tag(d, xy, text, fnt, fill, ink, anchor="mb", pad=(0.45, 0.18), within=None, draw=True):
     """A value in a rounded tag: `fill` behind it, `ink` for the text; xy is where the
-    tag's `anchor` (mb: middle bottom, mt: middle top) goes."""
+    tag's `anchor` (mb: middle bottom, mt: middle top) goes, moved sideways to keep it
+    `within` (x0, x1) when that's given. Returns the tag's box (draw=False only measures)."""
     x, y = xy
     try:
         bx0, by0, bx1, by1 = d.textbbox((0, 0), text, font=fnt, anchor="lt")
@@ -72,17 +73,44 @@ def _tag(d, xy, text, fnt, fill, ink, anchor="mb", pad=(0.45, 0.18)):
     px, py = th * pad[0], th * pad[1] + 1
     w, h = tw + 2 * px, th + 2 * py
     x0 = x - w / 2
+    if within is not None:
+        x0 = max(within[0], min(x0, within[1] - w))
     y0 = y - h if anchor == "mb" else y
-    d.rounded_rectangle([x0, y0, x0 + w, y0 + h], radius=h / 2, fill=fill)
-    gfx.draw_text(d, (x0 + px - bx0, y0 + py - by0), text, fnt, ink, anchor="lt")
+    if draw:
+        d.rounded_rectangle([x0, y0, x0 + w, y0 + h], radius=h / 2, fill=fill)
+        gfx.draw_text(d, (x0 + px - bx0, y0 + py - by0), text, fnt, ink, anchor="lt")
     return (x0, y0, x0 + w, y0 + h)
+
+
+def _overlaps(a, b, gap=0):
+    return a[0] < b[2] + gap and b[0] < a[2] + gap and a[1] < b[3] + gap and b[1] < a[3] + gap
+
+
+def _text_height(d, text, fnt):
+    try:
+        _x0, y0, _x1, y1 = d.textbbox((0, 0), text, font=fnt, anchor="lt")
+        return y1 - y0
+    except (AttributeError, TypeError, ValueError):
+        return getattr(fnt, "size", 10)
+
+
+def precip_amount(r):
+    """An hour's precipitation (rain and snow, mm), as the Hour by hour table's Amt."""
+    return (r.get("rain") or 0) + (r.get("snow") or 0)
+
+
+AMOUNT_FULL = 2.5      # mm in an hour (about 0.1 in, moderate rain) for an amount column 35% of the
+#                        chart's height; a wetter hour is that height and the rest in proportion to it
+AMOUNT_SHOWN = 0.05    # mm in an hour: less draws no column
 
 
 def hourly_chart(rows, F, w, h, bg=None, theme=None):
     """The next 48 hours: the temperature as a smooth line colored by how warm it is, with
-    a glow under it; the feels-like dashed; the chance of precipitation in shaded columns
-    (the amount brighter at their feet); the night hours a shade darker; a line every 5
-    degrees, the 10s labeled; the day's high and low in tags."""
+    a glow under it, read on the scale at the left (a line every 5 degrees, the 10s
+    labeled); the feels-like dashed; the chance of precipitation in shaded columns, read on
+    the 0 to 100% scale at the right, in their color; the amount expected each hour as a
+    narrower, brighter column at their feet, the wettest hour's amount in a tag; the night
+    hours a shade darker; the high and low in tags; a key over it naming each."""
     ink = Ink(theme, bg)
     bg = ink.bg
     S = 3
@@ -94,7 +122,9 @@ def hourly_chart(rows, F, w, h, bg=None, theme=None):
     fsz = max(10 * S / 2, H * 0.075)
     fnt = gfx.font(fsz, bold=True)
     small = gfx.font(max(9 * S / 2, fsz * 0.85), bold=False)
-    left, right, top, bottom = int(fsz * 3.0), int(fsz * 1.2), int(fsz * 1.6), int(fsz * 2.2)
+    tick = 3 * S                                    # the chance's scale: a tick, a gap, "100%"
+    left, top, bottom = int(fsz * 3.0), int(fsz * 1.6), int(fsz * 2.2)
+    right = int(tick + 3 * S + gfx.text_width(d, "100%", small) + 2 * S)
     pw, ph = W - left - right, H - top - bottom
     n = len(rows)
     temps = [F.tv(r.get("temp")) for r in rows]
@@ -106,6 +136,7 @@ def hourly_chart(rows, F, w, h, bg=None, theme=None):
     pad = max(2.0, (hi - lo) * 0.15)
     lo, hi = math.floor(lo - pad), math.ceil(hi + pad)
     colw = pw / n
+    plot_x = (left, W - right)                      # tags stay over the plot, clear of the scales
 
     def X(i):
         return left + (i + 0.5) * colw
@@ -135,8 +166,25 @@ def hourly_chart(rows, F, w, h, bg=None, theme=None):
         if labeled:
             gfx.draw_text(d, (left - 6 * S / 2, y), f"{v:.0f}°", small, ink.axis + (255,), anchor="rm")
         k += 1
+    # the chance of precipitation's own scale, at the right in its color: 0 to 100% up the
+    # plot's whole height (every 25%, or every 50% when the chart is short), a hairline up
+    # the plot's edge with a tick at each
+    xr = W - right
+    pstep = 25 if ph / 4 >= _text_height(d, "100%", small) * 1.5 else 50
+    d.rectangle([xr, top, xr + S - 1, top + ph], fill=ink.pop + (110,))
+    for p in range(0, 101, pstep):
+        y = round((top + ph - p / 100 * ph) / S) * S
+        d.rectangle([xr, y - S // 2, xr + tick, y - S // 2 + S - 1], fill=ink.pop + (230,))
+        gfx.draw_text(d, (xr + tick + 3 * S, y), f"{p}%", small, ink.pop + (255,), anchor="lm")
     # the chance of precipitation: shaded columns, a hair apart, the amount brighter below
     gap = max(1, S)
+    amounts = [precip_amount(r) for r in rows]
+
+    full = max([AMOUNT_FULL] + amounts)
+
+    def amount_h(a):                                # in proportion, kept visible when small
+        return max(3 * S, a / full * ph * 0.35)
+
     for i, r in enumerate(rows):
         p = r.get("pop")
         x0, x1 = left + i * colw + gap / 2, left + (i + 1) * colw - gap / 2
@@ -149,9 +197,8 @@ def hourly_chart(rows, F, w, h, bg=None, theme=None):
             col = col.resize((max(1, int(x1 - x0)), hh))
             img.paste(col, (int(x0), int(y)), col)
             d.rectangle([x0, y, x1, y + S], fill=blend(ink.pop, (255, 255, 255), 0.35) + (min(255, a0 + 60),))
-        amt = (r.get("rain") or 0) + (r.get("snow") or 0)
-        if amt > 0.05:                          # the amount: a narrower, brighter core at the foot
-            hh = min(ph * 0.35, amt / 5.0 * ph * 0.35 + 3 * S)
+        if amounts[i] > AMOUNT_SHOWN:           # the amount: a narrower, brighter core at the foot
+            hh = amount_h(amounts[i])
             inset = (x1 - x0) * 0.2
             d.rounded_rectangle([x0 + inset, top + ph - hh, x1 - inset, top + ph], radius=min(2 * S, hh / 2),
                                 fill=ink.amount + (205,))
@@ -163,7 +210,7 @@ def hourly_chart(rows, F, w, h, bg=None, theme=None):
             for yy in range(int(top), int(top + ph), 6 * S):
                 d.line([xs, yy, xs, min(top + ph, yy + 3 * S)], fill=ink.day + (190,), width=S)
             _tag(d, (xs + 4 * S, top + 2 * S), f"{t:%a}", small, blend(bg, ink.day, 0.28) + (235,), ink.day + (255,),
-                 anchor="mt")
+                 anchor="mt", within=plot_x)
         if t.hour % 3 == 0:
             lab = f"{t.hour % 12 or 12}{'a' if t.hour < 12 else 'p'}"
             gfx.draw_text(d, (X(i), top + ph + 6 * S / 2), lab, small, ink.axis + (255,), anchor="mt")
@@ -188,8 +235,10 @@ def hourly_chart(rows, F, w, h, bg=None, theme=None):
         return [(x0 + (x1 - x0) * j / steps, f(x0 + (x1 - x0) * j / steps)) for j in range(steps + 1)]
 
     feel_w, temp_w = max(1.5, 1.6 * S), max(2.0, 2.6 * S)
+    curve = []                                  # both lines' points (the amount's tag keeps off them)
     for run in runs(feels):                     # dashed: every other short stretch
         pts = [(x, Y(v)) for x, v in sample(run)]
+        curve += pts
         dash = int(8 * S)
         for j in range(0, len(pts) - 1, dash):
             if (j // dash) % 2 == 0:
@@ -198,6 +247,7 @@ def hourly_chart(rows, F, w, h, bg=None, theme=None):
     line = gfx.Image.new("L", (W, H), 0)
     for run in runs(temps):
         pts = sample(run)
+        curve += [(x, Y(v)) for x, v in pts]
         for x, v in pts:
             for xx in range(int(x) - S, int(x) + S + 1):
                 if 0 <= xx < W:
@@ -208,6 +258,7 @@ def hourly_chart(rows, F, w, h, bg=None, theme=None):
     img.paste(colors, (0, 0), glow)
     img.paste(colors, (0, 0), line)
     # the high and low: a dot on the line and the value in a tag of its own color
+    placed = []                                     # what the amount's tag keeps clear of
     tv = [(v, i) for i, v in enumerate(temps) if v is not None]
     if tv:
         vmax, imax = max(tv)
@@ -218,19 +269,64 @@ def hourly_chart(rows, F, w, h, bg=None, theme=None):
             r = 3.2 * S
             d.ellipse([x - r, y - r, x + r, y + r], fill=col + (255,), outline=bg + (255,), width=max(1, S))
             text_ink = (14, 20, 48, 255) if sum(col) > 380 else (255, 255, 255, 255)
-            _tag(d, (x, y - r - 3 * S) if above else (x, y + r + 3 * S), f"{v:.0f}°", fnt, col + (255,), text_ink,
-                 anchor="mb" if above else "mt")
-    # the key: a sample of each before its name
+            box = _tag(d, (x, y - r - 3 * S) if above else (x, y + r + 3 * S), f"{v:.0f}°", fnt,
+                       col + (255,), text_ink, anchor="mb" if above else "mt", within=plot_x)
+            placed.append((min(box[0], x - r), min(box[1], y - r), max(box[2], x + r), max(box[3], y + r)))
+    # the wettest hours' amount, in a tag over their columns (the middle of a run of hours
+    # with that amount, as NWS spreads a few hours' amount evenly over them). Where that
+    # would cover the high or low, beside it; where it would cover a line, just over the
+    # line; none when it can't be near its hours.
+    wet = max(amounts) if amounts else 0
+    label = F.precip(wet)
+    if wet > AMOUNT_SHOWN and any(c in "123456789" for c in label):
+        i0 = amounts.index(wet)
+        i1 = i0
+        while i1 + 1 < n and abs(amounts[i1 + 1] - wet) < 1e-9:
+            i1 += 1
+        x, y = (X(i0) + X(i1)) / 2, top + ph - amount_h(wet) - 2 * S
+        text = f"{label}/hr"
+
+        def tag_box(spot):
+            return _tag(d, spot, text, small, None, None, within=plot_x, draw=False)
+
+        def on_line(b):
+            return any(b[0] - S <= px <= b[2] + S and b[1] - temp_w <= py <= b[3] + temp_w for px, py in curve)
+
+        box = tag_box((x, y))
+        tw = box[2] - box[0]
+        spots = [(x, y)]
+        under = [py for px, py in curve if box[0] - S <= px <= box[2] + S and py < y]
+        if under:                               # just over the lines, still over its hours
+            spots.append((x, min(under) - temp_w - 2 * S))
+        side = [(b[2] + 2 * S + tw / 2, y) for b in placed] + [(b[0] - 2 * S - tw / 2, y) for b in placed]
+        spots += sorted(side, key=lambda p: abs(p[0] - x))
+        spots += sorted(((x, b[1] - 2 * S) for b in placed), key=lambda p: y - p[1])
+
+        def fits(spot, lines):
+            b = tag_box(spot)
+            near = X(i0) - colw - tw <= (b[0] + b[2]) / 2 <= X(i1) + colw + tw
+            return (near and b[1] >= top and not any(_overlaps(b, p, S) for p in placed)
+                    and not (lines and on_line(b)))
+        spot = next((p for p in spots if fits(p, True)), None) or next((p for p in spots if fits(p, False)), None)
+        if spot:
+            text_ink = (14, 20, 48, 255) if sum(ink.amount) > 380 else (255, 255, 255, 255)
+            _tag(d, spot, text, small, ink.amount + (235,), text_ink, within=plot_x)
+    # the key: a sample of each before its name (the amount only when there's some)
     lx, ly = left, 4 * S
     sw = 14 * S
-    for name, col, kind in (("Temperature", ink.hi, "line"), ("Feels like", ink.feels, "dash"),
-                            ("Precip chance", ink.pop, "box")):
+    keys = [("Temperature", ink.hi, "line"), ("Feels like", ink.feels, "dash"), ("Precip chance", ink.pop, "box")]
+    if wet > AMOUNT_SHOWN:
+        keys.append(("Precip amount", ink.amount, "core"))
+    for name, col, kind in keys:
         ym = ly + small.size * 0.55 if hasattr(small, "size") else ly + 6 * S
         if kind == "line":
             d.line([lx, ym, lx + sw, ym], fill=col + (255,), width=int(temp_w))
         elif kind == "dash":
             d.line([lx, ym, lx + sw * 0.4, ym], fill=col + (255,), width=int(feel_w))
             d.line([lx + sw * 0.6, ym, lx + sw, ym], fill=col + (255,), width=int(feel_w))
+        elif kind == "core":
+            d.rounded_rectangle([lx + sw * 0.32, ym - 4 * S, lx + sw * 0.68, ym + 4 * S], radius=2 * S,
+                                fill=col + (205,))
         else:
             d.rectangle([lx, ym - 4 * S, lx + sw, ym + 4 * S], fill=col + (150,))
         lx += sw + 4 * S
@@ -239,8 +335,25 @@ def hourly_chart(rows, F, w, h, bg=None, theme=None):
     return img.resize((w, h), gfx.LANCZOS)
 
 
+def rain_rows(pops, width, rows):
+    """The chance of precipitation as block columns `rows` high (each row an eighth at a
+    time, the top of the last row 100%), one column a value; empty where there's none."""
+    out = []
+    for r in range(rows - 1, -1, -1):              # the top row first
+        line = []
+        for p in pops:
+            fill = max(0.0, min(1.0, (p or 0) / 100 * rows - r))
+            k = int(round(fill * 8))
+            line.append("█" if k >= 8 else BLOCKS[k - 1] if k else ("▁" if r == 0 and p and p >= 1 else " "))
+        out.append("".join(line))
+    return out
+
+
 def hourly_text(rows, F, width, height, ascii_only=False):
-    """Braille temperature line over block-element precip bars."""
+    """Text version: the temperature as a braille line, its high and low beside it; under
+    it the chance of precipitation as block columns, two rows high with 100% marked at their
+    top when there's room ("rain" names them); and an hour axis. In plain characters, a
+    temperature row and a rain-chance row, each with its range at the right."""
     n = len(rows)
     if not n or width < 10:
         return []
@@ -251,24 +364,36 @@ def hourly_text(rows, F, width, height, ascii_only=False):
         return []
     out = []
     lab_w = 5
-    plot_w = max(8, width - lab_w)
     hi, lo = max(tv), min(tv)
     if ascii_only:
         from .text import spark
-        out.append([(f"{hi:>3.0f}° ", "label"), (spark(resample(temps, plot_w), ascii_only=True), "t_warm")])
-        out.append([(f"{lo:>3.0f}° ", "label"), (spark(resample(pops, plot_w), 0, 100, zero="_", ascii_only=True), "rain")])
+        ranges = (f" {lo:.0f}-{hi:.0f}°", " 0-100%")
+        plot_w = max(8, width - lab_w - max(len(x) for x in ranges))
+        out.append([("temp ", "label"), (spark(resample(temps, plot_w), ascii_only=True), "t_warm"),
+                    (ranges[0], "label")])
+        out.append([("rain ", "label"), (spark(resample(pops, plot_w), 0, 100, zero="_", ascii_only=True), "rain"),
+                    (ranges[1], "label")])
+        if height >= 3:
+            out.append(_hour_axis(rows, F, lab_w, plot_w))
         return out
-    th = max(2, height - 2)
+    plot_w = max(8, width - lab_w)
+    rain_h = 2 if height >= 6 else 1
+    th = max(2, height - rain_h - 1)
     plot = braille_plot([(temps, "t_warm")], plot_w, th, lo - 1, hi + 1)
     for i, ln in enumerate(plot):
         lab = f"{hi:>3.0f}° " if i == 0 else f"{lo:>3.0f}° " if i == th - 1 else " " * lab_w
         out.append([(lab, "label")] + ln)
-    bars = []
-    for p in resample(pops, plot_w):
-        k = 0 if not p else max(1, int(round(p / 100 * 7)))
-        bars.append(BLOCKS[k] if p else " ")
-    out.append([("rain ", "label"), ("".join(bars), "rain")])
-    # hour axis
+    bars = rain_rows(resample(pops, plot_w), plot_w, rain_h)
+    labels = ["100% ", "rain "] if rain_h == 2 else ["rain "]
+    for lab, ln in zip(labels, bars):
+        out.append([(lab, "label"), (ln, "rain")])
+    out.append(_hour_axis(rows, F, lab_w, plot_w))
+    return out
+
+
+def _hour_axis(rows, F, lab_w, plot_w):
+    """Every sixth hour under the plot ("6a", "12p"), the day's name at midnight."""
+    n = len(rows)
     axis = [" "] * plot_w
     for i, r in enumerate(rows):
         hr = F.local(r["t"]).hour
@@ -278,8 +403,7 @@ def hourly_text(rows, F, width, height, ascii_only=False):
             for k, ch in enumerate(lab):
                 if pos + k < plot_w:
                     axis[pos + k] = ch
-    out.append([(" " * lab_w, "text"), ("".join(axis), "dim")])
-    return out
+    return [(" " * lab_w, "text"), ("".join(axis), "dim")]
 
 
 # the moon's seas, as seen from the north: (x, y, half-width, half-height, how dark), x to the

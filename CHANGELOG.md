@@ -1,5 +1,26 @@
 # Changelog
 
+## 4.0.3
+
+The Hourly screen's *Next 48 hours* chart says how to read its rain columns.
+
+* **Hourly**: the chance of precipitation has a scale of its own, 0 to 100% up
+  the right side of the chart in the columns' color, so a column's height reads
+  as a percent instead of against the temperatures on the left.
+* **The narrower, brighter columns** at the foot of the rain columns are the
+  amount of rain or snow expected each hour (the table's *Amt*). The key above
+  the chart now names them (*Precip amount*), and a tag over the wettest hours
+  gives their amount (*0.06 in/hr*). They are drawn in proportion to each
+  other: a tenth of an inch in an hour, or the wettest hour when wetter, stands
+  a third of the chart high.
+* The tags for the high, the low and the days stay inside the chart, clear of
+  the new scale.
+* **In characters** (Tilix, GNOME Terminal and the rest), the rain-chance
+  columns are two rows high with *100%* marked at their top. In plain
+  characters (ASCII) the two rows are named *temp* and *rain*, each with its
+  range at the right (*0-100%*), and the hours run under them; the rain row was
+  labeled with the low temperature.
+
 ## 4.0.2
 
 The Stations screen's *Last 24 hours* chart covers the whole day.
