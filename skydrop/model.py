@@ -1078,7 +1078,7 @@ NETWORK_LABEL = [
     ("ASOS", "ASOS", "Airport (ASOS)"), ("AWOS", "AWOS", "Airport (AWOS)"),
     ("NonFedAWOS", "AWOS", "Airport (AWOS)"), ("OTHER-MTR", "METAR", "Airport (METAR)"),
     ("RWIS", "DOT", "Road weather sensor (DOT)"), ("RDOT", "DOT", "Road weather sensor (DOT)"),
-    ("ARDOT", "DOT", "Road weather sensor (DOT)"), ("DOT", "DOT", "Road weather sensor (DOT)"),
+    ("DOT", "DOT", "Road weather sensor (DOT)"),     # any state's DOT network
     ("RAWS", "RAWS", "Fire weather station (RAWS)"), ("COOP", "COOP", "Co-op observer (daily)"),
     ("DCP", "GAUGE", "River/lake gauge (DCP)"), ("HADS", "GAUGE", "River/lake gauge (HADS)"),
     ("SCAN", "SCAN", "Soil climate station (SCAN)"), ("USCRN", "USCRN", "Climate reference station"),

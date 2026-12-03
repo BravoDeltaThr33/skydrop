@@ -447,6 +447,11 @@ class TestNames(unittest.TestCase):
         self.assertIn("precip chance under 25%", text)
         self.assertNotIn("rain chance", text)
 
+    def test_road_sensor_networks(self):
+        for net in ("RWIS", "ZZDOT", "Zz-Dot"):            # any state's DOT network
+            self.assertEqual(MO.network_label(net), ("DOT", "Road weather sensor (DOT)"), net)
+        self.assertFalse([k for k, _s, _l in MO.NETWORK_LABEL if k.endswith("DOT") and k not in ("DOT", "RDOT")])
+
     def test_metar_codes_in_words(self):
         self.assertEqual(MO.metar_weather("-RA BR"), "light rain; mist")
         self.assertEqual(MO.metar_weather("+TSRA"), "thunderstorm with heavy rain")
