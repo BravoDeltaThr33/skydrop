@@ -9,7 +9,7 @@ import time
 from . import icons, statemap
 from .errlog import LOG
 from .alerts import _style as alert_colour, build_area_alerts, vtec_parse
-from .util import (bearing_deg, dig, distance_mi, first, iso_epoch, num, parse_valid_time,
+from .util import (bearing_deg, cap, dig, distance_mi, first, iso_epoch, num, parse_valid_time,
                    point_in_rings, safe_text, geojson_rings, sum_opt)
 from .wxmath import (POLLUTANTS, EXTRA_POLLUTANTS, SEVERITY_RANK, VTEC_PHEN, VTEC_SIG, compass_deg,
                      conv_si, dewpoint_c, hazard_text, heat_index_c, nws_temp, nws_val, owm_level,
@@ -1052,6 +1052,15 @@ def build_almanac(a):
     pr, pr_y = rec_pair(2)
     out.update(rec_hi=f2c(hi), rec_hi_year=hi_y, rec_lo=f2c(lo), rec_lo_year=lo_y,
                rec_precip=in2mm(pr), rec_precip_year=pr_y)
+    # when the records begin: the earliest start in their own period of record (an area's
+    # threaded record can go back further than the station its normals come from)
+    starts = []
+    for pair in dig(a, "records", "meta", "valid_daterange", default=[]) or []:
+        try:
+            starts.append(dt.date.fromisoformat(str(pair[0])))
+        except (IndexError, TypeError, ValueError):
+            continue
+    out["since"] = min(starts).isoformat() if starts else None
     month = []
     for r in rows:
         try:
@@ -1092,6 +1101,57 @@ def network_label(provider, sub="", network=""):
     return "OTHER", "Other network"
 
 
+# METAR sky cover and present weather in words, for the IEM feed's raw codes
+SKY_WORDS = {"CLR": (0, "Clear"), "SKC": (0, "Clear"), "NSC": (0, "Clear"), "NCD": (0, "Clear"),
+             "FEW": (1, "A few clouds"), "SCT": (2, "Partly cloudy"), "BKN": (3, "Mostly cloudy"),
+             "OVC": (4, "Overcast"), "VV": (5, "Sky obscured")}
+WX_WORDS = {"DZ": "drizzle", "RA": "rain", "SN": "snow", "SG": "snow grains", "IC": "ice crystals",
+            "PL": "ice pellets", "GR": "hail", "GS": "small hail", "UP": "precipitation", "BR": "mist",
+            "FG": "fog", "FU": "smoke", "VA": "volcanic ash", "DU": "dust", "SA": "sand", "HZ": "haze",
+            "PY": "spray", "PO": "dust whirls", "SQ": "squalls", "FC": "funnel cloud", "SS": "sandstorm",
+            "DS": "duststorm"}
+WX_DESCRIPTORS = {"MI": "shallow", "PR": "partial", "BC": "patches of", "DR": "low drifting",
+                  "BL": "blowing", "FZ": "freezing", "SH": "showers", "TS": "thunderstorm"}
+
+
+def sky_words(codes):
+    """The most cloud a report's layers give ("FEW", "BKN", ...) in words: "Mostly cloudy"."""
+    best = None
+    for c in codes or []:
+        w = SKY_WORDS.get(str(c).strip().upper())
+        if w and (best is None or w[0] > best[0]):
+            best = w
+    return best[1] if best else ""
+
+
+def metar_weather(codes):
+    """METAR present-weather groups ("-RA BR", "+TSRA", "VCSH") in words, as the NWS gives
+    its own: "light rain; mist". A group it can't read stays as it is."""
+    out = []
+    for group in str(codes or "").split():
+        g = group.upper()
+        lead = ""
+        if g[:1] in "-+":
+            lead, g = ("light " if g[0] == "-" else "heavy "), g[1:]
+        near = g.startswith("VC")
+        g = g[2:] if near else g
+        how = WX_DESCRIPTORS.get(g[:2])
+        g = g[2:] if how else g
+        kinds = [WX_WORDS.get(g[k:k + 2]) for k in range(0, len(g), 2)]
+        if (not how and not kinds) or not all(kinds) or len(g) % 2:
+            out.append(group)
+            continue
+        what = " and ".join(kinds)
+        if how == "showers":
+            text = f"{lead}{what} showers" if what else "showers"
+        elif how == "thunderstorm":
+            text = f"thunderstorm with {lead}{what}" if what else f"{lead}thunderstorm"
+        else:
+            text = lead + " ".join(x for x in (how, what) if x)
+        out.append(text + (" in the vicinity" if near else ""))
+    return "; ".join(out)
+
+
 def _iem_obs(r):
     def f2c(v):
         v = num(v)
@@ -1109,14 +1169,15 @@ def _iem_obs(r):
     rh = num(r.get("relh"))
     alti = num(r.get("alti"))
     press = num(r.get("mslp")) or (alti * 33.8639 if alti else None)
-    sky = [r.get(f"skyc{i}") for i in range(1, 5) if r.get(f"skyc{i}")]
+    sky = sky_words([r.get(f"skyc{i}") for i in range(1, 5) if r.get(f"skyc{i}")])
+    wx = metar_weather(r.get("wxcodes"))
     return {"t": iso_epoch(r.get("utc_valid")), "temp": temp, "dew": dew,
             "rh": rh if rh is not None else rh_from(temp, dew), "wind": kt(r.get("sknt")),
             "wind_deg": num(r.get("drct")), "gust": kt(r.get("gust")), "press": press,
             "vis": (num(r.get("vsby")) or 0) * 1609.344 if r.get("vsby") is not None else None,
             "p1": inch(r.get("phour")), "pday": inch(r.get("pday")), "hi": f2c(r.get("max_tmpf")),
             "lo": f2c(r.get("min_tmpf")), "feels": f2c(r.get("feel")), "snowd": inch(r.get("snowd")),
-            "desc": " ".join(sky) if sky else "", "wx": r.get("wxcodes") or "", "raw": r.get("raw") or "",
+            "desc": cap(wx.split("; ")[0]) if wx else sky, "sky": sky, "wx": wx, "raw": r.get("raw") or "",
             "max_gust": kt(r.get("max_gust"))}
 
 

@@ -244,7 +244,7 @@ def sky_script(m, v):
     out = []
     if sr and ss:
         out.append(f"Sunrise is at {F.time(sr)} and sunset at {F.time(ss)}, for {F.duration(ss - sr).replace('h', ' hours').replace('m', ' minutes')} of daylight.")
-    age, illum, name = moon_info(time.time())
+    age, illum, name = moon_info(time.time(), F.tz)
     out.append(f"The moon is {name.lower()}, {illum * 100:.0f} percent illuminated.")
     a = m.get("almanac") or {}
     if a.get("normal_hi") is not None and a.get("normal_lo") is not None:

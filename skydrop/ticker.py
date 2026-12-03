@@ -61,7 +61,7 @@ def build_items(m, F, radar_res=None):
         items.append(("Almanac", s, "ldl"))
     sr, ss, _ = ui.sun_pair(m, F)
     if sr and ss:
-        age, illum, mname = moon_info(time.time())
+        age, illum, mname = moon_info(time.time(), F.tz)
         items.append(("Sun & moon", f"Sunrise {F.time(sr)}   Sunset {F.time(ss)}   {mname} {illum * 100:.0f}%", "ldl"))
     st = (m.get("stations") or {}).get("summary") or {}
     if st.get("n"):

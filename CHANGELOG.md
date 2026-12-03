@@ -1,5 +1,47 @@
 # Changelog
 
+## 4.0.4
+
+Every chart, map and panel says how to read it: no series without its scale,
+no line without its name, no value cut off.
+
+* **Now**: the humidity line over the *Next 12 hours* chart has a scale of its
+  own at the chart's right (0%, 50% and 100%, each mark in the line's color
+  there), so it no longer reads against the temperatures. On a narrow window the
+  comfort and the HeatRisk take a line each; HeatRisk was cut to an *H*.
+* **Stations**: in kitty and Ghostty the *Last 24 hours* chart tags the low
+  temperature again, and the pressure bars carry the day's highest and lowest
+  pressure, as the temperature bars do.
+* **Hourly and 10-Day**: the tables' chance column is *Precip*, not *Rain* (it
+  counts snow too), and so are the Hourly highlights, the *Best times outside*
+  note and the 10-Day chart's title. In plain characters (ASCII) the 10-Day
+  chart's rows are named *high* and *low*, with their ranges at the right. The
+  hour-by-hour list beside a day names its columns.
+* **Air & UV**: on a narrow window, where the AQI and PM2.5 charts have no
+  scale, their dotted category lines say their numbers. The pollutants table's
+  *OpenWeather* column is *OpenWeather 1-5*: OpenWeather's 1 to 5 index for each
+  pollutant, whichever source measured it.
+* **Sky & Almanac**: the moon's phases are worked out to the minute (they
+  could be a day off), the Moon card gives each one's time, and a phase names
+  only the day it falls on, so the Moon card, the week ahead and the phase
+  dates agree. *This month* keeps to this month (it began with the last day of
+  the month before), and *records since* is when the records begin (1913 for
+  Dallas, not 1939). The almanac's record for rain or snow is *Record precip*,
+  *set in* its year like the other records. The sun's path says how high the
+  sun gets, in pictures too, and names the horizon; the daylight chart names
+  its 12-hour line (*12h*); in ASCII the day-and-night bar's night is dotted,
+  as its key says.
+* **Alerts**: the **Warnings map** names your place beside its marker (a nearby
+  town's name could pass for it), and the key lists it where the map is drawn
+  in blocks. On a narrow sidebar the severe outlook shortens *General
+  thunderstorms* and *15% chance of any severe* so the level shows whole.
+* **Almanac sidebar**: the month's and year's precipitation put their
+  comparison with normal under the amount when it doesn't fit beside it.
+* **Radar**: the stations' temperatures on the map have their degree sign.
+* **Stations and Local on the 8s**: a station's sky and weather are words
+  (*Mostly cloudy*, *light rain; mist*), not the report's codes (*FEW BKN*,
+  *-RA BR*), and Local on the 8s's air and UV bars mark their 0.
+
 ## 4.0.3
 
 The Hourly screen's *Next 48 hours* chart says how to read its rain columns.

@@ -479,7 +479,7 @@ class Local8s:
         lw = max(seglen(ln) for ln in left)
         if not large:
             return [[("  ", P)] + ln for ln in left]
-        age, illum, name = moon_info(time.time())
+        age, illum, name = moon_info(time.time(), F.tz)
         mw, mh = 24, 11
         moon = ui.moon_block(v, age / SYNODIC, mw, mh, slot="l8moon", bg_role="bg2")
         right = [ln for ln in moon]
@@ -620,7 +620,8 @@ def _range_bars(v, rows, w, dbl=False):
 
 
 def _color_bars(v, series, width, height, hi, style_of, w):
-    """Vertical bars (one per value), each colored by its category, with an hour axis."""
+    """Vertical bars (one per value), each colored by its category, the scale's top and
+    its 0 at the left, with an hour axis."""
     F = v.fmt
     bg2 = v.theme.rgb("bg2")
     n = len(series)
@@ -632,7 +633,8 @@ def _color_bars(v, series, width, height, hi, style_of, w):
     out = []
     for row in range(height):
         base = (height - 1 - row) * 8
-        segs = [(margin + ("      " if row else f"{hi:>4.0f}  "), "paneldim")]
+        lab = f"{hi:>4.0f}  " if row == 0 else "   0  " if row == height - 1 else "      "
+        segs = [(margin + lab, "paneldim")]
         for _t, val in series:
             e = int(round(min(max(val, 0), hi) / hi * height * 8)) if hi else 0
             if val and val > 0:

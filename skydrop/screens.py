@@ -27,7 +27,8 @@ from .text import (block, card, seglen, fit_columns, kv_grid, labeled_wrap, padt
 from .theme import HUMIDITY_STYLES, blend, humidity_style, ink_on, pop_style, temp_style, wind_style
 from .util import cap, first, iso_epoch, sum_opt
 from .wxmath import (LIGHTNING_LAL, OWM_AQI, OWM_AQI_STYLE, SYNODIC, aqi_cat, beaufort, comfort, compass,
-                     grid_weather_text, hazard_text, heatrisk_label, moon_info, moon_name, next_moon_phases,
+                     grid_weather_text, hazard_text, heatrisk_label, moon_age, moon_day_name, moon_info,
+                     next_moon_phases,
                      nws_wind_range, sun_altitude, sun_day, us_aqi, uv_cat)
 
 
@@ -94,6 +95,7 @@ def sidebar_width(side_w, W, printing):
 # the Now screen's column charts: LED columns in the meters' look (Settings > Display)
 SNOWY = {"snow", "flurries", "sleet", "freezing", "mix"}
 CHART_GUTTER = 7          # "Temp", "Rain" and the like left of the columns
+HUMIDITY_SCALE_W = 5      # the humidity line's 0 to 100% at the right of the Now chart
 
 
 def native_temp(F, x):
@@ -186,16 +188,19 @@ def area(v, slot, values, width, height, **kw):
         line_color = ramp_color
     else:
         line = ()
+    right = kw.get("right") or 0                # the line's own scale, at the right
+    line_axis = tuple(kw.get("line_axis") or ())
     key = (f"area:{slot}:{th.name}:{back}:{cols}x{rows}:{start}:{gutter}:"
            f"{hash((tuple(values), lo, hi, tuple(marks), tuple(lines), tuple(scale), band, tuple(bars)))}:"
-           f"{hash((line, line_scale, tuple(ramp)))}")
+           f"{hash((line, line_scale, tuple(ramp), right, line_axis))}")
 
     def build(mode, pw, ph):
         if mode != "pixels":
             return None
         return area_image(values, lo, hi, pw, ph, back, paint, cols=cols, rows=rows, head=head,
                           left=gutter if axis else 0, tops=marks, guides=lines, axis=scale, axis_ink=ink,
-                          band=band, bars=bars, line=line, line_scale=line_scale, line_color=line_color)
+                          band=band, bars=bars, line=line, line_scale=line_scale, line_color=line_color,
+                          right=right, line_axis=line_axis)
     # a slot of its own for each size: a screen that tries a few sizes keeps the one it shows
     plot = v.images.block(f"{slot}{cols}x{rows}", key, cols, rows, build, back=back)
     return area_chart(values, width, height, plot=plot, plot_from=start, **kw)
@@ -231,7 +236,7 @@ def columns(v, slot, values, width, height, **kw):
     cols = gutter + slot_w * n                  # the columns' own width, as the text's
     colors = [look(i, x) if x is not None else (0, 0, 0) for i, x in enumerate(values)]
     marks = [(i, t, look(i, values[i])) for i, t in enumerate(tops or []) if t and values[i] is not None]
-    lines = [(g, th.spec(gs)[0]) for g, gs in kw.get("guides") or () if g is not None]
+    lines = [(g[0], th.spec(g[1])[0]) + tuple(g[2:3]) for g in kw.get("guides") or () if g[0] is not None]
     scale = list(axis)
     ink = (th.spec("dim")[0], th.spec("faint")[0])
     back = th.rgb("card_bg")
@@ -249,8 +254,9 @@ def columns(v, slot, values, width, height, **kw):
 
 def next_hours(m, F, width, hours=12, v=None):
     """The next 12 hours in one chart: the temperature as an area along the top, the
-    humidity as a line over it (0% at the area's foot, 100% at its top) colored along the
-    whole spectrum, violet for the driest air to red for the most humid, and under them a
+    humidity as a line over it (0% at the area's foot, 100% at its top, read on its own
+    scale at the right) colored along the whole spectrum, violet for the driest air to red
+    for the most humid, and under them a
     bar for each hour precipitation may fall, as tall as its chance and colored by what
     falls, as on weather radar (rain in greens, light to heavy; storms gold; snow white;
     sleet pink; freezing rain magenta; a wintry mix violet); the hours along the bottom
@@ -263,15 +269,16 @@ def next_hours(m, F, width, hours=12, v=None):
     if len(rows) < 2 or not tv:
         return []
     w = width - 2
-    slot, _body = layout(len(rows), w - CHART_GUTTER)
+    hums = [r.get("hum") for r in rows]
+    humid = sum(1 for x in hums if x is not None) >= 2
+    right = HUMIDITY_SCALE_W if humid else 0     # the humidity's own scale, at the right
+    slot, _body = layout(len(rows), w - CHART_GUTTER - right)
     labels = ui.time_labels([r["t"] for r in rows], F, slot, now, room=5)
     pops = [r.get("pop") if (r.get("pop") or 0) >= 5 else None for r in rows]
     kinds = [precip.hour_type(r) if p is not None else None for r, p in zip(rows, pops)]
     wet = any(p is not None for p in pops)
     bars = [(i, min(100.0, p) / 100.0, precip.style_of(k), f"{p:.0f}%")
             for i, (p, k) in enumerate(zip(pops, kinds)) if p is not None]
-    hums = [r.get("hum") for r in rows]
-    humid = sum(1 for x in hums if x is not None) >= 2
     # the coolest hour still lights a segment or two, and a flat day stays flat
     t_hi = max(tv)
     span = max(t_hi - min(tv), 8.0 if F.imp else 5.0)
@@ -279,7 +286,8 @@ def next_hours(m, F, width, hours=12, v=None):
                style=lambda x: temp_style(native_temp(F, x)),
                tops=[F.t(r.get("temp")) if r.get("temp") is not None else "" for r in rows],
                gutter=CHART_GUTTER, title="Temp", labels=labels, band=3 if wet else 0, bars=bars,
-               line=hums if humid else (), line_scale=(0.0, 100.0), line_styles=HUMIDITY_STYLES)
+               line=hums if humid else (), line_scale=(0.0, 100.0), line_styles=HUMIDITY_STYLES,
+               right=right, line_axis=((0.0, "0%"), (50.0, "50%"), (100.0, "100%")))
     if humid:
         out.append(humidity_key(hums, w, ascii_only=METER["ascii"]))
     out.append(precip.legend(kinds, w, ascii_only=METER["ascii"]))
@@ -450,19 +458,21 @@ def render_now(m, v, W, H, printing=False):
     extra = []
     if dew is not None:
         lab, sty = comfort(dew)
-        extra += [(lab, sty), (f"   dew point {F.t(dew)}", "label")]
+        extra.append([(lab, sty), (f"   dew point {F.t(dew)}", "label")])
     if today.get("heatrisk") is not None:
-        extra += [("   HeatRisk ", "label")] + heatrisk_seg(today["heatrisk"])
-    if extra:
-        info.append(extra)
+        extra.append([("HeatRisk ", "label")] + heatrisk_seg(today["heatrisk"]))
     big = ui.big_temp(v, F.t(temp))
 
     def conditions(cw):
         icon = ui.icon_block(v, kind, is_day, 13, 5, slot="nowicon", bg_role="card_bg") if cw >= 56 else []
         pic = ui.big_temp_block(v, F.t(temp), temp_style(temp), 5)
         bw = pic[1] + 1 if pic else max(len(r) for r in big) + 3
+        rows = list(info)
+        if extra:                       # the comfort and HeatRisk on a line, or a line each when narrow
+            line = [sg for k, grp in enumerate(extra) for sg in ([("   ", "text")] if k else []) + grp]
+            rows += [line] if seglen(line) <= cw - (15 if icon else 0) - bw else extra
         out = []
-        for i in range(max(5, len(info))):
+        for i in range(max(5, len(rows))):
             row = []
             if i < 5:
                 if icon:
@@ -473,7 +483,7 @@ def render_now(m, v, W, H, printing=False):
                     row.append(((big[i] if i < len(big) else "").ljust(bw), temp_style(temp)))
             else:
                 row.append((" " * ((15 if icon else 0) + bw), "text"))
-            out.append(row + (info[i] if i < len(info) else []))
+            out.append(row + (rows[i] if i < len(rows) else []))
         if today.get("hazards"):
             out.append([("NWS hazards today  ", "label"), (", ".join(today["hazards"]), "warn")])
         return out
@@ -646,7 +656,7 @@ HOURLY_COLS = [
     ("temp", "Temp", 4, "r", 0),
     ("feels", "Feels", 5, "r", 3),
     ("desc", "Conditions", 16, "l", 0),
-    ("pop", "Rain", 4, "r", 0),
+    ("pop", "Precip", 6, "r", 0),
     ("amt", "Amt {precip}", 6, "r", 4),
     ("wind", "Wind {wind}", 10, "l", 1),
     ("gust", "Gust", 4, "r", 5),
@@ -795,8 +805,8 @@ def render_hourly(m, v, W, H, printing=False):
         hi, lo = max(tv), min(tv)
         pops = [(r.get("pop") or 0, r["t"]) for r in rows]
         peak = max(pops)
-        note = (f"best rain chance {peak[0]:.0f}% at {F.hour(peak[1])}" if peak[0] >= 5
-                else "little or no rain expected")
+        note = (f"highest precip chance {peak[0]:.0f}% at {F.hour(peak[1])}" if peak[0] >= 5
+                else "little or no precipitation expected")
         L.append([("  ", "text"), (f"High {F.t(hi[0])} at {F.hour(hi[1])}, low {F.t(lo[0])} at {F.hour(lo[1])}; {note}", "dim")])
     # the table in a card of its own; its rows keep the column the ▸ marker goes in
     cols = fit_columns(unit_cols(HOURLY_COLS, F), main_w - 4, "desc", 32)
@@ -873,7 +883,7 @@ def hourly_highlights(rows, F, width):
                                           (f"  {F.local(r['t']):%a} {F.hour(r['t'])}", "dim")], width, 14))
     pops = [(r.get("pop") or 0, r["t"]) for r in rows]
     p, t = max(pops)
-    out.append(ui.kv("Rain chance", [(f"{p:.0f}%", pop_style(p)), (f"  peak {F.local(t):%a} {F.hour(t)}" if p >= 5 else "  low all period", "dim")], width, 14))
+    out.append(ui.kv("Precip chance", [(f"{p:.0f}%", pop_style(p)), (f"  peak {F.local(t):%a} {F.hour(t)}" if p >= 5 else "  low all period", "dim")], width, 14))
     hums = [r.get("hum") for r in rows if r.get("hum") is not None]
     if hums:
         out.append(ui.kv("Humidity", f"{min(hums):.0f}% to {max(hums):.0f}%", width, 14))
@@ -914,7 +924,7 @@ def best_outside(m, rows, F, width):
         feel = "cool" if avg < 62 else "pleasant" if avg < 76 else "warm"
         out.append(clip([("  " + f"{F.local(a):%a}".ljust(5), "label"),
                          (f"{F.hour(a)} to {F.hour(b + 3600)}", "good"), (f"   {feel}", "dim")], width))
-    out += wrap(f"Daylight, {F.t(12.8)} to {F.t(29.4)}, rain chance under 25% and wind under {F.wind(8.9)}.",
+    out += wrap(f"Daylight, {F.t(12.8)} to {F.t(29.4)}, precip chance under 25% and wind under {F.wind(8.9)}.",
                 width, "faint", 2)
     return out
 
@@ -929,7 +939,7 @@ DAILY_COLS = [
     ("lo", "Low", 4, "r", 0),
     ("bar", "", 14, "l", 3),
     ("desc", "Conditions", 18, "l", 0),
-    ("pop", "Rain", 4, "r", 0),
+    ("pop", "Precip", 6, "r", 0),
     ("amt", "Amt {precip}", 6, "r", 2),
     ("wind", "Wind {wind}", 10, "l", 1),
     ("gust", "Gust", 4, "r", 4),
@@ -974,13 +984,14 @@ def range_pill(v, i, r, gmin, gmax, width, chosen, n, now=None):
 
 
 def day_moon(r, tz):
+    """A day's moon: its name (a principal phase only on the day it comes, so the days
+    agree with the phases' dates) and its phase at noon, 0 to 1 from the new moon."""
+    d = r["date"]
+    noon = dt.datetime(d.year, d.month, d.day, 12, tzinfo=tz) if tz else dt.datetime(d.year, d.month, d.day, 12)
     frac = r.get("moon_phase")
     if frac is None:
-        d = r["date"]
-        noon = dt.datetime(d.year, d.month, d.day, 12, tzinfo=tz) if tz else dt.datetime(d.year, d.month, d.day, 12)
-        age, _illum, name = moon_info(noon.timestamp())
-        return name, age / SYNODIC
-    return moon_name(frac), frac
+        frac = moon_age(noon.timestamp()) / SYNODIC
+    return moon_day_name(d, tz), frac
 
 
 def nws_period_line(p, F):
@@ -1140,7 +1151,7 @@ def render_daily(m, v, W, H, printing=False):
     room = H - len(L) - 8
     if not printing and room >= 7 and main_w >= 50:
         crow = min(12, room - 2)
-        L.append(ui.section("Highs, lows and rain chances", note=f"next {len(rows)} days"))
+        L.append(ui.section("Highs, lows and precip chances", note=f"next {len(rows)} days"))
         if v.gmode in PIXEL_MODES:
             ch = v.images.block("dailychart", f"dchart:{m.get('updated')}:{F.imp}:{len(rows)}:{v.theme.name}:{v.theme.rgb('card_bg')}",
                                 main_w - 4, crow,
@@ -1171,6 +1182,9 @@ def render_daily(m, v, W, H, printing=False):
             hrs = day_hours(m, F, r["date"])
             if hrs:
                 det += [ui.section("Hour by hour", sw, "every 3 hours")]
+                # each column named, the chance of precipitation's over its numbers
+                det.append(clip([("  " + "Time".rjust(5) + "  " + "Temp".rjust(4) + "  " + "Conditions".ljust(14)
+                                  + "Precip" + "  Wind", "dim")], sw))
                 for h_ in hrs:
                     det.append(clip([("  " + F.hour(h_["t"]).rjust(5) + "  ", "label"),
                                      (F.t(h_.get("temp")).rjust(4), temp_style(h_.get("temp"))),
@@ -1326,6 +1340,13 @@ def alert_body(a, F, cw):
     if a.get("note"):
         out += labeled_wrap("Note", a["note"], cw + 1, lw=lw, style="dim", indent=0)
     return out
+
+
+def home_label(loc):
+    """The place's name for its mark on a map: the city ("Dallas" from "Dallas, TX"), or
+    "Here" when the place has no name but its coordinates."""
+    name = str((loc or {}).get("name") or "").split(",")[0].strip()
+    return name if name and not re.match(r"^[-+]?\d", name) else "Here"
 
 
 def fit_note(title, notes, width, chip=False):
@@ -1497,23 +1518,26 @@ def render_alerts(m, v, W, H, printing=False):
         rows = max(8, min(cap, round(cw * statemap.aspect(smap) / 2))) + head
         loc = m.get("loc") or {}
         home = (loc["lat"], loc["lon"]) if loc.get("lat") is not None else None
+        here = home_label(loc)
         back, light = v.theme.rgb("card_bg"), bool(v.theme.light)
         ink = v.theme.rgb("value")
-        key = (f"warnmap:{smap['state']}:{len(smap['counties'])}:{v.theme.name}:{back}:{home}:"
+        key = (f"warnmap:{smap['state']}:{len(smap['counties'])}:{v.theme.name}:{back}:{home}:{here}:"
                f"{hash(tuple(sorted((g, a['key'], a.get('rank')) for g, a in fills.items())))}")
 
         def build(mode, pw, ph):
             if mode == "pixels":
                 return statemap.map_image(smap, fills, pw, ph, back, cols=cw, rows=rows, home=home, head=head,
-                                          light=light, ink=ink)
+                                          light=light, ink=ink, home_name=here)
             if mode == "blocks" and gfx.HAVE_PIL:
                 gw, gh = v.images.text_px(pw, ph)       # square pixels; block art cuts them to cells
                 return statemap.map_image(smap, fills, gw, gh, back, cols=gw, rows=gh, home=home,
-                                          labels=False, light=light, coarse=True)
+                                          labels=False, light=light, ink=ink, coarse=True)
             return None
         body = [] if asc else list(v.images.block("warnmap", key, cw, rows, build, back=back))
         if not pics:                            # the key in words
             line, used = [], 0
+            if home and not asc:                # home's spot on the map, named
+                line, used = [("■ ", "value"), (here, "text"), ("   ", "text")], len(here) + 5
             for name, rgb, n in kinds:
                 bit = [("██ " if not asc else "## ", ("rgb", tuple(rgb), None, "")),
                        (f"{statemap.short_name(name).title()} ({n})", "text"), ("   ", "text")]
@@ -1725,7 +1749,7 @@ def air_cards(m, v, W, ncols, h, now):
         cols = [("pol", "Pollutant", 22 if wide else 9, "l", 0), ("conc", "ug/m3", 6, "r", 0),
                 ("conv", "Converted", 10, "r", 2), ("aqi", "AQI", 4, "r", 0), ("cat", "Category", 9, "l", 0)]
         if any(row.get("owm") for row in air.get("rows") or []):
-            cols.append(("owm", "OpenWeather", 11, "l", 3))
+            cols.append(("owm", "OpenWeather 1-5", 15, "l", 3))      # its 1 to 5 scale, whatever the source
         cols = fit_columns(cols, cw, "cat", 30, indent=0)
         catw = next(c[2] for c in cols if c[0] == "cat")
         out = [table_row(cols, {c[0]: (c[1], "label") for c in cols}, prefix=("", "text"))]
@@ -1909,7 +1933,8 @@ def aqi_chart(series, F, width, now, height=6, axis=True, v=None, slot="aqiChart
     return columns(v, slot, vals, width, height, lo=0, hi=hi, style=lambda a: aqi_cat(a)[1],
                    tops=[str(a) if i == peak else "" for i, a in enumerate(vals)],
                    axis=[(b, str(b)) for b in reversed(AQI_BOUNDS) if b <= hi] if axis else (),
-                   guides=[(b, "faint") for b in reversed(AQI_BOUNDS) if b < hi],
+                   # with no scale beside them, the category lines say their own numbers
+                   guides=[(b, "faint") + (() if axis else (str(b),)) for b in reversed(AQI_BOUNDS) if b < hi],
                    labels=ui.time_labels([t for t, _a in series], F, cell, now), gutter=gutter)
 
 
@@ -1928,7 +1953,7 @@ def pm_chart(series, F, width, now, height=5, axis=True, v=None, slot="pmChart")
     return columns(v, slot, vals, width, height, lo=0, hi=hi, style=lambda p: aqi_cat(us_aqi("PM2.5", p))[1],
                    tops=[f"{p:.1f}" if i == peak else "" for i, p in enumerate(vals)],
                    axis=([(hi, f"{hi:g}")] + [(b, f"{b:.0f}") for b in reversed(marks)]) if axis else (),
-                   guides=[(b, "faint") for b in reversed(marks)],
+                   guides=[(b, "faint") + (() if axis else (f"{b:.0f}",)) for b in reversed(marks)],
                    labels=ui.time_labels([t for t, _p in series], F, cell, now), gutter=gutter)
 
 
@@ -2017,7 +2042,8 @@ def day_bar(s, day, tz, cells, ascii_only=False, lat=None, lon=None):
             return False
         return sun_altitude(t, lat, lon) > limits[name]
 
-    chars = ("#", "=", "-", ".", " ") if ascii_only else ("█", "▓", "▒", "░", "·")
+    # night is dotted, not blank, so it matches its key (ASCII: "." for night, ":" before it)
+    chars = ("#", "=", "-", ":", ".") if ascii_only else ("█", "▓", "▒", "░", "·")
     segs = []
     for i in range(cells):
         t = start + (i + 0.5) * step
@@ -2100,10 +2126,8 @@ def render_sky(m, v, W, H, printing=False):
         ("Golden hour", f"until {F.time(gold[0])}, from {F.time(gold[1])}" if gold[0] and gold[1] else "--"),
     ]
     now = time.time()
-    age, illum, name = moon_info(now)
+    age, illum, name = moon_info(now, tz)       # today's name, as the week ahead gives it
     drow = ui.today_row(m, F)
-    if drow.get("moon_phase") is not None:
-        name = moon_name(drow["moon_phase"])
     moon_rows = [
         ("Phase", name),
         ("Illuminated", f"{illum * 100:.0f}%"),
@@ -2111,12 +2135,15 @@ def render_sky(m, v, W, H, printing=False):
         ("Moonrise", F.time(drow.get("moonrise"))) if drow.get("moonrise") else None,
         ("Moonset", F.time(drow.get("moonset"))) if drow.get("moonset") else None,
     ]
-    for pname, t in next_moon_phases(now, 4):
-        moon_rows.append((f"{pname} {'moon' if pname in ('New', 'Full') else 'quarter'}",
-                          f"{F.local(t):%a %b} {F.local(t).day}"))
+    phases = [(f"{pname} {'moon' if pname in ('New', 'Full') else 'quarter'}",
+               f"{F.local(t):%a %b} {F.local(t).day}", F.time(t)) for pname, t in next_moon_phases(now, 4)]
 
     def kv_rows(rows, lw=16):
         return [ui.dedent(ln, 2) for ln in block("", "", [r for r in rows if r], lw=lw)[1:]]
+
+    def moon_card(cw):
+        timed = all(16 + len(f"{day}, {hm}") <= cw for _n, day, hm in phases)    # the time too, when it fits
+        return kv_rows(moon_rows + [(label, f"{day}, {hm}" if timed else day) for label, day, hm in phases])
 
     def light(cw):
         cells = max(24, cw)
@@ -2137,7 +2164,7 @@ def render_sky(m, v, W, H, printing=False):
         out.append([("".join(scale), "dim")])
         out.append([("█ day  " if not asc else "# day  ", "t_warm"), ("▓ civil  " if not asc else "= civil  ", "t_hot"),
                     ("▒ nautical  " if not asc else "- nautical  ", "accent"),
-                    ("░ astronomical  " if not asc else ". astronomical  ", "rain"), ("· night", "faint")])
+                    ("░ astronomical  " if not asc else ": astronomical  ", "rain"), ("· night", "faint")])
         return out
 
     a = m.get("almanac") or {}
@@ -2148,7 +2175,7 @@ def render_sky(m, v, W, H, printing=False):
         return kv_rows(rows)
 
     cards = [[{"title": "Sun", "note": source, "build": sun_card},
-              {"title": "Moon", "note": "phases approximate", "build": lambda cw: kv_rows(moon_rows)}],
+              {"title": "Moon", "build": moon_card}],
              [{"title": "Day and night", "note": "today, midnight to midnight", "build": light}]]
     almanac = month = None
     if a:
@@ -2160,7 +2187,7 @@ def render_sky(m, v, W, H, printing=False):
             if a.get("rec_hi") is not None else None,
             ("Record low", [(F.t(a.get("rec_lo")), temp_style(a.get("rec_lo"))), (f"  set in {a.get('rec_lo_year')}", "dim")])
             if a.get("rec_lo") is not None else None,
-            ("Record rainfall", [(F.precip(a.get("rec_precip")), "rain"), (f"  in {a.get('rec_precip_year')}", "dim")])
+            ("Record precip", [(F.precip(a.get("rec_precip")), "rain"), (f"  set in {a.get('rec_precip_year')}", "dim")])
             if a.get("rec_precip") else None,
             ("Yesterday", [(F.t(a.get("y_hi")), temp_style(a.get("y_hi"))), (" / ", "dim"),
                            (F.t(a.get("y_lo")), temp_style(a.get("y_lo"))),
@@ -2177,20 +2204,29 @@ def render_sky(m, v, W, H, printing=False):
                                 if a.get("mtd_avg_normal") is not None else "", "dim")])
             if a.get("mtd_avg") is not None else None,
         ]
-        since = f"records since {st['since'][:4]}" if st.get("since") else "NOAA ACIS"
+        began = a.get("since") or st.get("since")      # the records' own period first
+        since = f"records since {began[:4]}" if began else "NOAA ACIS"
         almanac = {"title": "Almanac", "note": f"{a.get('name') or st.get('name') or ''} · {since}".strip(" ·"),
                    "build": lambda cw: kv_rows(arows)}
-        days = [d for d in a.get("days") or [] if d.get("hi") is not None]
+        # this month's days only (the almanac asks from the day before the 1st, for yesterday)
+        days = [d for d in a.get("days") or [] if d.get("hi") is not None
+                and (d["date"].year, d["date"].month) == (today.year, today.month)]
         if days and main_w >= 60:
             his = [d["hi"] - d["nhi"] for d in days if d.get("nhi") is not None]
             above = f"; {sum(1 for h in his if h > 0)} of {len(his)} days above normal" if his else ""
 
             def month_body(cw):
+                if len(days) < 2:               # one day isn't a chart yet
+                    d = days[0]
+                    normal = f", normal {F.t(d['nhi'])}" if d.get("nhi") is not None else ""
+                    return wrap(f"So far only {d['date']:%b} {d['date'].day}: high {F.t(d['hi'])}{normal}.",
+                                cw + 1, "dim", 0)
                 return month_chart(days, F, cw, v=v) + wrap(
                     f"warmest {F.t(max(d['hi'] for d in days))}, coolest high {F.t(min(d['hi'] for d in days))}" + above,
                     cw + 1, "dim", 0)
-            month = {"title": "This month", "note": "daily highs, the normal dotted" if his else "daily highs",
-                     "build": month_body}
+            month = {"title": "This month",
+                     "note": ("daily highs, the normal dotted" if his else "daily highs") if len(days) >= 2 else
+                     f"{today:%B}", "build": month_body}
 
     week_cols = [("day", "Day", 10, "l", 0), ("rise", "Sunrise", 8, "r", 0), ("set", "Sunset", 8, "r", 0),
                  ("len", "Daylight", 8, "r", 0), ("moon", "Moon", 16, "l", 1)]
@@ -2236,16 +2272,19 @@ def render_sky(m, v, W, H, printing=False):
                                 lambda mode, w, h: sun_path_image(pts, now, F, w, h, v.theme.rgb("card_bg"), theme=v.theme),
                                 back=v.theme.rgb("card_bg"))
             side += [[("  ", "text")] + ln for ln in sp]
+            # the sun's height in numbers, under the chart (a narrow card's title has no room)
+            side += wrap(f"highest {max(a for _t, a in pts):.0f}° at {F.time(s['noon'])}", cw + 1, "dim", 2)
         elif not printing:
             from .text import braille_plot
             alts = [sun_altitude(day0 + k * 1800, lat, lon) for k in range(49)]
-            side.append(ui.section("Sun path today", sw, f"highest {max(alts):.0f}° at {F.time(s['noon'])}"))
+            side.append(ui.section("Sun path today", sw))
             if asc:
                 side.append([("  ", "text"), (spark([max(0, x) for x in alts], 0, max(10, max(alts)), ascii_only=True), "t_warm")])
             else:
                 plot = braille_plot([([max(-6.0, x) for x in alts], "t_warm")], cw, 4, -6.0, max(10.0, max(alts)))
                 side += [[("  ", "text")] + ln for ln in plot]
             side.append([("  12a" + " " * max(0, cw // 2 - 5) + "noon" + " " * max(0, cw - cw // 2 - 4 - 4) + "12a", "dim")])
+            side += wrap(f"highest {max(alts):.0f}° at {F.time(s['noon'])}", cw + 1, "dim", 2)
         side += coming_up(F, tz, sw)
         side += daylight_year(F, lat, lon, tz, sw, asc, v=v)
         side += ui.almanac_panel(m, F, sw) if not a else []

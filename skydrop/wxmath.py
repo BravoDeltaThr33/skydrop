@@ -444,34 +444,110 @@ def moon_name(frac):
     return MOON_NAMES[1 + 2 * int(frac * 4)]
 
 
-def moon_info(epoch):
-    jd = epoch / 86400.0 + 2440587.5
-    age = (jd - 2451550.1) % SYNODIC
+def _phase_jde(k):
+    """When principal phase k comes, as a Julian ephemeris day, to about a minute (Meeus,
+    Astronomical Algorithms, chapter 49): k a whole number for a new moon (0 the one of
+    January 6, 2000), plus 0.25 for the first quarter after it, 0.5 the full moon, 0.75
+    the last quarter."""
+    T = k / 1236.85
+    jde = (2451550.09766 + 29.530588861 * k + 0.00015437 * T ** 2 - 0.000000150 * T ** 3
+           + 0.00000000073 * T ** 4)
+    E = 1 - 0.002516 * T - 0.0000074 * T ** 2
+    r, sin, cos = math.radians, math.sin, math.cos
+    M = r(2.5534 + 29.10535670 * k - 0.0000014 * T ** 2 - 0.00000011 * T ** 3)
+    Mp = r(201.5643 + 385.81693528 * k + 0.0107582 * T ** 2 + 0.00001238 * T ** 3 - 0.000000058 * T ** 4)
+    F = r(160.7108 + 390.67050284 * k - 0.0016118 * T ** 2 - 0.00000227 * T ** 3 + 0.000000011 * T ** 4)
+    Om = r(124.7746 - 1.56375588 * k + 0.0020672 * T ** 2 + 0.00000215 * T ** 3)
+    q = int(round((k % 1) * 4)) % 4
+    if q in (0, 2):                             # new and full
+        a = (-0.40720, 0.17241, 0.01608, 0.01039, 0.00739, -0.00514, 0.00208) if q == 0 else \
+            (-0.40614, 0.17302, 0.01614, 0.01043, 0.00734, -0.00515, 0.00209)
+        c = (a[0] * sin(Mp) + a[1] * E * sin(M) + a[2] * sin(2 * Mp) + a[3] * sin(2 * F)
+             + a[4] * E * sin(Mp - M) + a[5] * E * sin(Mp + M) + a[6] * E * E * sin(2 * M)
+             - 0.00111 * sin(Mp - 2 * F) - 0.00057 * sin(Mp + 2 * F) + 0.00056 * E * sin(2 * Mp + M)
+             - 0.00042 * sin(3 * Mp) + 0.00042 * E * sin(M + 2 * F) + 0.00038 * E * sin(M - 2 * F)
+             - 0.00024 * E * sin(2 * Mp - M) - 0.00017 * sin(Om) - 0.00007 * sin(Mp + 2 * M)
+             + 0.00004 * sin(2 * Mp - 2 * F) + 0.00004 * sin(3 * M) + 0.00003 * sin(Mp + M - 2 * F)
+             + 0.00003 * sin(2 * Mp + 2 * F) - 0.00003 * sin(Mp + M + 2 * F) + 0.00003 * sin(Mp - M + 2 * F)
+             - 0.00002 * sin(Mp - M - 2 * F) - 0.00002 * sin(3 * Mp + M) + 0.00002 * sin(4 * Mp))
+    else:                                       # the quarters
+        c = (-0.62801 * sin(Mp) + 0.17172 * E * sin(M) - 0.01183 * E * sin(Mp + M) + 0.00862 * sin(2 * Mp)
+             + 0.00804 * sin(2 * F) + 0.00454 * E * sin(Mp - M) + 0.00204 * E * E * sin(2 * M)
+             - 0.00180 * sin(Mp - 2 * F) - 0.00070 * sin(Mp + 2 * F) - 0.00040 * sin(3 * Mp)
+             - 0.00034 * E * sin(2 * Mp - M) + 0.00032 * E * sin(M + 2 * F) + 0.00032 * E * sin(M - 2 * F)
+             - 0.00028 * E * E * sin(Mp + 2 * M) + 0.00027 * E * sin(2 * Mp + M) - 0.00017 * sin(Om)
+             - 0.00005 * sin(Mp - M - 2 * F) + 0.00004 * sin(2 * Mp + 2 * F) - 0.00004 * sin(Mp + M + 2 * F)
+             + 0.00004 * sin(Mp - 2 * M) + 0.00003 * sin(Mp + M - 2 * F) + 0.00003 * sin(3 * M)
+             + 0.00002 * sin(2 * Mp - 2 * F) + 0.00002 * sin(Mp - M + 2 * F) - 0.00002 * sin(3 * Mp + M))
+        w = (0.00306 - 0.00038 * E * cos(M) + 0.00026 * cos(Mp) - 0.00002 * cos(Mp - M)
+             + 0.00002 * cos(Mp + M) + 0.00002 * cos(2 * F))
+        c += w if q == 1 else -w
+    return jde + c
+
+
+PHASES = ("New", "First", "Full", "Last")
+
+
+def moon_phases(t0, t1):
+    """The principal phases from t0 to t1 (epoch seconds): [(name, epoch)], name New,
+    First, Full or Last, each to about a minute."""
+    k = math.floor(((t0 / 86400.0 + 2440587.5) - 2451550.09766) / 29.530588861) - 1
+    out = []
+    for j in range(4 * (int((t1 - t0) / 86400 / 29.53) + 3)):
+        t = (_phase_jde(k + j / 4) - 2440587.5) * 86400 - 69          # less ΔT: universal time
+        if t > t1:
+            break
+        if t >= t0:
+            out.append((PHASES[j % 4], t))
+    return out
+
+
+def _day_bounds(day, tz=None):
+    """A local calendar day's start and end, epoch seconds."""
+    nxt = day + dt.timedelta(days=1)
+    if tz is not None:
+        return (dt.datetime(day.year, day.month, day.day, tzinfo=tz).timestamp(),
+                dt.datetime(nxt.year, nxt.month, nxt.day, tzinfo=tz).timestamp())
+    return (dt.datetime(day.year, day.month, day.day).timestamp(),
+            dt.datetime(nxt.year, nxt.month, nxt.day).timestamp())
+
+
+def moon_day_name(day, tz=None):
+    """The moon's name for a local calendar day: a principal phase (New moon, First
+    quarter, Full moon, Last quarter) only on the day it comes, the waxing or waning
+    crescent or gibbous between them, so a day's name and the phases' dates agree."""
+    t0, t1 = _day_bounds(day, tz)
+    around = moon_phases(t0 - 9 * 86400, t1 + 9 * 86400)
+    for name, t in around:
+        if t0 <= t < t1:
+            return MOON_NAMES[2 * PHASES.index(name)]
+    before = [name for name, t in around if t < t0]
+    if not before:
+        return moon_name(moon_age(t0 + 43200) / SYNODIC)
+    return MOON_NAMES[2 * PHASES.index(before[-1]) + 1]
+
+
+def moon_age(epoch):
+    """Days since the last new moon."""
+    news = [t for name, t in moon_phases(epoch - 32 * 86400, epoch) if name == "New"]
+    if news:
+        return (epoch - news[-1]) / 86400.0
+    return (epoch / 86400.0 + 2440587.5 - 2451550.1) % SYNODIC
+
+
+def moon_info(epoch, tz=None):
+    """The moon at `epoch`: its age in days, the fraction of it lit, and its name for that
+    local day (moon_day_name; tz the place's time zone, else the computer's)."""
+    age = moon_age(epoch)
     illum = (1 - math.cos(2 * math.pi * age / SYNODIC)) / 2
-    return age, illum, moon_name(age / SYNODIC)
+    day = dt.datetime.fromtimestamp(epoch, tz).date() if tz is not None else dt.date.fromtimestamp(epoch)
+    return age, illum, moon_day_name(day, tz)
 
 
 def next_moon_phases(epoch, count=4):
-    """Approximate dates of the next principal phases: [(name, epoch), ...]."""
-    age, _illum, _name = moon_info(epoch)
-    out = []
-    for k in range(12):
-        for frac, name in ((0.0, "New"), (0.25, "First"), (0.5, "Full"), (0.75, "Last")):
-            target = (frac * SYNODIC - age) % SYNODIC + k * SYNODIC
-            if target < 0.2 and k == 0:
-                continue
-            out.append((epoch + target * 86400, name))
-    out.sort()
-    seen, res = set(), []
-    for t, name in out:
-        key = (name, int(t // 86400))
-        if key in seen:
-            continue
-        seen.add(key)
-        res.append((name, t))
-        if len(res) >= count:
-            break
-    return res
+    """The next principal phases after `epoch`: [(name, epoch), ...], name New, First,
+    Full or Last."""
+    return moon_phases(epoch, epoch + (count + 1) * 8 * 86400)[:count]
 
 
 # ----------------------------------------------------------------------------
