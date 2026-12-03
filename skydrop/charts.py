@@ -548,6 +548,9 @@ def sun_path_image(points, now_t, F, w, h, bg=None, theme=None):
         d.line([x, horizon, x, Y(a)], fill=col + (110 if ink.light else 60,), width=S)
     d.line([(i * W / max(1, n - 1), Y(a)) for i, (t, a) in enumerate(points)], fill=ink.sun_line + (255,), width=S * 2)
     d.line([0, horizon, W, horizon], fill=ink.axis + (200,), width=S)
+    # the line named where the night is, under it at the day's start
+    gfx.draw_text(d, (S * 3, horizon - S * 2), "horizon", fnt, ink.axis + (255,), anchor="lb", stroke=S,
+                  stroke_fill=bg + (255,))
     # now marker
     t0, t1 = points[0][0], points[-1][0]
     if t0 <= now_t <= t1:
@@ -698,17 +701,26 @@ def daily_text(rows, F, width, height, ascii_only=False):
     if not n or width < 20:
         return []
     lab_w = 5
-    colw = max(3, (width - lab_w) // n)
-    pw = colw * n
     his = [F.tv(r.get("hi")) for r in rows]
     los = [F.tv(r.get("lo")) for r in rows]
     vals = [x for x in his + los if x is not None]
     hi, lo = max(vals), min(vals)
+
+    def span(xs):                               # a row's own range, for its right end
+        xs = [x for x in xs if x is not None]
+        return f" {min(xs):.0f}-{max(xs):.0f}°" if xs else ""
+    ranges = (span(his), span(los)) if ascii_only else ("", "")
+    colw = max(3, (width - lab_w - max(len(x) for x in ranges)) // n)
+    pw = colw * n
     out = []
     if ascii_only:
+        # one row a series, both on the same scale: each named, its own range at its end
+        # (a row's label isn't a value on it)
         from .text import spark
-        out.append([(f"{hi:>3.0f}° ", "label"), (spark(_interp(his, pw), lo, hi, ascii_only=True), "t_warm")])
-        out.append([(f"{lo:>3.0f}° ", "label"), (spark(_interp(los, pw), lo, hi, ascii_only=True), "t_cool")])
+        out.append([("high ", "label"), (spark(_interp(his, pw), lo, hi, ascii_only=True), "t_warm"),
+                    (ranges[0], "label")])
+        out.append([("low  ", "label"), (spark(_interp(los, pw), lo, hi, ascii_only=True), "t_cool"),
+                    (ranges[1], "label")])
     else:
         th = max(2, height - 3)
         plot = braille_plot([(_interp(los, pw * 2), "t_cool"), (_interp(his, pw * 2), "t_warm")], pw, th, lo - 1, hi + 1)
@@ -728,10 +740,12 @@ def daily_text(rows, F, width, height, ascii_only=False):
     return out
 
 
-def bars_image(values, lo, hi, colors, w, h, bg):
+def bars_image(values, lo, hi, colors, w, h, bg, cols=1, rows=1, tops=()):
     """Solid bars, one a value, each outlined in a darker shade of its own color with a
-    pixel of the card between neighbors, on `bg`: a station's last 24 hours."""
-    return columns_image(values, lo, hi, colors, w, h, bg)
+    pixel of the card between neighbors, on `bg`: a station's last 24 hours. `tops` [(i,
+    text, rgb)]: values set just over their bars, in a type sized to the picture's `rows`
+    (the text the chart can't put in the row over the picture)."""
+    return columns_image(values, lo, hi, colors, w, h, bg, cols=cols, rows=rows, tops=tops)
 
 
 def columns_image(values, lo, hi, colors, w, h, bg, cols=1, rows=1, head=0, left=0, tops=(), guides=(), axis=(),
@@ -739,9 +753,10 @@ def columns_image(values, lo, hi, colors, w, h, bg, cols=1, rows=1, head=0, left
     """Solid columns as a picture w x h (cols x rows cells), one a value, each outlined in a
     darker shade of its own color (`colors`, one a value) with a pixel of the card between
     neighbors. `head` rows over the plot are kept for the values' text, `tops` [(i, text,
-    rgb)], set over their columns; `guides` [(value, rgb)] run dashed behind the columns;
-    `left` cells on the left hold the scale, `axis` [(value, text)], in axis_ink (text,
-    line)."""
+    rgb)], set over their columns; `guides` [(value, rgb)] run dashed behind the columns
+    ((value, rgb, text): the text over the line's left or right end, where no column
+    covers it, for a chart without a scale); `left` cells on the left hold the scale,
+    `axis` [(value, text)], in axis_ink (text, line)."""
     bg = tuple(bg)
     img = gfx.Image.new("RGB", (w, h), bg)
     d = gfx.ImageDraw.Draw(img)
@@ -758,12 +773,13 @@ def columns_image(values, lo, hi, colors, w, h, bg, cols=1, rows=1, head=0, left
         return top + (1 - max(0.0, min(1.0, (v - lo) / span))) * ph
 
     dash, gap = max(3, int(cell_w * 0.4)), max(2, int(cell_w * 0.3))
-    for value, rgb in guides:
+    for value, rgb, *_text in guides:
         if value is None or not lo < value < hi:
             continue
         y = min(h - 1, int(Y(value)))
         for x in range(x0, w, dash + gap):
             d.line([(x, y), (min(w - 1, x + dash - 1), y)], fill=tuple(rgb), width=1)
+    tops_y = []                                 # each column's top, for the guides' text
     for i, v in enumerate(values):
         if v is None or v <= lo:
             continue
@@ -774,6 +790,24 @@ def columns_image(values, lo, hi, colors, w, h, bg, cols=1, rows=1, head=0, left
             xa, xb = x0 + round(i * step), x0 + round((i + 1) * step) - 1
         col = tuple(colors[i])
         d.rectangle([xa, y, xb, h - 1], fill=col, outline=blend(col, (0, 0, 0), 0.5), width=edge)
+        tops_y.append((xa, xb, y))
+    # a guide's own text over its line, at an end no column rises past (a chart with no scale)
+    small = gfx.font(cell_h * 0.55, bold=False)
+    placed = []
+    for value, _rgb, *text in guides:
+        text = text[0] if text else ""
+        if not text or value is None or not lo < value < hi:
+            continue
+        y = min(h - 1, int(Y(value)))
+        tw = gfx.text_width(d, text, small)
+        for xa in (x0 + 2, w - 2 - tw):
+            box = (xa - 2, y - cell_h * 0.62, xa + tw + 2, y)
+            if box[1] < top or any(a <= box[2] and box[0] <= b and t < box[3] for a, b, t in tops_y) or \
+                    any(box[0] < p[2] and p[0] < box[2] and box[1] < p[3] and p[1] < box[3] for p in placed):
+                continue
+            placed.append(box)
+            gfx.draw_text(d, (xa, y - 1), text, small, tuple(axis_ink[0]), anchor="lb", stroke=1, stroke_fill=bg)
+            break
     if axis and x0 > 0:
         txt, ln = axis_ink
         ax = x0 - int(cell_w * 0.5)
@@ -798,7 +832,9 @@ def columns_image(values, lo, hi, colors, w, h, bg, cols=1, rows=1, head=0, left
                 continue
             x = x0 + (i + 0.5) * step
             y = Y(values[i]) - max(2.0, cell_h * 0.15)
-            gfx.draw_text(d, (min(w - 2, max(x0 + 2, x)), max(cell_h * 0.7, y)), text, bold, tuple(rgb), anchor="md",
+            half = gfx.text_width(d, text, bold) / 2 + 1          # the whole text kept inside
+            x = max(x0 + half, min(w - half, x)) if w - x0 > 2 * half else (x0 + w) / 2
+            gfx.draw_text(d, (x, max(cell_h * 0.7, y)), text, bold, tuple(rgb), anchor="md",
                           stroke=1, stroke_fill=bg)
     return img
 
@@ -861,7 +897,7 @@ AREA_LINE = 0.2                         # the line along the top: its color, thi
 
 def area_image(values, lo, hi, w, h, bg, color, cols=1, rows=1, head=0, left=0, tops=(), guides=(), axis=(),
                axis_ink=((150, 150, 150), (90, 90, 90)), band=0, bars=(), line=(), line_scale=(0.0, 100.0),
-               line_color=None):
+               line_color=None, right=0, line_axis=()):
     """An area chart as a picture `w` x `h` pixels, `cols` x `rows` cells: a smooth curve through
     the values (each at the middle of its share of the width), the area under it shaded
     from just below the curve to darker at the base, a crisp line along the top. `color(p,
@@ -875,7 +911,8 @@ def area_image(values, lo, hi, w, h, bg, color, cols=1, rows=1, head=0, left=0, 
     second series (one value for each of the area's, None where there's none), runs over
     the area as a smooth line on its own scale, `line_scale` (lo at the area's floor, hi at
     the top of the plot), colored along its length by line_color(value); the values' text
-    stays over it."""
+    stays over it. `right` cells on the right hold the line's own scale, `line_axis`
+    [(value, text)], each mark in the line's color there."""
     bg = tuple(bg)
     img = gfx.Image.new("RGB", (w, h), bg)
     n = len(values)
@@ -884,7 +921,8 @@ def area_image(values, lo, hi, w, h, bg, color, cols=1, rows=1, head=0, left=0, 
         return img
     cell_w, cell_h = w / max(1, cols), h / max(1, rows)
     x0 = int(round(left * cell_w))
-    pw = w - x0
+    xr = int(round(right * cell_w)) if right and line and line_color is not None else 0
+    pw = w - x0 - xr
     lw = max(1.5, min(3.0, cell_h * 0.11))     # the line's width
     top = int(round(head * cell_h)) + int(math.ceil(lw / 2)) + 1   # the line at the top stays whole
     base = h - int(round(band * cell_h)) if band else h      # the area's floor
@@ -904,7 +942,7 @@ def area_image(values, lo, hi, w, h, bg, color, cols=1, rows=1, head=0, left=0, 
     xs = [x0 + k * 0.5 for k in range(0, 2 * pw + 1)]
     pts = [(x * S, Y(curve(x)) * S) for x in xs]
     shape = gfx.Image.new("L", (Ws, Hs), 0)
-    gfx.ImageDraw.Draw(shape).polygon([(x0 * S, base * S)] + pts + [(Ws, base * S)], fill=255)
+    gfx.ImageDraw.Draw(shape).polygon([(x0 * S, base * S)] + pts + [((x0 + pw) * S, base * S)], fill=255)
     shape = shape.resize((w, h), gfx.BOX)
     # the shade: strongest at the top of the plot, fading toward the base (over a band of
     # bars, fading out altogether, so the area floats over them)
@@ -918,8 +956,8 @@ def area_image(values, lo, hi, w, h, bg, color, cols=1, rows=1, head=0, left=0, 
     mask = gfx.ImageChops.multiply(shape, strip.resize((w, h), gfx.NEAREST))
     # the colors, column by column, where the curve is: blended a little either side of
     # where one gives way to the next
-    cols = [tuple(color((x + 0.5 - x0) * n / pw - 0.5, curve(x + 0.5))) for x in range(x0, w)]
-    cols = [cols[0]] * x0 + cols
+    cols = [tuple(color((x + 0.5 - x0) * n / pw - 0.5, curve(x + 0.5))) for x in range(x0, x0 + pw)]
+    cols = [cols[0]] * x0 + cols + [cols[-1]] * xr
     strip = gfx.Image.new("RGB", (w, 1))
     strip.putdata(cols)
     soft = max(1, int(pw / n * 0.3))
@@ -952,8 +990,8 @@ def area_image(values, lo, hi, w, h, bg, color, cols=1, rows=1, head=0, left=0, 
         if value is None or not lo < value <= hi:
             continue
         y = min(h - 1, int(Y(value)))
-        for x in range(x0, w, dash + gap):
-            d.line([(x, y), (min(w - 1, x + dash - 1), y)], fill=tuple(rgb), width=1)
+        for x in range(x0, x0 + pw, dash + gap):
+            d.line([(x, y), (min(x0 + pw - 1, x + dash - 1), y)], fill=tuple(rgb), width=1)
     # the scale on the left: a line down, a tick and the number at each mark
     if axis and x0 > 0:
         txt, ln = axis_ink
@@ -976,6 +1014,8 @@ def area_image(values, lo, hi, w, h, bg, color, cols=1, rows=1, head=0, left=0, 
     if line and line_color is not None:
         img = _line_over(img, list(line)[:n], line_scale, line_color, n, x0, pw, top, base, cell_h, bg)
         d = gfx.ImageDraw.Draw(img)
+        if xr:
+            _line_scale(d, line_axis, line_scale, line_color, x0 + pw, top, base, h, cell_w, cell_h, axis_ink[1])
     # each value's text over the curve where it is, kept off its neighbors
     bold = gfx.font(cell_h * 0.62, bold=True)
     taken = []
@@ -989,7 +1029,7 @@ def area_image(values, lo, hi, w, h, bg, color, cols=1, rows=1, head=0, left=0, 
         except (AttributeError, TypeError, ValueError):
             tw = gfx.text_width(d, text, bold)
             bx0, by0, bx1, by1 = x - tw / 2, y - cell_h * 0.7, x + tw / 2, y
-        dx = max(x0 - bx0, 0) + min(w - 1 - bx1, 0)
+        dx = max(x0 - bx0, 0) + min(x0 + pw - 1 - bx1, 0)
         dy = max(-by0, 0)
         box = (bx0 + dx - 2, by0 + dy, bx1 + dx + 2, by1 + dy)
         if any(box[0] < b[2] and b[0] < box[2] and box[1] < b[3] and b[1] < box[3] for b in taken):
@@ -1022,7 +1062,7 @@ def _line_over(img, values, scale, color, n, x0, pw, top, base, cell_h, bg):
         return top + (1.0 - max(0.0, min(1.0, (v - lo) / span))) * (base - top)
 
     curve = smooth_curve([X(i) for i, _v in known], [max(lo, min(hi, v)) for _i, v in known])
-    xa, xb = x0, w                              # edge to edge, level beyond the first and last values
+    xa, xb = x0, x0 + pw                        # edge to edge, level beyond the first and last values
     S = 4                                       # drawn 4x over and shrunk: smooth edges
     steps = max(2, int((xb - xa) * 2) + 1)
     xs = [xa + (xb - xa) * k / (steps - 1) for k in range(steps)]
@@ -1042,6 +1082,30 @@ def _line_over(img, values, scale, color, n, x0, pw, top, base, cell_h, bg):
     strip = gfx.Image.new("RGB", (w, 1))
     strip.putdata([tuple(color(curve(min(xb, max(xa, x + 0.5))))[:3]) for x in range(w)])
     return gfx.Image.composite(strip.resize((w, h), gfx.NEAREST), img, mask(lw))
+
+
+def _line_scale(d, marks, scale, color, xa, top, base, h, cell_w, cell_h, line_rgb):
+    """The scale of a line over an area chart (area_image's `line_axis`), at its right from
+    xa: a hairline up the plot's edge and a tick and the text at each mark, each in the
+    line's color at that value; the marks too close to one already there left out."""
+    lo, hi = scale
+    span = (hi - lo) or 1.0
+    ax = xa + max(1, int(cell_w * 0.3))
+    d.line([(ax, top), (ax, base)], fill=tuple(line_rgb), width=1)
+    size = cell_h * 0.6
+    small = gfx.font(size, bold=False)
+    placed = []
+    for value, text in marks:
+        if not lo <= value <= hi:
+            continue
+        y = int(round(top + (1.0 - (value - lo) / span) * (base - top)))
+        ty = max(size * 0.6, min(h - size * 0.6, y))              # the text kept whole
+        if any(abs(ty - p) < size * 1.05 for p in placed):
+            continue
+        placed.append(ty)
+        rgb = tuple(color(value))[:3]
+        d.line([(ax, y), (ax + max(2, int(cell_w * 0.4)), y)], fill=rgb, width=1)
+        gfx.draw_text(d, (ax + cell_w * 0.6, ty), text, small, rgb, anchor="lm")
 
 
 def _band_bars(img, bars, n, x0, pw, base, cell_h, bg):
@@ -1083,7 +1147,7 @@ def _band_bars(img, bars, n, x0, pw, base, cell_h, bg):
         taken = []
         for cx, ya, text, ink in tags:
             tw = gfx.text_width(d, text, small)
-            x = max(x0 + tw / 2 + 1, min(w - tw / 2 - 1, cx))
+            x = max(x0 + tw / 2 + 1, min(x0 + pw - tw / 2 - 1, cx))
             box = (x - tw / 2 - 2, ya - cell_h * 0.6, x + tw / 2 + 2, ya)
             if any(box[0] < b[2] and b[0] < box[2] for b in taken):
                 continue                        # kept off its neighbor's
@@ -1125,12 +1189,12 @@ def range_image(lo, hi, gmin, gmax, w, h, bg, theme=None, now=None):
     return img.resize((w, h), gfx.LANCZOS)
 
 
-def daylight_image(points, today_doy, lo, hi, w, h, bg, theme=None):
+def daylight_image(points, today_doy, lo, hi, w, h, bg, theme=None, rows=4):
     """Day length through the year as a picture: points [(day of the year, seconds)], the
     area under the curve golden, shading toward amber at its foot, a crisp line along its
-    top; the months marked faintly, 12 hours dashed across, the longest and shortest days
-    dotted, today a line up to a glowing dot on the curve. lo and hi (seconds) are the
-    scale's foot and top."""
+    top; the months marked faintly, 12 hours dashed across and named ("12h", in a type
+    sized to the picture's `rows`), the longest and shortest days dotted, today a line up
+    to a glowing dot on the curve. lo and hi (seconds) are the scale's foot and top."""
     ink = Ink(theme, bg)
     bg = ink.bg
     S = 3
@@ -1167,6 +1231,13 @@ def daylight_image(points, today_doy, lo, hi, w, h, bg, theme=None):
         y = round(Y(12 * 3600) / S) * S
         for x in range(0, W, 9 * S):
             d.line([x, y, x + 4 * S, y], fill=ink.text + (120,), width=S)
+        # named at the end away from today's mark, over the line where it fits
+        size = H / max(1, rows) * 0.62
+        fnt = gfx.font(size, bold=True)
+        right = bool(today_doy) and today_doy < 183
+        ty, va = (y - 2 * S, "b") if y - 2 * S - size >= 0 else (y + 2 * S, "t")
+        gfx.draw_text(d, (W - 2 * S if right else 2 * S, ty), "12h", fnt, ink.axis + (255,),
+                      anchor=("r" if right else "l") + va, stroke=S, stroke_fill=bg + (255,))
     line = _line_mask((W, H), curve, 1.8 * S)
     img.paste(gfx.Image.new("RGB", (W, H), (255, 236, 150)), (0, 0), line)
     # the longest and shortest days

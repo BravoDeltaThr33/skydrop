@@ -1032,11 +1032,15 @@ def almanac_panel(m, F, width):
     for key, nkey, label in (("mtd_precip", "mtd_normal", "Month precip"), ("ytd_precip", "ytd_normal", "Year precip")):
         if a.get(key) is None:
             continue
-        segs = [(F.precip(a[key]), "rain")]
+        value = F.precip(a[key])
+        out.append(kv(label, [(value, "rain")], width, lw))
         if a.get(nkey) is not None:  # no normal for this station: no comparison
             diff = a[key] - a[nkey]
-            segs.append((f"  ({'+' if diff >= 0 else '−'}{F.precip(abs(diff), False)} vs normal)", "dim"))
-        out.append(kv(label, segs, width, lw))
+            vs = f"({'+' if diff >= 0 else '−'}{F.precip(abs(diff), False)} vs normal)"
+            if 2 + lw + len(value) + 2 + len(vs) <= width:
+                out[-1] = kv(label, [(value, "rain"), ("  " + vs, "dim")], width, lw)
+            else:                       # a narrow sidebar: under the amount, not cut off
+                out.append(kv("", [(vs, "dim")], width, lw))
     if a.get("mtd_avg") is not None and a.get("mtd_avg_normal") is not None:
         d = a["mtd_avg"] - a["mtd_avg_normal"]
         out.append(kv("Month so far", [(f"{F.tdelta(d)} vs normal", "warn" if d > 0 else "rain")], width, lw))
@@ -1049,14 +1053,31 @@ def outlook_panel(m, F, width):
         return []
     out = [section("Severe outlook", width, "SPC / WPC")]
     today = F.today()
+    rows = []
     for o in ol[:6]:
         day = today + dt.timedelta(days=(o["day"] or 1) - 1)
         lab = "Today" if day == today else f"{day:%a}"
         txt = f"{o['word']}" + (f" ({o['level']}/5)" if o.get("level") and o["category"] == "CATEGORICAL" and o["type"] == "C" else "")
-        if 2 + 6 + 15 + len(txt) > width:              # the line loses its two-cell indent in a card
-            txt = txt.replace("General thunderstorms", "Thunderstorms")
-        out.append(clip([("  " + lab.ljust(6), "label"), (o["kind"][:14].ljust(15), "dim"), (txt, o["style"])], width))
+        rows.append((lab, o["kind"], txt, o["style"]))
+
+    def room(kw):                       # the line loses its two-cell indent in a card
+        return width - 2 - 6 - kw
+
+    def shorter(txt):
+        return txt.replace("General thunderstorms", "Thunderstorms").replace(" chance of ", " ")
+    kw = 15
+    rows = [(lab, kind, txt if len(txt) <= room(kw) else shorter(txt), st) for lab, kind, txt, st in rows]
+    if any(len(txt) > room(kw) for _l, _k, txt, _s in rows):
+        # a narrow sidebar: the outlooks' kinds in a word, so their levels show whole
+        rows = [(lab, OUTLOOK_KIND_SHORT.get(kind, kind), txt, st) for lab, kind, txt, st in rows]
+        kw = max(len(kind) for _l, kind, _t, _s in rows) + 1
+    for lab, kind, txt, st in rows:
+        out.append(clip([("  " + lab.ljust(6), "label"), (kind[:14].ljust(kw), "dim"), (txt, st)], width))
     return out
+
+
+# the outlooks' kinds in a word, for a narrow sidebar
+OUTLOOK_KIND_SHORT = {"Severe storms": "Storms", "Excessive rain": "Rain", "Fire weather": "Fire"}
 
 
 def stations_panel(m, F, width, n=6):
@@ -1082,7 +1103,7 @@ def sun_panel(m, F, width):
     if loc.get("lat") is None:
         return []
     sr, ss, _how = sun_pair(m, F)
-    age, illum, name = moon_info(time.time())
+    age, illum, name = moon_info(time.time(), F.tz)
     out = [section("Sun & moon", width)]
     out.append(kv("Sunrise", F.time(sr), width, 12))
     out.append(kv("Sunset", F.time(ss), width, 12))

@@ -210,7 +210,9 @@ class View:
         return v
 
     def temp_text(self, tc):
-        return f"{tc * 9 / 5 + 32:.0f}" if self.imperial else f"{tc:.0f}"
+        """A station's temperature on the map: degrees marked, so it can't read as a count
+        or a reflectivity."""
+        return f"{tc * 9 / 5 + 32:.0f}°" if self.imperial else f"{tc:.0f}°"
 
     def geo_key(self):
         """Where and how big: what the radar data layers depend on."""

@@ -66,12 +66,12 @@ comes with Windows 11 and is in the Microsoft Store for Windows 10. On a Mac,
 ## Install
 
 Download your system's file from the [release](release) folder (version
-4.0.3). Running an installer again upgrades skydrop and keeps your settings.
+4.0.4). Running an installer again upgrades skydrop and keeps your settings.
 
 ### Debian, Ubuntu and Mint: the .deb
 
 ```bash
-cd ~/Downloads && sudo apt install ./skydrop_4.0.3_all.deb && skydrop --version
+cd ~/Downloads && sudo apt install ./skydrop_4.0.4_all.deb && skydrop --version
 ```
 
 apt adds Pillow, the DejaVu fonts, espeak-ng, an audio player and desktop
@@ -82,7 +82,7 @@ voice. Upgrade with a newer .deb; remove with `sudo apt remove skydrop`.
 ### Any Linux: the installer archive
 
 ```bash
-cd ~/Downloads && tar xzf skydrop-4.0.3-linux.tar.gz && cd skydrop-4.0.3 && ./install.sh && skydrop --version
+cd ~/Downloads && tar xzf skydrop-4.0.4-linux.tar.gz && cd skydrop-4.0.4 && ./install.sh && skydrop --version
 ```
 
 It installs in your home folder (only optional system packages need root): a
@@ -102,11 +102,11 @@ your PATH wins.
 
 ### macOS
 
-Unzip `skydrop-4.0.3-macos.zip` (double-click it if your browser hasn't), then
+Unzip `skydrop-4.0.4-macos.zip` (double-click it if your browser hasn't), then
 in Terminal:
 
 ```bash
-cd ~/Downloads/skydrop-4.0.3-macos && bash install.sh && ~/.local/bin/skydrop --version
+cd ~/Downloads/skydrop-4.0.4-macos && bash install.sh && ~/.local/bin/skydrop --version
 ```
 
 It installs as on Linux, in `~/.local/share/skydrop`, with the command in
@@ -115,13 +115,13 @@ the backup voice and notifications use `afplay`, `say` and Notification Center.
 
 ### Windows: the app
 
-1. Download `skydrop-4.0.3-windows.exe` and put it anywhere: your Desktop,
+1. Download `skydrop-4.0.4-windows.exe` and put it anywhere: your Desktop,
    Documents or a folder of its own.
 2. Double-click it. The app isn't signed with a paid certificate, so
    SmartScreen may say it protected your PC (choose **More info**, then **Run
    anyway**), and some antivirus programs distrust any unsigned PyInstaller
    program (use the installer below instead). To check the file,
-   `certutil -hashfile skydrop-4.0.3-windows.exe SHA256` should print the
+   `certutil -hashfile skydrop-4.0.4-windows.exe SHA256` should print the
    number in `SHA256SUMS.txt`.
 
 It draws skydrop as Ghostty does on Linux (JetBrains Mono, every picture, the
@@ -131,12 +131,12 @@ temporary folder for a second or two (removed when it closes); the window
 reopens at the size and place you left it. Settings > Display sets its font
 (JetBrains Mono or DejaVu Sans Mono) and size; its keys are under [Keys](#keys).
 The one-shot flags work from a Command Prompt or PowerShell
-(`skydrop-4.0.3-windows.exe --now`), but the prompt comes back before the
+(`skydrop-4.0.4-windows.exe --now`), but the prompt comes back before the
 output.
 
 ### Windows: the installer (the terminal version)
 
-1. Download `skydrop-4.0.3-windows.zip`, right-click it and choose **Extract
+1. Download `skydrop-4.0.4-windows.zip`, right-click it and choose **Extract
    All**.
 2. Double-click **install.cmd** in the extracted folder. If SmartScreen stops
    it, choose **More info**, then **Run anyway** (it's a plain script you can
@@ -195,14 +195,14 @@ terminal adds a sidebar with radar, stations, almanac and more.
 
 | Key | Screen | What's on it |
 |-----|--------|--------------|
-| 1 | Now | the big temperature and icon; wind (with an arrow), humidity, pressure and its trend, visibility, clouds, UV; the NWS forecast; a 12-hour chart of temperature, humidity and the chance of precipitation, colored by type; the nearest official station beside the model |
-| 2 | Hourly | a 48-hour chart (temperature and feels-like on the left scale, the chance of precipitation on a 0 to 100% scale at the right, each hour's amount, the wettest hour's tagged) over a scrolling table: temperature, feels-like, rain chance and amount, wind, gusts, humidity, dew point, clouds, UV, thunder chance, wet-bulb globe temperature, pressure, visibility; the hour's details, highlights and the best times to be outside |
+| 1 | Now | the big temperature and icon; wind (with an arrow), humidity, pressure and its trend, visibility, clouds, UV; the NWS forecast; a 12-hour chart of temperature, humidity on its own 0 to 100% scale at the right, and the chance of precipitation, colored by type; the nearest official station beside the model |
+| 2 | Hourly | a 48-hour chart (temperature and feels-like on the left scale, the chance of precipitation on a 0 to 100% scale at the right, each hour's amount, the wettest hour's tagged) over a scrolling table: temperature, feels-like, precipitation chance and amount, wind, gusts, humidity, dew point, clouds, UV, thunder chance, wet-bulb globe temperature, pressure, visibility; the hour's details, highlights and the best times to be outside |
 | 3 | 10-Day | icons, temperature range bars and NWS HeatRisk, the outlook at a glance, a highs-and-lows chart, and each day's NWS text and hours |
 | 4 | Radar | single-site NEXRAD or the national mosaic; see [The radar](#the-radar) |
 | 5 | Stations | live readings from every station in and around your ZIP code (airport ASOS/AWOS, citizen CWOP, state road sensors, co-op, river and soil networks): a map, each one's last 24 hours, the newest reports |
 | 6 | Alerts | each watch, warning and advisory as What, Where, When, Impacts and What to do; a TV-style map of your state, each county colored by its most serious alert, with a key, the bigger cities and your location (or the regional radar with warning outlines); nearby storm-based warnings, SPC watches and storm reports; the SPC severe and WPC excessive-rain outlooks for your point, the storm risk scale and the Hazardous Weather Outlook |
 | 7 | Air & UV | the US AQI, every pollutant and the AQI and UV scales; the AQI and PM2.5 over the past 24 hours and the AQI over the next 24; the UV index through the day, the daily peaks, sun safety and sunburn time (it fits in about 160 x 45) |
-| 8 | Sky & Almanac | sunrise, sunset, twilight and the day's light; the moon, its phases and tonight's moon drawn; NOAA normals and records, the week ahead and this month's highs against the normal; the sun's path, the next solstice and clock change, daylight through the year |
+| 8 | Sky & Almanac | sunrise, sunset, twilight and the day's light; the moon, its phases (to the minute) and tonight's moon drawn; NOAA normals and records, the week ahead and this month's highs against the normal; the sun's path, the next solstice and clock change, daylight through the year |
 | 9 | NWS & Radio | the NOAA Weather Radio script, your NWS office's briefing, stories and headlines, the Hazardous Weather Outlook and the Area Forecast Discussion, in newspaper columns on a wide window |
 | 0 | Settings | every setting, the data sources, connection tests and Active errors |
 | L | Local on the 8s | full-screen WeatherSTAR-style pages; `n` narrates them |
@@ -679,7 +679,7 @@ skydrop --licenses         the licenses of skydrop and of the fonts and code it 
 | `%LOCALAPPDATA%\skydrop\` | the program, its private Python, voices, this README and `uninstall.cmd` |
 | `%LOCALAPPDATA%\skydrop\cache\` | cached data, radar scans, speech audio, `skydrop.log` and `watch.log` |
 | `%LOCALAPPDATA%\skydrop\bin\skydrop.cmd` | the command |
-| `skydrop-4.0.3-windows.exe`, wherever you put it | the Windows app; while it runs, it is unpacked in a temporary folder (`%TEMP%\_MEI` and some digits) |
+| `skydrop-4.0.4-windows.exe`, wherever you put it | the Windows app; while it runs, it is unpacked in a temporary folder (`%TEMP%\_MEI` and some digits) |
 | the Run key under `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion` | starts the background tornado watch when you log in (only with Watch when closed on) |
 
 ## Troubleshooting

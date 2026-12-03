@@ -1009,6 +1009,17 @@ def station_rows(m, v):
     return lst
 
 
+def sky_weather(o):
+    """A report's sky and weather in words, each said once: "Overcast; light rain; mist"
+    (its description or sky first, then any weather that doesn't already say)."""
+    parts = []
+    for text in [o.get("sky") or o.get("desc")] + (o.get("wx") or "").split("; "):
+        text = (text or "").strip()
+        if text and not any(text.lower() in p.lower() for p in parts):
+            parts.append(text)
+    return "; ".join(parts)
+
+
 def station_detail(s, m, v, W):
     F = v.fmt
     o = s.get("obs") or {}
@@ -1045,7 +1056,7 @@ def station_detail(s, m, v, W):
         ("Precip today", F.precip(o.get("pday"))) if o.get("pday") is not None else None,
         ("High / low today", f"{F.t(o.get('hi'))} / {F.t(o.get('lo'))}") if o.get("hi") is not None else None,
         ("Snow depth", F.precip(o.get("snowd"))) if o.get("snowd") else None,
-        ("Sky / weather", (o.get("desc") or "") + (f"  {o['wx']}" if o.get("wx") else "")) if (o.get("desc") or o.get("wx")) else None,
+        ("Sky / weather", sky_weather(o)) if sky_weather(o) else None,
         ("Data from", "NWS API" if s.get("src") == "NWS" else "Iowa Environmental Mesonet"),
     ]
     L += kv_grid([p for p in pairs if p], W, label_w=17, max_cols=1 if W < 70 else 2)
@@ -1126,9 +1137,16 @@ def last_day_charts(hist, F, width, now, v=None, sid=""):
             colors = [v.theme.spec(style(x) if callable(style) else style[i] if isinstance(style, list) else style)[0]
                       if x is not None else (0, 0, 0) for i, x in enumerate(vals)]
             back = v.theme.rgb("card_bg")
-            key = f"sthist:{sid}:{name}:{end}:{hash(tuple(vals))}:{v.theme.name}:{back}"
+            # a value whose bar stays under the picture's top can't have its text over the
+            # picture (the row over it is the bar's own): the picture draws that text
+            span = (hi - lo) or 1.0
+            inside = tuple((i, text, colors[i]) for i, text in enumerate(tops or [])
+                           if text and vals[i] is not None
+                           and math.ceil(max(0.0, min(1.0, (vals[i] - lo) / span)) * height - 1e-9) < height)
+            key = f"sthist:{sid}:{name}:{end}:{hash(tuple(vals))}:{hash(inside)}:{v.theme.name}:{back}"
             plot = v.images.block(f"sthist{name}", key, slot * len(bins), height,
-                                  lambda mode, pw, ph: bars_image(vals, lo, hi, colors, pw, ph, back)
+                                  lambda mode, pw, ph: bars_image(vals, lo, hi, colors, pw, ph, back,
+                                                                  cols=slot * len(bins), rows=height, tops=inside)
                                   if mode == "pixels" else None, back=back)
         lines = bar_chart(vals, w, height, lo=lo, hi=hi, style=style, tops=tops, gutter=gutter, title=name,
                           base=last, plot=plot)
@@ -1157,7 +1175,11 @@ def last_day_charts(hist, F, width, now, v=None, sid=""):
         else:
             hi = max(nums)
             span = max(hi - min(nums), 3.0)
-            out += bars(name, vals, 4, hi - span * 1.25, hi, "accent", None, last)
+            # the bars stand on a floor under the day's lowest, so their heights alone say
+            # little: the highest and the lowest carry their values, as the temperature's do
+            i_hi, i_lo = vals.index(hi), vals.index(min(nums))
+            out += bars(name, vals, 4, hi - span * 1.25, hi, "accent",
+                        [F.press(x) if i in (i_hi, i_lo) else "" for i, x in enumerate(vals)], last)
             first_p = next(x for x in vals if x is not None)
             notes.append(f"pressure {F.press_delta(nums[-1] - first_p)}")
     out = [[("  ", "text")] + ln if ln else [] for ln in out]

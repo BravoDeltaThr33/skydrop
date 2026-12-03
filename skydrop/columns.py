@@ -276,13 +276,24 @@ def bar_chart(values, width, height, lo=None, hi=None, style="value", tops=None,
             heights[i] = full + (1 if part else 0)
     if plot is None:
         # guides across, dotted where there's no bar
-        for value, gstyle in guides:
+        for value, gstyle, *_text in guides:
             if value is None or not lo < value < hi:
                 continue
             r = row_of(value)
             for c in range(gutter, gutter + slot * n):
                 if grid[r][c][0] == " ":
                     put(r, c, guide, gstyle)
+        # a guide's own text (value, style, text), on its line at an end no bar covers: a
+        # chart with no scale still says what its lines are
+        for value, _gstyle, *text in guides:
+            text = text[0] if text else ""
+            if not text or value is None or not lo < value < hi:
+                continue
+            r = row_of(value)
+            for c in (gutter, gutter + slot * n - len(text)):
+                if free(r, c, len(text)):
+                    put(r, c, text, "dim")
+                    break
     if not whole:
         # each value's text just over its bar (over a picture, only where the bar reaches
         # the picture's top: the text can't go inside it)
@@ -416,7 +427,7 @@ def faded(style, k):
 
 def area_chart(values, width, height, lo=None, hi=None, style="value", tops=None, labels=None,
                axis=(), guides=(), gutter=None, title="", now=None, base=True, plot=None, plot_from=None,
-               band=0, bars=(), line=(), line_scale=(0.0, 100.0), line_styles=()):
+               band=0, bars=(), line=(), line_scale=(0.0, 100.0), line_styles=(), right=0, line_axis=()):
     """An area chart `width` cells wide and `height` rows tall: a line through the values
     (each at the middle of its share of the width, straight between them) drawn to an
     eighth of a cell, the area under it filled, brightest along the line and darker toward
@@ -428,8 +439,9 @@ def area_chart(values, width, height, lo=None, hi=None, style="value", tops=None
     (one value for each of the area's, None where there's none), runs over the area as a
     line on its own scale, `line_scale` (lo at the area's foot, hi at its top), in braille
     dots colored along its length by `line_styles`, spread evenly from lo to hi; it passes
-    behind the values' text. `plot`, when given, is a picture of the area (and the band
-    and the line) to show in its place (with the row over it for the values' text, when
+    behind the values' text; `right` cells at the right hold its scale, `line_axis` [(value,
+    text)], each mark in the line's color there. `plot`, when given, is a picture of the
+    area (and the band, the line and its scale) to show in its place (with the row over it for the values' text, when
     there are values): rows of spans from column `plot_from` (the gutter's end, or 0 when
     the picture draws the scale too), its values, guides and scale its own. Returns a list
     of lines."""
@@ -443,7 +455,9 @@ def area_chart(values, width, height, lo=None, hi=None, style="value", tops=None
     span = (hi - lo) or 1.0
     if gutter is None:
         gutter = max([len(text) + 2 for _v, text in axis] + [len(title) + 2 if title else 0])
-    plot_w = width - gutter
+    lined = bool(line_styles) and sum(1 for x in line if x is not None) >= 2
+    right = right if lined else 0
+    plot_w = width - gutter - right
     if plot_w < 2:
         return []
     top_row = 1 if tops else 0
@@ -539,7 +553,7 @@ def area_chart(values, width, height, lo=None, hi=None, style="value", tops=None
                 texts.update((r, c + k) for k in range(len(text)))
         # the second series' line over the area, on its own scale, behind the values' text:
         # over the area's fill its dots take the fill's color behind them
-        if line_styles and sum(1 for x in line if x is not None) >= 2:
+        if lined:
             for (r, c), (glyph, k) in line_cells(list(line)[:n], line_scale, plot_w, area_h,
                                                  len(line_styles), asc).items():
                 r, c = top_row + r, gutter + c
@@ -583,6 +597,24 @@ def area_chart(values, width, height, lo=None, hi=None, style="value", tops=None
                 lo_c, hi_c = max(gutter, tc - 1), min(width, tc + len(text) + 1)      # a space either side
                 if r >= top_row + area_h and free(r, lo_c, hi_c - lo_c):
                     put(r, tc, text, sty)
+    # the line's scale at the right: a rule up the plot's edge, a tick and the text at each
+    # mark, in the line's colors (the picture, when there is one, draws its own)
+    if right and plot is None:
+        rc = gutter + plot_w
+        steps = len(line_styles)
+        l_lo, l_hi = line_scale
+        l_span = (l_hi - l_lo) or 1.0
+        for r in range(top_row, top_row + area_h):
+            put(r, rc, "|" if asc else "│", "faint")
+        for value, text in line_axis:
+            if not l_lo <= value <= l_hi:
+                continue
+            frac = (value - l_lo) / l_span
+            r = top_row + int(round((1.0 - frac) * (area_h - 1)))
+            if grid[r][rc][0] in "├+":
+                continue
+            put(r, rc, "+" if asc else "├", "faint")
+            put(r, rc + 1, text[:max(0, right - 1)], line_styles[int(round(frac * (steps - 1)))])
     # the scale down the left side, and the title (unless the picture has the gutter too)
     if axis and start > 0:
         for r in range(top_row, rows):

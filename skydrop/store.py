@@ -1433,8 +1433,11 @@ class DataStore:
                                             ttl=6 * 3600, force=False)
                 if daily.get("error"):
                     raise ApiError(0, daily["error"])
-                recs = self.http.post_json(f"{base}/StnData", dict(ident, sdate="por", edate="por",
-                                                                    elems=rec_elems), ttl=12 * 3600)
+                # with the record's own period: an area's threaded record can start long
+                # before the station picked for it
+                recs = self.http.post_json(f"{base}/StnData", dict(ident, sdate="por", edate="por", elems=rec_elems,
+                                                                    meta="name,state,sids,uid,valid_daterange"),
+                                           ttl=12 * 3600)
                 if recs.get("error"):
                     recs = {}
                 return {"station": st, "ident": ident, "daily": daily, "records": recs, "date": today.isoformat()}

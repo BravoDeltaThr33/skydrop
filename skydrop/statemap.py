@@ -160,12 +160,13 @@ def aspect(smap):
 
 
 def map_image(smap, fills, w, h, bg, cols=1, rows=1, home=None, labels=True, head=0, light=False,
-              ink=(235, 238, 245), coarse=False):
+              ink=(235, 238, 245), coarse=False, home_name=""):
     """The warnings map as a picture w x h (cols x rows cells): the state's counties in gray,
     those under an alert in its color, the county lines dark, the state's edge light, a soft
-    shadow under it; the largest cities dotted and named (`labels`), home marked; `head` rows
-    at the top for the key: the kinds of alert, each in its color. `coarse`: for a picture
-    of a few dozen pixels a side (drawn in text blocks), the colors alone, home a dot."""
+    shadow under it; the largest cities dotted and named (`labels`), home marked and named
+    (`home_name`, first, so a city can't take its place); `head` rows at the top for the
+    key: the kinds of alert, each in its color. `coarse`: for a picture of a few dozen
+    pixels a side (drawn in text blocks), the colors alone, home a spot in `ink`."""
     bg = tuple(bg[:3])
     S = 3
     W, H = w * S, h * S
@@ -211,9 +212,9 @@ def map_image(smap, fills, w, h, bg, cols=1, rows=1, home=None, labels=True, hea
     at1 = projection(smap["bbox"], 0, top / S, w, h - top / S, pad=0.03)
     cw, ch = w / max(1, cols), h / max(1, rows)
     # home
-    if home and coarse:
+    if home and coarse:                         # a spot a cell or so across, named in the key
         x, y = at1(home[1], home[0])
-        d.point((int(x), int(y)), fill=(255, 255, 255))
+        d.rectangle([int(x) - 1, int(y) - 1, int(x) + 1, int(y) + 1], fill=tuple(ink[:3]))
     elif home:
         x, y = at1(home[1], home[0])
         r = max(2.5, ch * 0.2)
@@ -221,16 +222,27 @@ def map_image(smap, fills, w, h, bg, cols=1, rows=1, home=None, labels=True, hea
         d.ellipse([x - r * 0.45, y - r * 0.45, x + r * 0.45, y + r * 0.45], fill=(230, 40, 60))
     # the cities, the largest first, each where its name has room
     halo = (16, 18, 30) if not light else (250, 250, 252)
-    if labels and not coarse and smap.get("places"):
+    if labels and not coarse and (smap.get("places") or home_name):
         fnt = gfx.font(max(8, ch * 0.5), bold=True)
         taken = []
         if home:
             hx, hy = at1(home[1], home[0])
             taken.append((hx - ch * 0.3, hy - ch * 0.3, hx + ch * 0.3, hy + ch * 0.3))
+            if home_name:                       # home's own name beside its marker
+                tw = gfx.text_width(d, home_name, fnt)
+                gap = max(2.5, ch * 0.2) + ch * 0.15
+                right = hx + gap + tw < w - 2
+                box = (hx + gap, hy - ch * 0.32, hx + gap + tw, hy + ch * 0.32) if right else \
+                    (hx - gap - tw, hy - ch * 0.32, hx - gap, hy + ch * 0.32)
+                taken.append(box)
+                gfx.draw_text(d, (box[0], hy), home_name, fnt, ink, anchor="lm", stroke=max(1, int(ch * 0.08)),
+                              stroke_fill=halo)
         shown = 0
-        for name, la, lo in smap["places"]:
+        for name, la, lo in smap.get("places") or []:
             if shown >= max(4, int(w * h / (cw * ch) / 28)):
                 break
+            if home_name and name.strip().lower() == home_name.strip().lower():
+                continue                        # named already, at home's marker
             x, y = at1(lo, la)
             if not (0 <= x < w and top / S <= y < h):
                 continue
