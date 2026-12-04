@@ -839,6 +839,24 @@ def columns_image(values, lo, hi, colors, w, h, bg, cols=1, rows=1, head=0, left
     return img
 
 
+def bar_image(frac, rgb, w, h, bg):
+    """One row's bar, for a chart of bars stacked row on row, as a picture w x h: `frac` of
+    the width long (never shorter than its outline needs), solid in `rgb` and outlined in a
+    darker shade of it as the columns are (columns_image), with a strip of `bg` above it and
+    below it, so the bars in the rows above and below stand apart from it."""
+    bg, rgb = tuple(bg), tuple(rgb)
+    img = gfx.Image.new("RGB", (w, h), bg)
+    edge = max(1, round(h / 16))                # a pixel wide on cells up to 23 pixels tall
+    gap = max(1, round(h * 0.09))
+    top, foot = gap, h - 1 - gap
+    if foot - top < 2 * edge + 1:               # too short for a strip each side: none
+        top, foot = 0, h - 1
+    length = min(w, max(2 * edge + 3, round(max(0.0, min(1.0, frac)) * w)))
+    gfx.ImageDraw.Draw(img).rectangle([0, top, length - 1, foot], fill=rgb, outline=blend(rgb, (0, 0, 0), 0.5),
+                                      width=edge)
+    return img
+
+
 def smooth_curve(xs, ys):
     """A smooth curve through the points (x ascending): a monotone cubic, so it rises and
     falls only where the points do and never swings past them (a 0% hour stays at 0%,

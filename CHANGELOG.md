@@ -1,5 +1,14 @@
 # Changelog
 
+## 4.1.1
+
+* **Maps**: the bars of your home's forecast beside the map (*Temperatures at
+  home*, *Highs at home* and the rest) are each outlined in a darker shade of
+  their own color, with a strip of the card between one bar and the next, so
+  they no longer run together. In kitty, Ghostty, sixel and iTerm2 they are
+  pictures; in characters (Tilix and the rest) each bar stops a little short of
+  the top of its row, leaving a thin gap between the bars.
+
 ## 4.1.0
 
 A new **Maps** screen (key `M`): the National Weather Service's forecast maps

@@ -1,6 +1,5 @@
-f15f41c7a6d9cf1ec1e2d847944cee35d4e6a6fab0bb14188f8407e1b9df6477  skydrop-4.1.0-linux.tar.gz
-f77d1dbb5d16f0b0f3290da2ea3b770fb558f5ab754e387d78a1eed5da794d98  skydrop_4.1.0_all.deb
-ebe6bd2a77bc63827c43d20b81f4d3579a471fbe62ced8d8031ff98659c0942b  skydrop-4.1.0-macos.zip
-7f8cf16314742d927cd07721a3a8afdbb56e420ba402cfae12f2d28c68f01e06  skydrop-4.1.0-windows.zip
-02e927bef13ffc0d3e92cacafdeadcf24011e22b2f589b36ad0ab2c09b876265  skydrop-4.1.0-windows.exe
-480896c30dff7c89c003a70b1fedbeaee592f4fb13cc57c590c5ecbb92359f0c  skydrop-4.1.0-screenshots.zip
+4bcb34c13017d9f416ede94cd2f9d01705ea7246cb462582b9862b40d4249336  skydrop-4.1.1-linux.tar.gz
+991fdb14f69df468b0a0456fba33979e2ae0995fdff5fb87bfbd9b752a095f5f  skydrop_4.1.1_all.deb
+b0ca9a6f637329d1be2ae996077846ecb3c4400949337e9283b31a1ba6a21b52  skydrop-4.1.1-macos.zip
+bddebef623e249c54bc0ed457aa9c8636f4c035dde31da80fd4f3e57579d2010  skydrop-4.1.1-windows.zip
+4161cd7f3ce70014b9f5a0c7ca8c64592a73deac4bfb507be91a1b68cb337389  skydrop-4.1.1-screenshots.zip
