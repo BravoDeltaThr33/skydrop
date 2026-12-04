@@ -268,6 +268,55 @@ def office_script(m, v):
     return "Hazardous weather outlook", [afd[:3000]] if afd else ["No weather radio script is available right now."]
 
 
-SCRIPTS = {"now": now_script, "hourly": hourly_script, "daily": daily_script, "radar": radar_script,
+def _spoken(kind, txt, imperial=True):
+    """A value as the map writes it (68°, ≥90°, 40%, .25), in words."""
+    more = " or more" if txt.startswith("≥") else " or less" if txt.startswith("≤") else ""
+    t = txt.lstrip("≤≥")
+    if kind == "temp":
+        return t.replace("°", " degrees") + more
+    if t.endswith("%"):
+        return t[:-1] + " percent"
+    if t.startswith("."):
+        t = "0" + t
+    unit = {"qpf": ("inches", "millimeters"), "snow": ("inches", "centimeters"), "ice": ("inches", "millimeters"),
+            "wind": ("miles an hour", "kilometers an hour")}.get(kind)
+    return f"{t} {unit[0] if imperial else unit[1]}" if unit else t
+
+
+def maps_script(m, v):
+    """The forecast map on screen: what and when, home, the towns on it and its range."""
+    from . import maps as MP
+    from . import ndfd
+    from .mapscreen import value_words, when_text
+    st = getattr(v, "maps_state", None) or {}
+    res = st.get("_res")
+    if res is None:
+        return "Forecast map", ["The forecast map is still being drawn."]
+    F = v.fmt
+    spec = res.spec
+    el = spec.element
+    kind = MP.kind_of(el)
+    meta = getattr(getattr(v, "maps", None), "meta", None)
+    out = [f"{ndfd.ELEMENT[el][3]}, {when_text(F, el, spec.vt, meta, 'title').replace(' · ', ', ')}."]
+    cat = kind in ndfd.CATEGORICAL
+    if res.home_value is not None:
+        words = value_words(el, res.home_value, F.imp) if cat else \
+            _spoken(kind, MP.value_text(kind, res.home_value, F.imp), F.imp)
+        out.append(f"At {spec.home_name}, {words}.")
+    towns = [(name, txt) for _x, _y, txt, name in res.labels if txt]
+    if towns:
+        out.append("Around the map: " + ", ".join(f"{name} {_spoken(kind, txt, F.imp)}" for name, txt in towns[:12])
+                   + ".")
+    if res.field is not None and res.field.range and not cat:
+        lo, hi = res.field.range
+        out.append(f"Across the map, from {_spoken(kind, MP.value_text(kind, lo, F.imp), F.imp)} to "
+                   f"{_spoken(kind, MP.value_text(kind, hi, F.imp), F.imp)}.")
+    elif cat and res.field is not None and res.field.names:
+        names = sorted({MP.cat_name(kind, n) for n in res.field.names.values()})
+        out.append("On the map: " + ", ".join(names[:8]) + ".")
+    return "Forecast map", out
+
+
+SCRIPTS = {"now": now_script, "hourly": hourly_script, "daily": daily_script, "maps": maps_script, "radar": radar_script,
            "stations": stations_script, "alerts": alerts_script, "air": air_script, "sky": sky_script,
            "office": office_script}

@@ -314,6 +314,30 @@ FIELDS = [
      "q (quit) and s (read aloud) work from the other screens."),
     ("card", "keys", "Radar keys", None, "Every radar action and its key: enter sets your own, x clears it, u puts "
                                         "the layout's back."),
+    ("sec", "Maps"),
+    ("fld", "maps_element", "First map", "choice:high,low,temp,feels,dewpoint,chance,amount,snow,ice,weather,clouds,"
+                                         "wind,gusts,humidity,hazards,severe",
+     "What the Maps screen (M) shows: the high or low, the hourly temperature, feels like, dew point, the chance "
+     "of rain or snow and how much, snow, ice, the weather, clouds, wind and gusts, humidity, hazards or the "
+     "severe storm outlook. m and M (or the arrows up and down) change it on the screen."),
+    ("fld", "maps_span", "Map width", "choice:60,120,240,450,900,1800,3100",
+     "Miles across the forecast map: 120 is Local, 450 Region and 3100 the whole country. + and - (or the "
+     "wheel) change it on the Maps screen."),
+    ("fld", "maps_values", "Values", ONOFF, "The forecast's number at each town on the map, and at home."),
+    ("fld", "maps_isotherms", "Isotherms", ONOFF,
+     "Lines every 5 degrees on temperature maps, numbered at the map's edge (where the terminal draws pictures)."),
+    ("fld", "maps_counties", "Counties", ONOFF, "County lines on the map."),
+    ("fld", "maps_roads", "Roads", ONOFF, "Interstates and highways, on maps up to 600 miles across."),
+    ("fld", "maps_barbs", "Wind barbs", ONOFF,
+     "NWS's wind barbs at the map's time (where the terminal draws pictures): the barbs point the way the wind "
+     "blows from, each long line 10 knots."),
+    ("fld", "maps_hazards", "Hazards", ONOFF,
+     "The watches, warnings and advisories in force at the map's time, outlined in NWS's colors."),
+    ("fld", "maps_hover", "Hover readout", ONOFF, "Read the forecast under the mouse pointer (the Under the mouse card)."),
+    ("fld", "maps_rolled", "Rolled up", "mapsections",
+     "The sidebar cards rolled up into their title bars, separated by commas: map, area, home (At home), "
+     "layers, mouse (Under the mouse), source. On the Maps screen a click on a card's title bar rolls it up or "
+     "down again."),
     ("sec", "Station feed"),
     ("fld", "station_radius", "Radius", "int:1:100", "Miles around the ZIP code to gather stations from."),
     ("fld", "station_max", "Max stations", "int:5:120", "Most NWS stations to poll for live observations."),
@@ -443,6 +467,8 @@ SECTION_HELP = {
     "Radar": "Everything about the Radar screen, in groups: the site and products, the map, the panes, the "
              "timeline, layers, warnings, placefiles, markers, color tables, units, hover text, the toolbox, the "
              "GPS, times and keys.",
+    "Maps": "The Maps screen (M), NWS's forecast maps: the map it opens on, how wide, its layers, the readout "
+            "under the mouse, and the sidebar cards rolled up.",
     "Station feed": "How far around the ZIP code live stations are gathered from, and how many.",
     "Voice and sound": "The speech engine, Piper voice and speaking rate, the audio player, and narration for "
                        "Local on the 8s.",
@@ -483,6 +509,7 @@ DISPLAY_KEYS = {"theme", "graphics", "block_art", "color_mode", "mouse", "backgr
 RADAR_KEYS = {"radar_source", "radar_site", "radar_product", "radar_panes", "radar_smooth", "radar_cells",
               "radar_labels", "radar_stations", "radar_warnings", "radar_layer", "radar_span", "radar_archive",
               "radar_archive_time", "radar_tracks_past", "radar_tracks_fcst", "radar_rotate"}
+MAPS_KEYS = {"maps_element", "maps_span"}
 PLACE_RE = re.compile(r"[^\W\d_][\w .'-]*(,\s*[^\W\d_][\w .'-]*){0,2}")  # any alphabet: Zürich, Montréal
 BUTTON_ROWS = [("test_alarm",), ("voice_dl", "voice_test"), ("restore",), ("save", "test", "revert")]
 # keyboard shortcuts for the buttons (shown on them), and the keys that also work
@@ -595,7 +622,7 @@ def parse_field(item, raw):
     if typ.startswith("choice:"):
         choices = typ.split(":", 1)[1].split(",")
         val = raw if raw in choices else choices[0]
-        if key in ("radar_span", "radar_step", "radar_panes", "radar_min_dbz", "radar_opacity", "gps_baud"):
+        if key in ("radar_span", "radar_step", "radar_panes", "radar_min_dbz", "radar_opacity", "gps_baud", "maps_span"):
             return int(val), None
         return val, None
     if typ.startswith("pick:"):
@@ -623,6 +650,14 @@ def parse_field(item, raw):
     if typ == "sections":
         ids = [x.strip().lower() for x in re.split(r"[,\s]+", raw) if x.strip()]
         known = [sid for sid, _t in ui.RADAR_SECTIONS]
+        bad = [x for x in ids if x not in known]
+        if bad:
+            return None, f"{label}: {bad[0]} isn't one of the cards ({', '.join(known)})."
+        return ",".join(sid for sid in known if sid in ids), None
+    if typ == "mapsections":
+        from .mapscreen import SECTIONS
+        ids = [x.strip().lower() for x in re.split(r"[,\s]+", raw) if x.strip()]
+        known = [sid for sid, _t in SECTIONS]
         bad = [x for x in ids if x not in known]
         if bad:
             return None, f"{label}: {bad[0]} isn't one of the cards ({', '.join(known)})."
@@ -683,7 +718,8 @@ UNITS = {"radar_opacity": "%", "radar_min_dbz": " dBZ", "radar_span": " mi acros
          "station_radius": " mi", "station_max": " stations", "local8s_seconds": " s a page",
          "ticker_area": " mi", "radar_loop_min": " min", "radar_loop_delay": " ms", "radar_rotate": "°",
          "radar_site_span": " mi across", "radar_hover_wrap": " characters", "alarm_radius": " mi",
-         "radar_split": "%", "radar_split_y": "%", "gps_baud": " baud", "radar_loop_speed": " min/s"}
+         "radar_split": "%", "radar_split_y": "%", "gps_baud": " baud", "radar_loop_speed": " min/s",
+         "maps_span": " mi across"}
 
 
 def with_unit(key, val):
@@ -1619,11 +1655,17 @@ class Settings:
             store.forget_all()
             app.sel.update({"hourly": 0, "daily": 0, "stations": 0})
             app.radar_state.update({"lat": None, "lon": None})
+            app.maps_state.update({"lat": None, "lon": None, "hover": None})
         store.http.clear()
         if app.radar is not None:
             app.radar.invalidate()
+        if getattr(app, "maps", None) is not None:
+            app.maps.invalidate()
         if changed & RADAR_KEYS:
             app.radar_from_cfg()
+        if changed & MAPS_KEYS:
+            from .mapscreen import from_cfg
+            from_cfg(app.maps_state, cfg)
         watch_msg = ""
         if "background_watch" in changed and store.persist_enabled:
             from . import watch

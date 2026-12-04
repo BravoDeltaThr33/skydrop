@@ -508,7 +508,9 @@ class TestScrollBar(unittest.TestCase):
 
     def test_motion_on_while_dragging(self):
         src = Path(os.path.join(os.path.dirname(SC.__file__), "app.py")).read_text(encoding="utf-8")
-        self.assertIn('set_motion((on_radar and on(self.cfg, "radar_hover")) or self.sb_drag is not None)', src)
+        call = src.split("self.term.set_motion(", 1)[1].split("\n            wait", 1)[0]
+        self.assertIn('(on_radar and on(self.cfg, "radar_hover"))', call)
+        self.assertIn("self.sb_drag is not None)", call)          # 4.1.0: the Maps screen's hover too
 
     def test_draw_body_draws_it(self):
         src = Path(os.path.join(os.path.dirname(SC.__file__), "app.py")).read_text(encoding="utf-8")

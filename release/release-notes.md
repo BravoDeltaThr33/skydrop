@@ -1,15 +1,15 @@
-skydrop's **Radar screen becomes a full radar workstation**: Level 2 data, the airport radars, an archive back to the 1990s, a map that turns and redraws in about a second, up to four panes with their own settings, a toolbox of cards that roll up, and cards for radars, layers, alerts, placefiles, markers, color tables and keys.
+skydrop 4.1.0 adds a **Maps screen**: the National Weather Service's forecast maps for your area, a week ahead. Since 3.18.0, skydrop's **Radar screen has become a full radar workstation**: Level 2 data, the airport radars, an archive back to the 1990s, a map that turns and redraws in about a second, up to four panes with their own settings, a toolbox of cards that roll up, and cards for radars, layers, alerts, placefiles, markers, color tables and keys.
 
 ## Downloads
 
 | System | File | Install |
 |---|---|---|
-| Debian, Ubuntu, Mint | `skydrop_4.0.4_all.deb` | `sudo apt install ./skydrop_4.0.4_all.deb` |
-| Any Linux | `skydrop-4.0.4-linux.tar.gz` | `tar xzf skydrop-4.0.4-linux.tar.gz && cd skydrop-4.0.4 && ./install.sh` |
-| macOS | `skydrop-4.0.4-macos.zip` | unzip, then `cd ~/Downloads/skydrop-4.0.4-macos && bash install.sh` |
-| Windows 10 and 11: the app | `skydrop-4.0.4-windows.exe` | download it and double-click it; nothing to install |
-| Windows 10 and 11: in a terminal | `skydrop-4.0.4-windows.zip` | Extract All, then double-click `install.cmd` |
-| Screenshots | `skydrop-4.0.4-screenshots.zip` | every screen, theme, CRT phosphor and drawing mode, sextants included |
+| Debian, Ubuntu, Mint | `skydrop_4.1.0_all.deb` | `sudo apt install ./skydrop_4.1.0_all.deb` |
+| Any Linux | `skydrop-4.1.0-linux.tar.gz` | `tar xzf skydrop-4.1.0-linux.tar.gz && cd skydrop-4.1.0 && ./install.sh` |
+| macOS | `skydrop-4.1.0-macos.zip` | unzip, then `cd ~/Downloads/skydrop-4.1.0-macos && bash install.sh` |
+| Windows 10 and 11: the app | `skydrop-4.1.0-windows.exe` | download it and double-click it; nothing to install |
+| Windows 10 and 11: in a terminal | `skydrop-4.1.0-windows.zip` | Extract All, then double-click `install.cmd` |
+| Screenshots | `skydrop-4.1.0-screenshots.zip` | every screen, theme, CRT phosphor and drawing mode, sextants included |
 
 `SHA256SUMS.txt` has the checksums. skydrop starts with the weather for Dallas,
 TX (75201); press `z` to set your own ZIP code. No account or API key is needed.
@@ -20,6 +20,13 @@ time Windows SmartScreen may say it protected your PC: choose **More info**, the
 
 ## What's new
 
+* **Maps** (`M`): NWS's forecast maps from digital.weather.gov, centered on
+  your ZIP code: highs and lows, the hourly temperature, feels like, rain and
+  snow chances and amounts, ice, the weather, clouds, wind and gusts, dew
+  point, humidity, hazards and the severe outlook, at every forecast time out
+  to about a week. Each town has its number; isotherms, counties, roads, wind
+  barbs and hazards can go over the map; your home's forecast runs down the
+  side, the same numbers as the 10-Day screen. `skydrop --maps` prints it.
 * **Level 2**: the radar's whole scan (REF, VEL, SW, ZDR, PHI, RHO, CFP) at
   every tilt, live or from the archive. Level 3 stays the default.
 * **TDWR airport radars**, more Level 3 products (spectrum width, legacy
