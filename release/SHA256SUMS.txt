@@ -2,4 +2,5 @@
 991fdb14f69df468b0a0456fba33979e2ae0995fdff5fb87bfbd9b752a095f5f  skydrop_4.1.1_all.deb
 b0ca9a6f637329d1be2ae996077846ecb3c4400949337e9283b31a1ba6a21b52  skydrop-4.1.1-macos.zip
 bddebef623e249c54bc0ed457aa9c8636f4c035dde31da80fd4f3e57579d2010  skydrop-4.1.1-windows.zip
+6c66b392654524c7134355978e8a258baced1d039bea7b49e51b4b3e36622e39  skydrop-4.1.1-windows.exe
 4161cd7f3ce70014b9f5a0c7ca8c64592a73deac4bfb507be91a1b68cb337389  skydrop-4.1.1-screenshots.zip
