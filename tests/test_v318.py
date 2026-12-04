@@ -33,7 +33,7 @@ from skydrop import VERSION, cli, gfx, icons, ui, window  # noqa: E402
 from skydrop import crt as C  # noqa: E402
 from skydrop import sources as S  # noqa: E402
 from skydrop import term as TM  # noqa: E402
-from skydrop.app import App  # noqa: E402
+from skydrop.app import SCREENS, App  # noqa: E402
 from skydrop.canvas import PIXEL_MODES, Canvas, ImageRegistry, Renderer  # noqa: E402
 from skydrop.config import DEFAULTS  # noqa: E402
 from skydrop.fmt import Fmt  # noqa: E402
@@ -589,16 +589,19 @@ def run_in_window(cfg, start, keys=(), settle=1.0, size=(110, 40)):
     return text, result
 
 
+SKY = [s[0] for s in SCREENS].index("sky")          # Sky & Almanac (the Maps tab moved it along in 4.1.0)
+
+
 class TestAppInTheWindow(unittest.TestCase):
     def tearDown(self):
         C.METER.update(blocks=True, ascii=False, style="led")
 
     def test_moon_in_sextants_then_halves(self):
-        text, result = run_in_window(offline_cfg(graphics="blocks"), 7)           # Sky & Almanac
+        text, result = run_in_window(offline_cfg(graphics="blocks"), SKY)
         self.assertEqual(result.get("rc"), 0)
         self.assertTrue(any(ord(ch) in SEXTANT_RANGE for ch in text))
         self.assertIn("Tonight's moon", text)
-        text, _ = run_in_window(offline_cfg(graphics="blocks", block_art="halves"), 7)
+        text, _ = run_in_window(offline_cfg(graphics="blocks", block_art="halves"), SKY)
         self.assertIn("Tonight's moon", text)
         self.assertTrue("▀" in text or "▄" in text)
         moon_rows = text.splitlines()[2:14]
@@ -612,7 +615,7 @@ class TestAppInTheWindow(unittest.TestCase):
 
     def test_crt_keeps_halves(self):
         text, _ = run_in_window(offline_cfg(graphics="blocks", crt=True, crt_levels={"blacks": 0, "power": 0,
-                                                                                    "post": 0}), 7)
+                                                                                    "post": 0}), SKY)
         self.assertIn("moon", text)
         self.assertFalse(any(0x1FB00 <= ord(ch) <= 0x1FB3B and ch not in ("\U0001FB13", "\U0001FB03")
                              for ch in text))

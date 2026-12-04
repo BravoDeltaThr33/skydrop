@@ -1,5 +1,43 @@
 # Changelog
 
+## 4.1.0
+
+A new **Maps** screen (key `M`): the National Weather Service's forecast maps
+for your area, from digital.weather.gov.
+
+* **What to map**: the high and the low, the hourly temperature, feels like,
+  the chance of rain or snow and how much, snow, ice, the weather, clouds, wind
+  and gusts, dew point, humidity, hazards and the severe storm outlook, at
+  every time NWS forecasts, out to about a week. `m` and `M` (or ↑ ↓) change
+  what's mapped, ← → step through the times (with Shift, a day) and space plays
+  them.
+* **The map** starts on your ZIP code, 450 miles across. `+` and `-` (or the
+  wheel) zoom from 60 miles to the whole country, a drag moves it, a
+  right-click centers it and `c` brings it home. Each town carries its forecast
+  number, and temperature maps have isotherms every 5 degrees. Counties, roads,
+  NWS's wind barbs and the hazards in force can go over it (`n` `i` `o` `b`
+  `w`). Alaska, Hawaii, Puerto Rico and Guam have maps of their own.
+* **Beside the map**: your home's forecast through the coming days (a day
+  10°F or more colder than the one before is flagged), the forecast under the
+  mouse pointer, and when NWS issued the map. The cards roll up like the Radar
+  toolbox's.
+* **The numbers** are read back from the map's colors and match NWS's own
+  point forecast from the same database. Your home's numbers come from your NWS
+  office's forecast (api.weather.gov), the same as the 10-Day screen's highs
+  and lows. NWS's national map rounds temperatures to whole degrees Celsius, so
+  a town's number on the map can be a degree or two off its NWS point forecast.
+* It draws in pictures (kitty, Ghostty, sixel, iTerm2), in sextants or half
+  blocks and in plain ASCII, in every theme.
+* **Settings > Maps**: the first map, how wide, the layers, the readout under
+  the mouse and the cards rolled up. Settings > Data sources lists the NWS
+  forecast maps, to turn them off.
+* **Command line**: `skydrop --maps` prints the map in characters with the
+  forecast at home, `skydrop --speak maps` reads it aloud, and
+  `skydrop --screen M` starts on it. `s` on the screen reads the map: home,
+  the towns and the range across it.
+* The tab bar has the new **M Maps** tab between 10-Day and Radar; the number
+  keys are as they were.
+
 ## 4.0.4
 
 Every chart, map and panel says how to read it: no series without its scale,

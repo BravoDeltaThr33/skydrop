@@ -1738,6 +1738,25 @@ def check_connections(cfg, lat, lon, usage=None):
                                                             "elems": "maxt", "meta": "name"})
         return f"works: {len(j.get('meta') or [])} climate stations nearby"
 
+    def ndfd_maps():
+        from . import gfx, ndfd
+        from .radar import merc
+        if not gfx.HAVE_PIL:
+            return "skipped (the maps need Pillow)"
+        region = ndfd.region_at(lat, lon)
+        if region is None:
+            return "skipped (the location isn't on an NWS forecast grid)"
+        src = ndfd.Source(http)
+        times = src.times(cfg, "maxt", region)
+        if not times:
+            raise ApiError(0, "listed no forecast times for highs")
+        x, y = merc(lat, lon)
+        h = 15000.0
+        img = src.picture(cfg, src.map_url(cfg, "maxt", region, times[0][0], (x - h, y - h, x + h, y + h), 17, 17))
+        f = ndfd.Field("temp", img, src.table(cfg, "maxt", region))
+        v = f.at(8, 8)
+        return f"works: {len(times)} days of highs" + (f", {v:.0f}°F here first" if isinstance(v, (int, float)) else "")
+
     def tiger():
         j = http.get_json(f"{S.url(cfg, 'tigerweb')}/arcgis/rest/services/TIGERweb/tigerWMS_Current/MapServer?f=json")
         return f"works: {len(j.get('layers') or [])} map layers available"
@@ -1790,6 +1809,7 @@ def check_connections(cfg, lat, lon, usage=None):
     probe("NWS radar products", "tgftp", tgftp)
     probe("NOAA radar mosaic", "noaa_radar", radar)
     probe("ACIS almanac", "acis", acis)
+    probe("NWS forecast maps", "ndfd", ndfd_maps)
     probe("TIGERweb maps", "tigerweb", tiger)
     probe("Zippopotam.us", "zippopotam", zipp)
     probe("RainViewer", "rainviewer", rv)

@@ -30,10 +30,10 @@ from gfxharness import GfxTerm  # noqa: E402
 from harness import run_app  # noqa: E402
 from skydrop import icons  # noqa: E402
 
-SCREENS = [("1", "now", "Now"), ("2", "hourly", "Hourly"), ("3", "ten-day", "10-Day"), ("4", "radar", "Radar"),
-           ("5", "stations", "Stations"), ("6", "alerts", "Alerts"), ("7", "air", "Air & UV"),
+SCREENS = [("1", "now", "Now"), ("2", "hourly", "Hourly"), ("3", "ten-day", "10-Day"), ("M", "maps", "Maps"),
+           ("4", "radar", "Radar"), ("5", "stations", "Stations"), ("6", "alerts", "Alerts"), ("7", "air", "Air & UV"),
            ("8", "sky", "Sky & Almanac"), ("9", "nws-radio", "NWS & Radio"), ("0", "settings", "Settings")]
-WAIT = {"4": 9.0, "3": 3.0, "8": 3.0, "5": 5.0}  # seconds a screen gets before its picture is taken
+WAIT = {"4": 9.0, "M": 9.0, "3": 3.0, "8": 3.0, "5": 5.0}  # seconds a screen gets before its picture is taken
 # (5: the selected station's whole day of reports, about a megabyte, is fetched when it opens)
 
 
@@ -220,9 +220,13 @@ def main():
                 press("4")
                 snap("mode-sextants-radar", "Sextants: the radar", WAIT["4"])
                 press("1")
+                press("M")
+                snap("mode-sextants-maps", "Sextants: the forecast maps", WAIT["M"])
+                press("1")
 
+    # the forecast maps 240 miles across: the default 450 reaches well into the next states
     base = {"graphics": "kitty", "zip": args.zip, "location_name": "", "refresh_seconds": 3600,
-            "sources": {"owm": {"enabled": False}}}
+            "maps_span": 240, "sources": {"owm": {"enabled": False}}}
     app, _term, errors = run_app(base, cols, rows, script, home=home, shots_dir=args.out,
                                  term=GfxTerm(cols, rows, "kitty", cell=(9, 18)), wait_data=40)
     failed = app.store.errors()

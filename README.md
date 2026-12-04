@@ -19,9 +19,13 @@ National Weather Service and other free, open sources cover everything.
 
 ## Features
 
-* **Nine screens**: now, 48 hours, 10 days, radar, a live station feed, alerts,
-  air quality and UV, sky and almanac, and your NWS office's discussions and
-  weather radio script.
+* **Ten screens**: now, 48 hours, 10 days, forecast maps, radar, a live station
+  feed, alerts, air quality and UV, sky and almanac, and your NWS office's
+  discussions and weather radio script.
+* **Forecast maps**: the National Weather Service's own forecast for the week
+  as a map of your area (or the whole country): highs and lows, rain, snow and
+  ice, the weather, clouds, wind, humidity, hazards and the severe outlook,
+  with each town's number.
 * **Radar**: one NEXRAD or TDWR radar at full resolution, every Level 3
   product and Level 2's own scans, up to four linked panes, a map that turns,
   the archive back to the 1990s, storm tracks, every warning with its text,
@@ -66,12 +70,12 @@ comes with Windows 11 and is in the Microsoft Store for Windows 10. On a Mac,
 ## Install
 
 Download your system's file from the [release](release) folder (version
-4.0.4). Running an installer again upgrades skydrop and keeps your settings.
+4.1.0). Running an installer again upgrades skydrop and keeps your settings.
 
 ### Debian, Ubuntu and Mint: the .deb
 
 ```bash
-cd ~/Downloads && sudo apt install ./skydrop_4.0.4_all.deb && skydrop --version
+cd ~/Downloads && sudo apt install ./skydrop_4.1.0_all.deb && skydrop --version
 ```
 
 apt adds Pillow, the DejaVu fonts, espeak-ng, an audio player and desktop
@@ -82,7 +86,7 @@ voice. Upgrade with a newer .deb; remove with `sudo apt remove skydrop`.
 ### Any Linux: the installer archive
 
 ```bash
-cd ~/Downloads && tar xzf skydrop-4.0.4-linux.tar.gz && cd skydrop-4.0.4 && ./install.sh && skydrop --version
+cd ~/Downloads && tar xzf skydrop-4.1.0-linux.tar.gz && cd skydrop-4.1.0 && ./install.sh && skydrop --version
 ```
 
 It installs in your home folder (only optional system packages need root): a
@@ -102,11 +106,11 @@ your PATH wins.
 
 ### macOS
 
-Unzip `skydrop-4.0.4-macos.zip` (double-click it if your browser hasn't), then
+Unzip `skydrop-4.1.0-macos.zip` (double-click it if your browser hasn't), then
 in Terminal:
 
 ```bash
-cd ~/Downloads/skydrop-4.0.4-macos && bash install.sh && ~/.local/bin/skydrop --version
+cd ~/Downloads/skydrop-4.1.0-macos && bash install.sh && ~/.local/bin/skydrop --version
 ```
 
 It installs as on Linux, in `~/.local/share/skydrop`, with the command in
@@ -115,13 +119,13 @@ the backup voice and notifications use `afplay`, `say` and Notification Center.
 
 ### Windows: the app
 
-1. Download `skydrop-4.0.4-windows.exe` and put it anywhere: your Desktop,
+1. Download `skydrop-4.1.0-windows.exe` and put it anywhere: your Desktop,
    Documents or a folder of its own.
 2. Double-click it. The app isn't signed with a paid certificate, so
    SmartScreen may say it protected your PC (choose **More info**, then **Run
    anyway**), and some antivirus programs distrust any unsigned PyInstaller
    program (use the installer below instead). To check the file,
-   `certutil -hashfile skydrop-4.0.4-windows.exe SHA256` should print the
+   `certutil -hashfile skydrop-4.1.0-windows.exe SHA256` should print the
    number in `SHA256SUMS.txt`.
 
 It draws skydrop as Ghostty does on Linux (JetBrains Mono, every picture, the
@@ -131,12 +135,12 @@ temporary folder for a second or two (removed when it closes); the window
 reopens at the size and place you left it. Settings > Display sets its font
 (JetBrains Mono or DejaVu Sans Mono) and size; its keys are under [Keys](#keys).
 The one-shot flags work from a Command Prompt or PowerShell
-(`skydrop-4.0.4-windows.exe --now`), but the prompt comes back before the
+(`skydrop-4.1.0-windows.exe --now`), but the prompt comes back before the
 output.
 
 ### Windows: the installer (the terminal version)
 
-1. Download `skydrop-4.0.4-windows.zip`, right-click it and choose **Extract
+1. Download `skydrop-4.1.0-windows.zip`, right-click it and choose **Extract
    All**.
 2. Double-click **install.cmd** in the extracted folder. If SmartScreen stops
    it, choose **More info**, then **Run anyway** (it's a plain script you can
@@ -198,6 +202,7 @@ terminal adds a sidebar with radar, stations, almanac and more.
 | 1 | Now | the big temperature and icon; wind (with an arrow), humidity, pressure and its trend, visibility, clouds, UV; the NWS forecast; a 12-hour chart of temperature, humidity on its own 0 to 100% scale at the right, and the chance of precipitation, colored by type; the nearest official station beside the model |
 | 2 | Hourly | a 48-hour chart (temperature and feels-like on the left scale, the chance of precipitation on a 0 to 100% scale at the right, each hour's amount, the wettest hour's tagged) over a scrolling table: temperature, feels-like, precipitation chance and amount, wind, gusts, humidity, dew point, clouds, UV, thunder chance, wet-bulb globe temperature, pressure, visibility; the hour's details, highlights and the best times to be outside |
 | 3 | 10-Day | icons, temperature range bars and NWS HeatRisk, the outlook at a glance, a highs-and-lows chart, and each day's NWS text and hours |
+| M | Maps | NWS forecast maps (digital.weather.gov) of 16 kinds, from the highs to the hazards, at every forecast time for about a week; each town's number, isotherms, counties, roads, wind barbs and hazards to lay over them; your home's forecast through the days beside the map, and the forecast under the mouse. Alaska, Hawaii, Puerto Rico and Guam have maps of their own |
 | 4 | Radar | single-site NEXRAD or the national mosaic; see [The radar](#the-radar) |
 | 5 | Stations | live readings from every station in and around your ZIP code (airport ASOS/AWOS, citizen CWOP, state road sensors, co-op, river and soil networks): a map, each one's last 24 hours, the newest reports |
 | 6 | Alerts | each watch, warning and advisory as What, Where, When, Impacts and What to do; a TV-style map of your state, each county colored by its most serious alert, with a key, the bigger cities and your location (or the regional radar with warning outlines); nearby storm-based warnings, SPC watches and storm reports; the SPC severe and WPC excessive-rain outlooks for your point, the storm risk scale and the Hazardous Weather Outlook |
@@ -209,8 +214,9 @@ terminal adds a sidebar with radar, stations, almanac and more.
 
 ### The Settings screen
 
-Its sections (Location, Display, Tornado alarm, Warnings crawl, Radar, Station
-feed, Voice and sound, OpenWeather, National Weather Service, Data sources)
+Its sections (Location, Display, Tornado alarm, Warnings crawl, Radar, Maps,
+Station feed, Voice and sound, OpenWeather, National Weather Service, Data
+sources)
 start closed, each title counting its settings and unsaved changes; Radar's
 are in 15 groups that open the same way, and its lists (radars, layers,
 placefiles, markers, colors, keys) open as cards. *Save and refresh*, *Test
@@ -352,7 +358,7 @@ checks its own tables of what each terminal draws, and picks a mode:
 
 | Mode | Terminals | What you get |
 |------|-----------|--------------|
-| kitty | kitty, Ghostty, WezTerm, Konsole, skydrop's own window | true pixels: the radar, shaded icons, the big temperature and AQI, the county map, smooth charts, a lifelike moon |
+| kitty | kitty, Ghostty, WezTerm, Konsole, skydrop's own window | true pixels: the radar, the forecast maps, shaded icons, the big temperature and AQI, the county map, smooth charts, a lifelike moon |
 | iterm | iTerm2 | the same pictures as iTerm2 inline images (WezTerm shows these too) |
 | sixel | Windows Terminal 1.22+, foot, mlterm, xterm (`xterm -ti vt340`), Contour, recent VTE builds | the same pictures as sixel images (up to 255 colors each, no CRT glass) |
 | blocks | Tilix, GNOME Terminal, Xfce Terminal, Terminator, Alacritty, macOS Terminal, xterm, the Windows console, tmux and anything else with Unicode | pictures in colored block characters, and braille and block charts: six pixels per cell (sextants) where the terminal draws them itself (VTE 0.60+, Alacritty 0.13.2+, Konsole 23.08+, kitty, Ghostty, WezTerm, foot), close to the kitty look; two (half blocks) elsewhere and in tmux, with line-art icons and block digits |
@@ -558,8 +564,8 @@ software, the heaviest case.
 
 ## Read aloud
 
-Press `s` on any screen with a forecast (Now, Hourly, 10-Day, Radar, Stations,
-Alerts, Air, Sky, NWS & Radio and every page of Local on the 8s). The sentence
+Press `s` on any screen with a forecast (Now, Hourly, 10-Day, Maps, Radar,
+Stations, Alerts, Air, Sky, NWS & Radio and every page of Local on the 8s). The sentence
 being read is highlighted at the bottom; `[` and `]` go back and forward a
 sentence, and `s` or Esc stops. `skydrop --speak` reads current conditions,
 `skydrop --speak daily` the forecast.
@@ -575,8 +581,8 @@ Windows' own player on Windows.
 
 | Keys | What they do |
 |------|--------------|
-| 1-9, 0 | jump to a screen (0 is Settings) |
-| Tab, ← → | next or previous screen (arrows pan the map on Radar) |
+| 1-9, 0, M | jump to a screen (0 is Settings, M the forecast maps) |
+| Tab, ← → | next or previous screen (arrows pan the map on Radar and step through the times on Maps) |
 | ↑ ↓, j k | move the selection or scroll |
 | PgUp PgDn, g G | page, top, bottom |
 | J K | scroll the detail pane or sidebar |
@@ -590,6 +596,7 @@ Windows' own player on Windows.
 | q | quit |
 | any key | acknowledges a tornado alarm |
 | Radar | `p` `P` product, `e` `E` elevation, `n` `N` radar site, `H` home radar, `S` radar list, `m` site radar or mosaic, `v` panes, `V` next pane, `+` `-` zoom, arrows pan, `(` `)` turn, `^` north up, `c` center on home, `C` crosshair, space `,` `.` `<` `>` loop, `A` archive (`{` `}` an hour), `O` open a file, `x` inspect, `X` copy the place, `a` storm tracks, `o` smoothing, `l` `t` `w` cities, temperatures, warnings, `d` range rings, `D` radar sites, `M` markers, `@` add one, `F` placefiles, `Y` layers, `W` alerts, `G` follow the GPS, `y` mosaic layer, `b` map background, `i` the radar guide. Settings > Radar > Keys switches to WASD (W A S D pan, Q E turn, `=` `-` zoom, `[` `]` tilt, `` ` `` and 1-0 Level 3 products, F1-F7 Level 2, ← → step, `m` adds a marker, `z` background; Tab changes screens) or sets your own key for any of them |
+| Maps | `m` `M` or ↑ ↓ what to map, ← → the time (Shift a day), Home End the first and last, space plays them, `+` `-` zoom, `c` back home, `n` values, `i` isotherms, `o` counties, `b` wind barbs, `w` hazards (on Radar, where `M` is markers, Tab or a click on the tab gets you here) |
 | Stations | `f` filter, `o` sort, `+` `-` radius, Enter uses the selected station for current conditions |
 | Settings | ↑ ↓ move, Enter or → on a section's title opens it, Enter or ← closes it, Esc leaves the section you're in, `+` `-` open or close them all, PgUp PgDn previous and next section, Home End first and last, `/` find a setting by name (it opens its section), ← → change a choice, switch or number, Enter edits or toggles, `S` or Ctrl-S save, `T` test connections, `D` `D` discard changes, `R` restore deleted sources, `A` test the tornado alarm, `x` delete a data source, `e` edit its address, `v` show keys |
 | Window | in skydrop's own window: F11 or Alt+Enter full screen, Ctrl+= Ctrl+- font size, Ctrl+0 the size in Settings, drag to select (Shift+drag while skydrop has the mouse), Ctrl+Shift+C or a right-click copies, Ctrl+V or Shift+Insert pastes |
@@ -601,7 +608,9 @@ the scroll bar of Hourly's table. On Radar, click the toolbox buttons (or a
 card's title to roll it up), click the map to inspect a point, drag to pan,
 scroll or double-click to zoom (a right double-click zooms out), right-drag to
 turn, middle-click for the nearest NEXRAD, drag a pane divider, and click a
-warning in the sidebar to go to it.
+warning in the sidebar to go to it. On Maps, point at the map to read the
+forecast there, drag it, scroll to zoom, right-click to center it, and click
+the time strip, a chip or a card's title.
 
 ## Data sources
 
@@ -614,6 +623,7 @@ key.
 | Source | Used for | Terms |
 |--------|----------|-------|
 | National Weather Service API (api.weather.gov) | forecasts, hourly and gridpoint data, observations, alerts, office products, NOAA Weather Radio scripts, station, radar and county lists | U.S. Government, public domain |
+| NWS National Digital Forecast Database (digital.weather.gov) | the forecast maps | U.S. Government, public domain |
 | NEXRAD Level 3 on NOAA Open Data (AWS) | single-site radar: every product and tilt, with history for loops | NOAA Open Data Dissemination, public domain |
 | NEXRAD Level 2 archive and real-time feed on NOAA Open Data (AWS) | Level 2 products: every tilt at full resolution, back to the 1990s | NOAA Open Data Dissemination, public domain |
 | TDWR list (api.weather.gov) | the airport radars | U.S. Government, public domain |
@@ -640,9 +650,10 @@ Placefiles you add are fetched from the addresses you give.
 skydrop                    the full-screen app
 skydrop --window           the app in a window of its own, drawn as Ghostty draws it (skydrop.exe always is)
 skydrop --local8s          start in Local on the 8s
+skydrop --screen M         start on a screen: 1-9, 0 (Settings) or M (Maps)
 skydrop --zip 90210        another place for this run only ("City, ST" works too)
 skydrop --now              print current conditions and exit
-                            (also --hourly --daily --radar --stations --alerts --air --sky --office)
+                            (also --hourly --daily --maps --radar --stations --alerts --air --sky --office)
 skydrop --json             the merged data as JSON
 skydrop --speak [screen]   read a forecast aloud
 skydrop --test-alarm       play the tornado alarm as it will sound
@@ -679,7 +690,7 @@ skydrop --licenses         the licenses of skydrop and of the fonts and code it 
 | `%LOCALAPPDATA%\skydrop\` | the program, its private Python, voices, this README and `uninstall.cmd` |
 | `%LOCALAPPDATA%\skydrop\cache\` | cached data, radar scans, speech audio, `skydrop.log` and `watch.log` |
 | `%LOCALAPPDATA%\skydrop\bin\skydrop.cmd` | the command |
-| `skydrop-4.0.4-windows.exe`, wherever you put it | the Windows app; while it runs, it is unpacked in a temporary folder (`%TEMP%\_MEI` and some digits) |
+| `skydrop-4.1.0-windows.exe`, wherever you put it | the Windows app; while it runs, it is unpacked in a temporary folder (`%TEMP%\_MEI` and some digits) |
 | the Run key under `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion` | starts the background tornado watch when you log in (only with Watch when closed on) |
 
 ## Troubleshooting

@@ -139,6 +139,16 @@ DEFAULTS = {
     "radar_last_file": "",         # the radar file or address opened last (Open file)
     "radar_rolled": "",            # sidebar cards rolled up into their title bars: radar, product, tilt...
     "radar_preload": "on",         # at startup, fetch what the Radar screen needs (map, place names, scans)
+    "maps_element": "high",        # the Maps screen (M): what's mapped (high, low, temp, chance, amount...)
+    "maps_span": 450,              # miles across the forecast map: 120 Local, 450 Region, 3100 the country
+    "maps_values": "on",           # the forecast's numbers at the towns and at home
+    "maps_isotherms": "on",        # lines every 5 degrees on temperature maps (pictures)
+    "maps_counties": "on",         # county lines
+    "maps_roads": "off",           # interstates and highways
+    "maps_barbs": "off",           # NWS's wind barbs (pictures)
+    "maps_hazards": "off",         # watches, warnings and advisories, outlined
+    "maps_hover": "on",            # read the forecast under the mouse pointer
+    "maps_rolled": "",             # sidebar cards rolled up: map, area, home, layers, mouse, source
     "gps": "off",                  # off | gpsd | serial | windows
     "gps_host": "localhost:2947",  # gpsd's address
     "gps_device": "",              # a serial GPS: /dev/ttyUSB0, /dev/tty.usbserial..., COM3

@@ -15,6 +15,10 @@ SOURCES = [
            "7-day, hourly and gridpoint forecasts, observations, alerts, office products, "
            "NOAA Weather Radio scripts, station lists",
            "none (sends a User-Agent)", "U.S. Government work, public domain", True, "forecast"),
+    Source("ndfd", "NWS forecast maps (National Digital Forecast Database)", "https://digital.weather.gov",
+           "The Maps screen: highs, lows, temperatures, rain and snow, ice, weather, clouds, wind, humidity, "
+           "hazards and the severe outlook on NWS's 2.5 km forecast grid, up to seven days out",
+           "none (sends a User-Agent)", "U.S. Government work, public domain", True, "forecast"),
     Source("owm", "OpenWeather", "https://api.openweathermap.org",
            "One Call 4.0/3.0, current conditions, 3-hour forecast, air pollution, geocoding",
            "API key", "commercial service with a free tier", True, "forecast"),
