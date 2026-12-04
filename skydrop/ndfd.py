@@ -297,7 +297,6 @@ class Field:
         colors = rgb.getcolors(max(1, self.size[0] * self.size[1])) or []
         self.values = {}           # color -> value (or name)
         self.names = {}            # code -> name (categorical)
-        lo = hi = None
         if table:
             tmin, tmax = _extremes(table)
         else:
@@ -323,18 +322,37 @@ class Field:
         self.mask = alpha.point([0] * 41 + [255] * 215)
         self.zero = alpha.point([0] + [255] * 40 + [0] * 215) if kind in AMOUNTS else None
         self.rgb = rgb
-        # the values on the map (where there's data), for the key under it
-        if self.names or not self.values:
-            self.range = None
+        self.range = self._range()
+
+    def _range(self):
+        """The values on the map (where there's data), for the key under it."""
+        if self.names or not self.values or self.kind in CATEGORICAL:
+            return None
+        lo = hi = None
+        hist = gfx.ImageChops.multiply(self.codes, self.mask).histogram()
+        used = [b for b in range(1, 256) if hist[b]]
+        if self.kind in AMOUNTS and self.zero is not None and self.zero.getbbox() is not None:
+            lo = 0.0
+        if used:
+            lo = from_code(self.kind, used[0]) if lo is None else lo
+            hi = from_code(self.kind, used[-1])
+        return (lo, hi) if lo is not None and hi is not None else None
+
+    def crop(self, box):
+        """The part of the field in box (left, top, right, bottom pixels): its range and its
+        categories are the ones in that part."""
+        out = Field.__new__(Field)
+        out.kind, out.values, out.tmin, out.tmax = self.kind, self.values, self.tmin, self.tmax
+        out.codes, out.mask, out.rgb = self.codes.crop(box), self.mask.crop(box), self.rgb.crop(box)
+        out.zero = self.zero.crop(box) if self.zero is not None else None
+        out.size = out.codes.size
+        if self.names:
+            hist = out.codes.histogram(out.mask)
+            out.names = {k: name for k, name in self.names.items() if k < 256 and hist[k]}
         else:
-            hist = gfx.ImageChops.multiply(self.codes, self.mask).histogram()
-            used = [b for b in range(1, 256) if hist[b]]
-            if kind in AMOUNTS and self.zero is not None and self.zero.getbbox() is not None:
-                lo = 0.0
-            if used:
-                lo = from_code(kind, used[0]) if lo is None else lo
-                hi = from_code(kind, used[-1])
-            self.range = (lo, hi) if lo is not None and hi is not None else None
+            out.names = {}
+        out.range = out._range()
+        return out
 
     def at(self, px, py):
         """The value at a pixel: a number, a name, 0.0 for an amount of none, or None."""

@@ -70,12 +70,12 @@ comes with Windows 11 and is in the Microsoft Store for Windows 10. On a Mac,
 ## Install
 
 Download your system's file from the [release](release) folder (version
-4.1.0). Running an installer again upgrades skydrop and keeps your settings.
+4.1.2). Running an installer again upgrades skydrop and keeps your settings.
 
 ### Debian, Ubuntu and Mint: the .deb
 
 ```bash
-cd ~/Downloads && sudo apt install ./skydrop_4.1.0_all.deb && skydrop --version
+cd ~/Downloads && sudo apt install ./skydrop_4.1.2_all.deb && skydrop --version
 ```
 
 apt adds Pillow, the DejaVu fonts, espeak-ng, an audio player and desktop
@@ -86,7 +86,7 @@ voice. Upgrade with a newer .deb; remove with `sudo apt remove skydrop`.
 ### Any Linux: the installer archive
 
 ```bash
-cd ~/Downloads && tar xzf skydrop-4.1.0-linux.tar.gz && cd skydrop-4.1.0 && ./install.sh && skydrop --version
+cd ~/Downloads && tar xzf skydrop-4.1.2-linux.tar.gz && cd skydrop-4.1.2 && ./install.sh && skydrop --version
 ```
 
 It installs in your home folder (only optional system packages need root): a
@@ -106,11 +106,11 @@ your PATH wins.
 
 ### macOS
 
-Unzip `skydrop-4.1.0-macos.zip` (double-click it if your browser hasn't), then
+Unzip `skydrop-4.1.2-macos.zip` (double-click it if your browser hasn't), then
 in Terminal:
 
 ```bash
-cd ~/Downloads/skydrop-4.1.0-macos && bash install.sh && ~/.local/bin/skydrop --version
+cd ~/Downloads/skydrop-4.1.2-macos && bash install.sh && ~/.local/bin/skydrop --version
 ```
 
 It installs as on Linux, in `~/.local/share/skydrop`, with the command in
@@ -119,13 +119,13 @@ the backup voice and notifications use `afplay`, `say` and Notification Center.
 
 ### Windows: the app
 
-1. Download `skydrop-4.1.0-windows.exe` and put it anywhere: your Desktop,
+1. Download `skydrop-4.1.2-windows.exe` and put it anywhere: your Desktop,
    Documents or a folder of its own.
 2. Double-click it. The app isn't signed with a paid certificate, so
    SmartScreen may say it protected your PC (choose **More info**, then **Run
    anyway**), and some antivirus programs distrust any unsigned PyInstaller
    program (use the installer below instead). To check the file,
-   `certutil -hashfile skydrop-4.1.0-windows.exe SHA256` should print the
+   `certutil -hashfile skydrop-4.1.2-windows.exe SHA256` should print the
    number in `SHA256SUMS.txt`.
 
 It draws skydrop as Ghostty does on Linux (JetBrains Mono, every picture, the
@@ -135,12 +135,12 @@ temporary folder for a second or two (removed when it closes); the window
 reopens at the size and place you left it. Settings > Display sets its font
 (JetBrains Mono or DejaVu Sans Mono) and size; its keys are under [Keys](#keys).
 The one-shot flags work from a Command Prompt or PowerShell
-(`skydrop-4.1.0-windows.exe --now`), but the prompt comes back before the
+(`skydrop-4.1.2-windows.exe --now`), but the prompt comes back before the
 output.
 
 ### Windows: the installer (the terminal version)
 
-1. Download `skydrop-4.1.0-windows.zip`, right-click it and choose **Extract
+1. Download `skydrop-4.1.2-windows.zip`, right-click it and choose **Extract
    All**.
 2. Double-click **install.cmd** in the extracted folder. If SmartScreen stops
    it, choose **More info**, then **Run anyway** (it's a plain script you can
@@ -690,7 +690,7 @@ skydrop --licenses         the licenses of skydrop and of the fonts and code it 
 | `%LOCALAPPDATA%\skydrop\` | the program, its private Python, voices, this README and `uninstall.cmd` |
 | `%LOCALAPPDATA%\skydrop\cache\` | cached data, radar scans, speech audio, `skydrop.log` and `watch.log` |
 | `%LOCALAPPDATA%\skydrop\bin\skydrop.cmd` | the command |
-| `skydrop-4.1.0-windows.exe`, wherever you put it | the Windows app; while it runs, it is unpacked in a temporary folder (`%TEMP%\_MEI` and some digits) |
+| `skydrop-4.1.2-windows.exe`, wherever you put it | the Windows app; while it runs, it is unpacked in a temporary folder (`%TEMP%\_MEI` and some digits) |
 | the Run key under `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion` | starts the background tornado watch when you log in (only with Watch when closed on) |
 
 ## Troubleshooting

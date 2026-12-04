@@ -113,6 +113,9 @@ def forecast(nd, lat, lon, vt, base):
     return None
 
 
+LAT_ONLY = {"wwa"}                            # the made-up forecasts that change north to south
+
+
 class FakeNDFD:
     """digital.weather.gov as the Maps screen asks it: the element list, color tables, valid
     times and map pictures of the made-up forecast (no network). fail: a part of an address
@@ -181,23 +184,32 @@ class FakeNDFD:
         x0, y0, x1, y1 = (float(v) for v in q["BBOX"].split(","))
         w, h = int(q["WIDTH"]), int(q["HEIGHT"])
         vt = calendar.timegm(time.strptime(q["VTIT"], "%Y-%m-%dT%H:%M"))
-        img = Image.new("RGBA", (w, h), (0, 0, 0, 0))
-        px = img.load()
         cats = {name: tuple(int(c) for c in rgb.split()) for rgb, name in CATS.get(nd, {}).items()}
-        for j in range(h):
-            for i in range(w):
-                lat, lon = inv_merc(x0 + (i + 0.5) / w * (x1 - x0), y1 - (j + 0.5) / h * (y1 - y0))
-                v = forecast(nd, lat, lon, vt, self.base)
-                if v is None:
-                    continue
-                if isinstance(v, str):
-                    px[i, j] = cats[v] + (255,)
-                elif v == 0 and nd in ("qpf", "snowamt", "iceaccum"):
-                    px[i, j] = (128, 128, 128, 25)            # NWS's faint gray: none
-                else:
-                    tab = self.colors[nd]
-                    key = min(tab, key=lambda t: abs(t - v)) if v not in tab else v
-                    px[i, j] = tab[key] + (255,)
+        tab = self.colors.get(nd, {})
+
+        def color(v):
+            if v is None:
+                return (0, 0, 0, 0)
+            if isinstance(v, str):
+                return cats[v] + (255,)
+            if v == 0 and nd in ("qpf", "snowamt", "iceaccum"):
+                return (128, 128, 128, 25)            # NWS's faint gray: none
+            key = min(tab, key=lambda t: abs(t - v)) if v not in tab else v
+            return tab[key] + (255,)
+
+        # the made-up forecast changes only east to west (north to south for the hazards), so
+        # it's worked out along one row (column) of pixels and stretched over the rest
+        if nd in LAT_ONLY:
+            lon = inv_merc((x0 + x1) / 2, y1)[1]
+            strip = Image.new("RGBA", (1, h))
+            strip.putdata([color(forecast(nd, inv_merc(x0, y1 - (j + 0.5) / h * (y1 - y0))[0], lon, vt, self.base))
+                           for j in range(h)])
+        else:
+            lat = inv_merc(x0, (y0 + y1) / 2)[0]
+            strip = Image.new("RGBA", (w, 1))
+            strip.putdata([color(forecast(nd, lat, inv_merc(x0 + (i + 0.5) / w * (x1 - x0), y1)[1], vt, self.base))
+                           for i in range(w)])
+        img = strip.resize((w, h), Image.NEAREST)
         out = io.BytesIO()
         img.save(out, "PNG")
         return out.getvalue()
@@ -874,6 +886,7 @@ class TestKeys(unittest.TestCase):
             if a.maps_animate(time.time()):
                 break
             idle(a.maps)
+            time.sleep(0.03)          # the next try comes a quarter of a second on, however quick the map
         self.assertEqual(a.maps_state["_sel"], sel + 1)
 
     def test_zoom_center_and_the_whole_grid(self):

@@ -11,7 +11,7 @@ import math
 import re
 import time
 
-from . import ndfd, ui
+from . import charts, gfx, ndfd, ui
 from . import maps as MP
 from .canvas import PIXEL_MODES
 from .config import on
@@ -85,10 +85,7 @@ def center_of(st, m):
     return lat, lon
 
 
-def spans_for(region):
-    """The widths + and - step through on a grid: up to the whole grid."""
-    full = ndfd.REGION[region][4] if region in ndfd.REGION else MP.SPANS[-1]
-    return [s for s in MP.SPANS if s < full * 0.9] + [full]
+spans_for = MP.spans_for                 # the widths + and - step through on a grid
 
 
 def area_name(region):
@@ -582,6 +579,24 @@ def sidebar(v, m, st, ctx, side_w, height):
     return side
 
 
+def home_bar(v, i, frac, rgb, width):
+    """Row i's bar on the At home card as a picture, where the terminal draws pictures: solid
+    in the value's color and outlined in a darker shade of it, with a strip of the card
+    above and below, so each bar stands apart from the bars over and under it (the row's
+    spans for it). None elsewhere, for the bar in text."""
+    images = getattr(v, "images", None)
+    if (images is None or not getattr(images, "pixels", False) or not gfx.HAVE_PIL or getattr(v, "printing", False)
+            or width < 1):
+        return None
+    back = tuple(v.theme.rgb("card_bg"))
+    rgb = tuple(rgb)
+    key = f"homebar:{round(frac, 4)}:{rgb}:{back}:{width}"
+
+    def build(mode, w, h):
+        return charts.bar_image(frac, rgb, w, h, back) if mode == "pixels" else None
+    return images.block(f"mapshome{i}x{width}", key, width, 1, build, back=back)[0]
+
+
 def home_rows(v, c, st, ctx, hlat, hlon, most):
     """The At home card: the forecast at home at the times around the map's (a click picks one),
     with bars, and a day much colder than the one before it marked."""
@@ -627,11 +642,17 @@ def home_rows(v, c, st, ctx, hlat, hlon, most):
             line.append(("  ", "text"))
             if isinstance(val, (int, float)):
                 rgb = value_rgb(element, val, pal, table)
-                frac = (val - lo) / float(hi - lo) if hi > lo else 0.0
-                cells = 0 if rgb is None else max(1, int(round(max(0.0, min(1.0, frac)) * bar_w)))
-                if cells:
-                    line.append((("█" if not asc else "#") * cells, ("rgb", tuple(rgb), None, "")))
-                line.append((" " * (bar_w - cells), "text"))
+                frac = max(0.0, min(1.0, (val - lo) / float(hi - lo))) if hi > lo else 0.0
+                pic = home_bar(v, i, frac, rgb, bar_w) if rgb is not None else None
+                if pic is not None:
+                    line.extend(pic)
+                else:
+                    # in text a bar a little short of the cell's height, so the bars of rows
+                    # under each other don't run together
+                    cells = 0 if rgb is None else max(1, int(round(frac * bar_w)))
+                    if cells:
+                        line.append((("▇" if not asc else "#") * cells, ("rgb", tuple(rgb), None, "")))
+                    line.append((" " * (bar_w - cells), "text"))
                 prev = vals[i - 1] if i else None
                 if daily and isinstance(prev, (int, float)) and prev - val >= 10:
                     drop = prev - val if F.imp else (prev - val) * 5 / 9.0
@@ -788,7 +809,7 @@ def print_maps(m, v, W, st):
     cols, rows = min(W, 100), 30
     spec = make_spec(v, m, st, cols, rows, element, region, times[sel][0], mg.meta)
     try:
-        res = mg.build(spec, cfg)
+        res = mg.build(spec, cfg, patient=True)
     except ApiError as e:
         return {"lines": [[(f"  Forecast maps: {e}", "warn")]]}
     st["_res"], st["_times"], st["_sel"] = res, times, sel
