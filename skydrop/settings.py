@@ -215,7 +215,8 @@ FIELDS = [
      "Right after startup, fetch what the Radar screen needs in the background: the radar list, every "
      "place name, the map for the whole country from 680 miles across out and around home closer in "
      "(kept for a month: 40 to 60 MB the first time, later startups only check), and the newest scans of "
-     "the radars near home. The map in use always goes first."),
+     "the radars near home. On the Maps screen, the map's lines for the far zooms (900 miles across and "
+     "wider) are fetched the same way. The map in use always goes first."),
     ("sub", "Panes"),
     ("fld", "radar_panes", "Panes", "choice:1,2,4", "One map, or two or four linked maps that pan and zoom together."),
     ("fld", "radar_pane_stack", "Stack two panes", ONOFF, "Two panes one above the other instead of side by side."),
@@ -2072,11 +2073,11 @@ class Settings:
                 preview = ([("  looks like  ", "dim")] + C.meter_spans(0.75, max(4, min(24, main_w - 30)), "good") +
                            [("  ", "text")] + C.meter_spans(0.4, 10, "accent"))
         # the focused setting's help and the last message stay pinned at the bottom, always in view
-        foot = []
+        foot = []                      # wrapped to the card around them (its edges take 4 columns)
         if self.message[0]:
-            foot += wrap(self.message[0], min(main_w, 120), self.message[1], 2)
+            foot += wrap(self.message[0], min(main_w - 2, 120), self.message[1], 2)
         if helptext:
-            foot += wrap(helptext, min(main_w, 120), "dim", 2)
+            foot += wrap(helptext, min(main_w - 2, 120), "dim", 2)
         if preview:
             foot.append(preview)
         foot_title = (it[2] if it and it[0] in ("fld", "btn", "crt", "card") else

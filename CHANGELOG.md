@@ -1,5 +1,33 @@
 # Changelog
 
+## 4.1.2
+
+The Maps screen keeps up when you drag and zoom the map, as the Radar screen
+does.
+
+* **A new map in about half a second** after a drag or a zoom, and in a second
+  or two when you zoom far out in a hurry. It took up to 4 seconds, and 7 to 10
+  zooming far out. The forecast is fetched a good way wider than the map, so a
+  drag or a zoom in cuts the new map out of it instead of downloading it again,
+  and the zoom steps either way are fetched while you look at the map.
+* **The map no longer waits for its lines**: it's drawn with the county, state,
+  road and water lines already at hand and drawn again as the rest come in, as
+  the Radar screen does. The lines for the far zooms (900 miles across and
+  wider) are fetched ahead and kept on disk for a month, like the Radar
+  screen's preload, and Settings > Radar > Map > Preload turns both off.
+* **What a map needs comes at once**: the forecast, your home's number, the
+  towns, the hazards and the wind barbs download side by side instead of one
+  after another, and a map you've already dragged or zoomed past is dropped
+  instead of finished.
+* **Isotherms** are drawn about ten times faster on the widest maps, in the
+  same places, and stop at the coast instead of running along it.
+* **Fix**: while a new map was drawn, the map standing in for it could be the
+  next forecast time's (drawn ahead of time), its title naming the wrong day.
+  It's the map you were looking at now, moved and zoomed into place.
+* `skydrop --maps` still waits for the whole map before printing it.
+* **Fix**: in Settings, in a window narrower than about 120 columns, the help
+  for a setting could lose a letter at the right edge of its card.
+
 ## 4.1.1
 
 * **Maps**: the bars of your home's forecast beside the map (*Temperatures at

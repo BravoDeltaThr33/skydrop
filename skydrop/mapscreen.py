@@ -85,10 +85,7 @@ def center_of(st, m):
     return lat, lon
 
 
-def spans_for(region):
-    """The widths + and - step through on a grid: up to the whole grid."""
-    full = ndfd.REGION[region][4] if region in ndfd.REGION else MP.SPANS[-1]
-    return [s for s in MP.SPANS if s < full * 0.9] + [full]
+spans_for = MP.spans_for                 # the widths + and - step through on a grid
 
 
 def area_name(region):
@@ -812,7 +809,7 @@ def print_maps(m, v, W, st):
     cols, rows = min(W, 100), 30
     spec = make_spec(v, m, st, cols, rows, element, region, times[sel][0], mg.meta)
     try:
-        res = mg.build(spec, cfg)
+        res = mg.build(spec, cfg, patient=True)
     except ApiError as e:
         return {"lines": [[(f"  Forecast maps: {e}", "warn")]]}
     st["_res"], st["_times"], st["_sel"] = res, times, sel

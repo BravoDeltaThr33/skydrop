@@ -7,6 +7,8 @@ Every look reads its numbers from the same place: the map service's picture read
 two pixels a grid cell, so a town shows the same value in kitty pictures, in block art and in
 plain text, and the same as the Under the mouse readout."""
 
+import copy
+import functools
 import math
 import threading
 import time
@@ -16,6 +18,7 @@ from collections import OrderedDict
 from . import charts, gfx, ndfd
 from . import radar as RM
 from . import sources as S
+from .config import on
 from .errlog import LOG
 from .net import ApiError
 from .theme import blend, full_palette, humidity_rgb
@@ -27,10 +30,21 @@ LOCAL, REGION = 120, 450                        # the Area card's Local and Regi
 WORKERS = 3                                     # downloads and drawings at once
 RESULTS = 16                                    # finished pictures kept
 FIELD_BYTES = 96 * 1024 * 1024                  # pictures read back, kept
-PIECES_WAIT_S = 6.0                             # a new map waits this long for its lines
+LINES_WAIT_S = 0.8                              # a new map waits this long for its lines (from its start),
+LINES_QUICK_S = 0.3                             # or this long when the lines at another zoom can stand in;
+PLACES_WAIT_S = 2.5                             # the towns this long; it's drawn again when the rest come
+PRINT_WAIT_S = 8.0                              # a map printed once (--maps) waits this long for all of it
+FAR_SPAN = 900                                  # the lines of the zooms this wide and wider are fetched to
+WARM_WORKERS = 4                                # the disk ahead of time, this many at once
 GRID_KM = {"puertori": 1.25, "alaska": 3.0}     # the database's grid spacing (2.5 km elsewhere)
 POINT_HALF_M = 15000.0                          # a point is read from a small map this far around it
 FIELD_MARGIN = 1.04                             # the forecast is read a little wider than the map
+FIELD_PAD = 0.3                                 # and fetched wider still, this much of the map each side,
+FIELD_MAX = 2048                                # (pixels a side at most), so the next pan finds it here
+FIELD_STEPS = 8                                 # forecast picture scales per doubling
+BOX_GRID = 64                                   # their edges on a grid of this many pixels, fixed to the world
+LINE_NAMES = {("Hydro", "1"): "water", ("tigerWMS_Current", "82"): "counties",
+              ("Transportation", "0,1,2"): "roads", ("tigerWMS_Current", "80"): "states"}
 # Home's temperatures and humidity come from NWS's gridpoint forecast (api.weather.gov), the one
 # the Now, Hourly and 10-Day screens show: the national database the maps draw (what NWS's own
 # point service gives for a town, too) can be a degree or two off it. Feels like stays the map's:
@@ -93,20 +107,85 @@ class MapSpec:
         return RM.View(self.lat, self.lon, self.span, w or self.w, h or self.h, self.yscale if yscale is None else yscale,
                        mode, mapcolors=self.mapcolors, labels=True, stations=False, warnings=False, mini=True)
 
-    def field_size(self):
-        """The forecast's picture: two pixels a grid cell, at most as fine as the map itself."""
-        fw, fh = self.fine
+    def field_scale(self, view=None):
+        """Meters (Web Mercator) a pixel of the forecast's picture: two pixels a grid cell, at
+        most as fine as the map itself, rounded down to one of FIELD_STEPS scales a doubling, so
+        a map moved a little north or south, or zoomed in, reads the same picture."""
+        view = view or self.view()
         cells = self.span * FIELD_MARGIN * 1.609344 / GRID_KM.get(self.region, 2.5)
-        w = int(max(64, min(fw, cells * 2)))
-        h = int(max(32, round(w * fh / float(max(1, fw)))))
-        return w, h
+        w = max(64.0, min(float(self.fine[0]), cells * 2))
+        mpp = (view.x1 - view.x0) * FIELD_MARGIN / w
+        return 2.0 ** (math.floor(math.log2(mpp) * FIELD_STEPS) / FIELD_STEPS)
 
-    def field_view(self):
-        """Where the forecast's picture is read: the map and a little more all round, so the
-        map's edges have the forecast too (the radar's views round their scale a little)."""
-        fw, fh = self.field_size()
-        return RM.View(self.lat, self.lon, self.span * FIELD_MARGIN, fw, fh, 1.0, "pixels", mapcolors=self.mapcolors,
-                       labels=True, stations=False, warnings=False, mini=True)
+    def field_need(self, view=None):
+        """Where the forecast is read (Web Mercator meters: west, south, east, north): the map and
+        a little more all round, so the map's edges have the forecast too."""
+        view = view or self.view()
+        mx = (view.x1 - view.x0) * (FIELD_MARGIN - 1) / 2
+        my = (view.y1 - view.y0) * (FIELD_MARGIN - 1) / 2
+        return (view.x0 - mx, view.y0 - my, view.x1 + mx, view.y1 + my)
+
+    def zoomed(self, span):
+        """This map at another width, about the same center."""
+        out = copy.copy(self)
+        out.span = float(span)
+        return out
+
+
+def spans_for(region):
+    """The widths + and - step through on a grid: up to the whole grid."""
+    full = ndfd.REGION[region][4] if region in ndfd.REGION else SPANS[-1]
+    return [s for s in SPANS if s < full * 0.9] + [full]
+
+
+def field_box(need, mpp, pad=FIELD_PAD):
+    """The forecast picture to fetch for a map that needs `need`: wider by `pad` of the map's
+    size each side (less where that would make too big a picture), its edges on a grid fixed to
+    the world (BOX_GRID pixels), so maps near each other ask for the same picture. (box, w, h)"""
+    g = BOX_GRID * mpp
+    ex, ey = need[2] - need[0], need[3] - need[1]
+    half = RM.WORLD / 2
+    for p in (pad, pad / 2, 0.0):
+        x0 = max(-half, math.floor((need[0] - ex * p) / g) * g)
+        y0 = max(-half, math.floor((need[1] - ey * p) / g) * g)
+        x1 = min(half, math.ceil((need[2] + ex * p) / g) * g)
+        y1 = min(half, math.ceil((need[3] + ey * p) / g) * g)
+        w, h = max(1, int(round((x1 - x0) / mpp))), max(1, int(round((y1 - y0) / mpp)))
+        if max(w, h) <= FIELD_MAX:
+            break
+    return (x0, y0, x1, y1), w, h
+
+
+def box_view(x0, y0, x1, y1, w, h):
+    """A View over exactly this box (Web Mercator meters), w x h pixels: a forecast picture's."""
+    cx, cy = (x0 + x1) / 2.0, (y0 + y1) / 2.0
+    lat, lon = RM.inv_merc(cx, cy)
+    v = RM.View(lat, lon, 100.0, w, h, 1.0, "pixels", labels=True, stations=False, warnings=False, mini=True)
+    v.cx, v.cy = cx, cy
+    v.mpp, v.mpp_y = (x1 - x0) / float(w), (y1 - y0) / float(h)
+    v.span_mi = (x1 - x0) * math.cos(math.radians(lat)) / 1609.344
+    v.mi_per_px = v.span_mi / float(w)
+    v._extents()
+    return v
+
+
+def cut(field, box, need):
+    """The part of a forecast picture over `box` that covers `need` (and a few pixels more, for
+    the smoothing), with its View: (Field, View)."""
+    w, h = field.size
+    mx, my = (box[2] - box[0]) / float(w), (box[3] - box[1]) / float(h)
+    x0 = max(0, int(math.floor((need[0] - box[0]) / mx)) - 2)
+    x1 = min(w, int(math.ceil((need[2] - box[0]) / mx)) + 2)
+    y0 = max(0, int(math.floor((box[3] - need[3]) / my)) - 2)
+    y1 = min(h, int(math.ceil((box[3] - need[1]) / my)) + 2)
+    if x1 <= x0 or y1 <= y0:
+        x0, y0, x1, y1 = 0, 0, w, h
+    part = field if (x0, y0, x1, y1) == (0, 0, w, h) else field.crop((x0, y0, x1, y1))
+    return part, box_view(box[0] + x0 * mx, box[3] - y1 * my, box[0] + x1 * mx, box[3] - y0 * my, x1 - x0, y1 - y0)
+
+
+def covers(box, need):
+    return box[0] <= need[0] and box[1] <= need[1] and box[2] >= need[2] and box[3] >= need[3]
 
 
 class MapResult:
@@ -404,47 +483,113 @@ def iso_ink(pal):
     return blend(ink_pal(pal)["ink"], (0, 0, 0), 0.35)
 
 
+_ERODE = [0] * 255 + [255]          # a box's mean is 255 only where all of it is (Min filter)
+_DILATE = [0] + [255] * 255         # and above 0 where any of it is (Max filter)
+_BAND = [max(0, 255 - abs(q - 128) * 2) for q in range(256)]     # an edge, softened, as a line
+_HALF = [0] * 128 + [255] * 128
+
+
+def open_close(m, k):
+    """A 0/255 mask with its islands and holes smaller than k x k cleared away: Min then Max
+    filters (k x k), then Max then Min. On a 0/255 mask a box blur's mean says the same as the
+    Min and Max filters, pixel for pixel, at a small part of their cost."""
+    r = k // 2
+
+    def erode(im):
+        return im.filter(gfx.ImageFilter.BoxBlur(r)).point(_ERODE)
+
+    def dilate(im):
+        return im.filter(gfx.ImageFilter.BoxBlur(r)).point(_DILATE)
+    return erode(dilate(dilate(erode(m))))
+
+
+@functools.lru_cache(maxsize=40)
+def _held_lut(n, s):
+    """For the 16-bit c * 256 + d: c the smoothed count (s for each region), d how much of the
+    spot has a forecast (255: all of it). The regions holding the spot, rounded; 0 where less
+    than a quarter of it has (too little for the count to be read: no line is drawn there)."""
+    out = [0] * 65536
+    for d in range(64, 256):
+        den = 2 * d * s
+        for c in range(256):
+            out[(c << 8) + d] = min(n, (2 * c * 255 + d * s) // den)
+    return out
+
+
+def _held(smooth, cover, n, s):
+    """How many of the n regions hold each spot ('L'): the smoothed count over the part of the
+    spot that has a forecast (both smoothed alike), so the count doesn't fall off at the coast."""
+    w, h = smooth.size
+    try:
+        both = bytearray(2 * w * h)
+        both[0::2] = cover.tobytes()
+        both[1::2] = smooth.tobytes()
+        return gfx.Image.frombytes("I", (w, h), bytes(both), "raw", "I;16").point(_held_lut(n, s), "L")
+    except (ValueError, TypeError, OSError):    # a Pillow without 16-bit tables: the count as it is
+        return smooth.point([min(n, (2 * q + s) // (2 * s)) for q in range(256)])
+
+
 def isotherms(codes, mask, step, pal, imperial=True, label=True, avoid=()):
     """Lines of equal temperature every `step` degrees (°F, or °C in metric): each the edge of the
     region at or above it, smoothed hard (the broad curves a forecaster draws, not the grid's
     steps), darker and wider than county lines, and numbered where they meet the map's edge,
-    clear of the boxes in `avoid` (the towns' labels)."""
+    clear of the boxes in `avoid` (the towns' labels).
+
+    The regions are cleaned up one by one on a quarter-size copy, where it costs little, then
+    smoothed and drawn all at once: each holds the warmer ones (clearing islands and holes
+    keeps that), so the count of regions over a spot says which lines it lies between, and the
+    lines are where that count changes. A wide map with thirty lines on it takes no longer
+    than a map with three. By the coast and the grid's edges the count is taken over the part
+    of the spot that has a forecast, so the lines run on to the edge and none follows it."""
     w, h = codes.size
     ink = iso_ink(pal)
     out = gfx.Image.new("RGBA", (w, h), ink + (0,))
     filled = gfx.Image.composite(codes, codes.filter(gfx.ImageFilter.MaxFilter(3)), mask)
     lo, hi = filled.getextrema()
-    edges = gfx.Image.new("L", (w, h), 0)
-    crisp_all = []
-    # a quarter-size copy, where islands and holes a few miles across are cleared away
+    # a quarter-size copy, where islands and holes a few miles across are cleared away; its
+    # spots that are all forecast (the others are left out, as the sea is), cleared alike
     qs = (max(8, w // 4), max(8, h // 4))
     quarter = filled.resize(qs, gfx.BOX)
+    qmask = mask.resize(qs, gfx.BOX).point(_ERODE)
     k = 9 if w >= 900 else 5
     r = max(4.0, w / 260.0)
     levels = range(-40, 131, step) if imperial else [c * 9 / 5.0 + 32 for c in range(-40, 56, step)]
+    kept = []
     for t in levels:
         b = ndfd.to_code("temp", t)
         if not lo < b <= hi:
             continue
-        m = quarter.point([255 if v >= b else 0 for v in range(256)])
-        m = m.filter(gfx.ImageFilter.MinFilter(k)).filter(gfx.ImageFilter.MaxFilter(k))      # islands
-        m = m.filter(gfx.ImageFilter.MaxFilter(k)).filter(gfx.ImageFilter.MinFilter(k))      # holes
+        m = open_close(gfx.ImageChops.multiply(quarter.point([255 if v >= b else 0 for v in range(256)]), qmask), k)
         if m.getextrema() in ((0, 0), (255, 255)):
             continue
-        crisp = m.resize((w, h), gfx.BILINEAR).filter(gfx.ImageFilter.GaussianBlur(r))
-        crisp = crisp.point([255 if q >= 128 else 0 for q in range(256)])
-        band = crisp.filter(gfx.ImageFilter.GaussianBlur(1.3)).point([max(0, 255 - abs(q - 128) * 2) for q in range(256)])
-        edges = gfx.ImageChops.lighter(edges, band)
-        crisp_all.append((t, crisp))
-    edges = gfx.ImageChops.multiply(edges, mask).point([int(q * 0.8) for q in range(256)])
-    out.putalpha(edges)
-    if not label or not crisp_all:
+        kept.append((t, m))
+    if not kept:
+        return out
+    # each region adds `s` where it is: smoothed full size, over the part of a spot that has a
+    # forecast, the sum rounds to how many regions hold the spot
+    s = 255 // len(kept)
+    count = gfx.Image.new("L", qs, 0)
+    for _t, m in kept:
+        count = gfx.ImageChops.add(count, m.point([0] * 255 + [s]))
+    blur = gfx.ImageFilter.GaussianBlur(r)
+    smooth = count.resize((w, h), gfx.BILINEAR).filter(blur)
+    cover = open_close(qmask, k).resize((w, h), gfx.BILINEAR).filter(blur)
+    held = _held(smooth, cover, len(kept), s)
+    # drawn where the forecast covers most of the spot (not over islets and spits of land)
+    drawn = gfx.ImageChops.multiply(mask, cover.point(_HALF))
+    # every line toggles the count's oddness; one of two lines that meet toggles its halves'
+    edges = None
+    for lut in ([255 if n % 2 else 0 for n in range(256)], [255 if (n // 2) % 2 else 0 for n in range(256)]):
+        band = held.point(lut).filter(gfx.ImageFilter.GaussianBlur(1.3)).point(_BAND)
+        edges = band if edges is None else gfx.ImageChops.lighter(edges, band)
+    out.putalpha(gfx.ImageChops.multiply(edges, drawn).point([int(q * 0.8) for q in range(256)]))
+    if not label:
         return out
     d = gfx.ImageDraw.Draw(out)
     f = gfx.font(12 if w < 1400 else 14, bold=True)
     white = ink_pal(pal)["value"]
     taken = list(avoid)
-    for t, crisp in crisp_all:
+    for i, (t, _m) in enumerate(kept):
         text = f"{int(round(t if imperial else (t - 32) * 5 / 9.0))}°"
         bb = d.textbbox((0, 0), text, font=f)
         tw, th = bb[2] - bb[0], bb[3] - bb[1]
@@ -453,7 +598,7 @@ def isotherms(codes, mask, step, pal, imperial=True, label=True, avoid=()):
             x0 = int(min(max(2, x - tw / 2 - 4), w - tw - 10))
             y0 = int(min(max(2, y - th / 2 - 3), h - th - 8))
             return (x0, y0, x0 + tw + 8, y0 + th + 6)
-        spot = _edge_crossing(crisp, mask, taken, at)
+        spot = _edge_crossing(held, drawn, taken, at, level=i)
         if spot is None:
             continue
         x0, y0, x1, y1 = at(*spot)
@@ -463,23 +608,27 @@ def isotherms(codes, mask, step, pal, imperial=True, label=True, avoid=()):
     return out
 
 
-def _edge_crossing(crisp, mask, taken, box):
+def _edge_crossing(crisp, mask, taken, box, level=None):
     """Where a smoothed region's edge meets the bottom, right or left edge of the map (in that
-    order of preference), its label (box(x, y)) clear of the boxes in `taken`."""
+    order of preference), its label (box(x, y)) clear of the boxes in `taken`. level: crisp
+    counts regions (isotherms), and the region is where the count is above it."""
     w, h = crisp.size
 
     def clear(p):
         b = box(*p)
         return all(b[2] < o[0] or b[0] > o[2] or b[3] < o[1] or b[1] > o[3] for o in taken)
+
+    def inside(line):
+        return line if level is None else bytes(255 if v > level else 0 for v in line)
     for side in ("bottom", "right", "left"):
         if side == "bottom":
             y = h - 10
-            row = crisp.crop((0, y, w, y + 1)).tobytes()
+            row = inside(crisp.crop((0, y, w, y + 1)).tobytes())
             mrow = mask.crop((0, y, w, y + 1)).tobytes()
             pts = [(x, y) for x in range(40, w - 40) if row[x] != row[x - 1] and mrow[x]]
         else:
             x = w - 18 if side == "right" else 18
-            col = crisp.crop((x, 0, x + 1, h)).tobytes()
+            col = inside(crisp.crop((x, 0, x + 1, h)).tobytes())
             mcol = mask.crop((x, 0, x + 1, h)).tobytes()
             pts = [(x, y) for y in range(140, h - 30) if col[y] != col[y - 1] and mcol[y]]
         pts = [p for p in pts if clear(p)]
@@ -712,6 +861,11 @@ class MapsManager:
         self.latest = OrderedDict()      # look key -> the newest MapResult with that look
         self.fields = OrderedDict()      # map address -> Field
         self.field_bytes = 0
+        self.boxes = OrderedDict()       # (layer, region, valid, scale) -> [(box, address)] fetched
+        self.fetching = {}               # address -> Event while it's downloaded
+        self.warmed = set()              # map pieces of the far zooms looked for already (_warm_far)
+        self.warm_queue = []             # their addresses still to fetch
+        self.warm_workers = 0
         self.times_cache = {}            # (element, region) -> (when, [(valid, issued)])
         self.points = OrderedDict()      # (element, region, valid, lat, lon) -> (when, value)
         self.failed = {}                 # job key -> (when, error)
@@ -767,6 +921,8 @@ class MapsManager:
                 fn()
                 with self.lock:
                     self.failed.pop(key, None)
+            except RM._Superseded:   # the map moved on before this one was drawn
+                pass
             except Exception as e:  # shown on the map and the status line, asked again later
                 msg = str(e) if isinstance(e, ApiError) else f"{type(e).__name__}: {e}"
                 with self.lock:
@@ -903,12 +1059,15 @@ class MapsManager:
     def get(self, spec, start=True):
         """The newest picture for this map, or one that can stand in for it (another time or place
         with its look, marked standin) while it's drawn; starts drawing it when it's missing or old.
-        start=False: only look (the map is being dragged)."""
+        start=False: only look (the map is being dragged). The stand-in is the map last shown,
+        not one drawn ahead of time (the next time step)."""
         key = spec.key()
         with self.lock:
             res = self.results.get(key)
             if res is not None:
                 self.results.move_to_end(key)
+                if start:
+                    self._shown(spec, res)
             if start:
                 self.wanted = key
             standin = self.latest.get(spec.look_key()) if res is None else None
@@ -927,42 +1086,109 @@ class MapsManager:
         key = spec.key()
         if key in self.results or self.failure(("build", key, True)) is not None:
             return
-        self._submit(("build", key, True), lambda: self._build_into(spec), urgent=False)
+        self._submit(("build", key, True), lambda: self._build_into(spec, ahead=True), urgent=False)
 
     def error_for(self, spec):
         return self.failure(("build", spec.key(), False))
 
-    def _build_into(self, spec):
-        res = self.build(spec, self.cfg())
+    def _build_into(self, spec, ahead=False):
+        """Draw a map and keep it. The map on screen is dropped as soon as the map moves on (a
+        drag, the next notch of the wheel); once it's drawn, what the next move or zoom wants
+        is fetched behind it."""
+        key = spec.key()
+        res = self.build(spec, self.cfg(), (lambda: False) if ahead else (lambda: self.wanted != key))
         LOG.resolve("maps")
         self.error = ""
         with self.lock:
-            self.results[spec.key()] = res
-            self.results.move_to_end(spec.key())
+            self.results[key] = res
+            self.results.move_to_end(key)
             while len(self.results) > RESULTS:
                 self.results.popitem(last=False)
-            self.latest[spec.look_key()] = res
-            self.latest.move_to_end(spec.look_key())
-            while len(self.latest) > 8:
-                self.latest.popitem(last=False)
+            if not ahead:
+                self._shown(spec, res)
+        if not ahead:
+            self._submit(("ahead", key), lambda: self.look_ahead(spec), urgent=False)
 
+    def _shown(self, spec, res):
+        """Keep the map on screen as the stand-in for the next one with its look (under the lock)."""
+        lk = spec.look_key()
+        self.latest[lk] = res
+        self.latest.move_to_end(lk)
+        while len(self.latest) > 8:
+            self.latest.popitem(last=False)
+
+    # -- the forecast's pictures ------------------------------------------------------------
     def _field(self, cfg, url, kind, table):
+        """A map picture read back (Field), kept a while by its address. One asked for already
+        (a map drawn ahead of time) is waited for, not fetched twice."""
+        for _ in range(2):
+            with self.lock:
+                hit = self.fields.get(url)
+                if hit is not None and time.time() - hit[0] < ndfd.MAP_TTL:
+                    self.fields.move_to_end(url)
+                    return hit[1]
+                ev = self.fetching.get(url)
+                if ev is None:
+                    ev = self.fetching[url] = threading.Event()
+                    break
+            ev.wait(60)
+        else:
+            ev = None                    # still coming after a minute: fetched here as well
+        try:
+            f = ndfd.Field(kind, self.src.picture(cfg, url), table)
+            with self.lock:
+                old = self.fields.pop(url, None)
+                if old is not None:
+                    self.field_bytes -= old[1].nbytes()
+                self.fields[url] = (time.time(), f)
+                self.field_bytes += f.nbytes()
+                while len(self.fields) > 1 and self.field_bytes > FIELD_BYTES:
+                    _u, (_t, gone) = self.fields.popitem(last=False)
+                    self.field_bytes -= gone.nbytes()
+            return f
+        finally:
+            if ev is not None:
+                with self.lock:
+                    if self.fetching.get(url) is ev:
+                        del self.fetching[url]
+                ev.set()
+
+    def _box_for(self, layer, region, vt, need, mpp):
+        """(box, address) of a picture here that covers `need` at this scale, or None."""
+        key = (layer, region, vt, round(math.log2(mpp) * FIELD_STEPS))
+        now = time.time()
         with self.lock:
-            hit = self.fields.get(url)
-            if hit is not None and time.time() - hit[0] < ndfd.MAP_TTL:
-                self.fields.move_to_end(url)
-                return hit[1]
-        f = ndfd.Field(kind, self.src.picture(cfg, url), table)
+            for box, url in reversed(self.boxes.get(key, ())):
+                hit = self.fields.get(url)
+                if hit is not None and now - hit[0] < ndfd.MAP_TTL and covers(box, need):
+                    return box, url
+        return None
+
+    def field_for(self, cfg, layer, region, vt, kind, table, need, mpp):
+        """The forecast (`layer` at valid time vt) over the box `need`, at `mpp` meters a pixel:
+        (Field, its View). Cut from a picture here that covers it (fetched for a map nearby, or
+        zoomed out, at this scale), or from a new one fetched a good way wider than the map
+        (field_box), so the next pan or zoom in finds it here."""
+        got = self._box_for(layer, region, vt, need, mpp)
+        if got is not None:
+            box, url = got
+            with self.lock:
+                hit = self.fields.get(url)
+            if hit is not None:
+                return cut(hit[1], box, need)
+        box, w, h = field_box(need, mpp)
+        url = self.src.map_url(cfg, layer, region, vt, box, w, h)
+        f = self._field(cfg, url, kind, table)
+        key = (layer, region, vt, round(math.log2(mpp) * FIELD_STEPS))
         with self.lock:
-            old = self.fields.pop(url, None)
-            if old is not None:
-                self.field_bytes -= old[1].nbytes()
-            self.fields[url] = (time.time(), f)
-            self.field_bytes += f.nbytes()
-            while len(self.fields) > 1 and self.field_bytes > FIELD_BYTES:
-                _u, (_t, gone) = self.fields.popitem(last=False)
-                self.field_bytes -= gone.nbytes()
-        return f
+            boxes = self.boxes.setdefault(key, [])
+            if (box, url) not in boxes:
+                boxes.append((box, url))
+                del boxes[:-8]
+            self.boxes.move_to_end(key)
+            while len(self.boxes) > 64:
+                self.boxes.popitem(last=False)
+        return cut(f, box, need)
 
     def invalidate(self):
         """Fetch everything again (r refreshes)."""
@@ -973,34 +1199,60 @@ class MapsManager:
             self.points = OrderedDict((k, (0.0, v)) for k, (_t, v) in self.points.items())
             self.fields.clear()
             self.field_bytes = 0
+            self.boxes.clear()
             self.failed.clear()
             self.version += 1
 
-    def _inks(self, view, cfg, spec):
-        """{water, counties, roads, states: 'L' ink} under the view (the Radar screen's map
-        pieces), and whether some are still coming."""
+    # -- the map's lines --------------------------------------------------------------------
+    def _line_keys(self, view, cfg, spec):
+        """The Radar screen's map lines this map shows ([(service, layers, dpi, ...)]), and the
+        pieces under the view: (lines, q, px0, py0, pw, ph, ij, keys), or None (no lines)."""
         radar = self.radar
         if radar is None or not S.enabled(cfg, "tigerweb"):
-            return {}, []
+            return None
         small = view.mode != "pixels"
-        names = {("Hydro", "1"): "water", ("tigerWMS_Current", "82"): "counties",
-                 ("Transportation", "0,1,2"): "roads", ("tigerWMS_Current", "80"): "states"}
         lines = [ln for ln in radar._map_lines(view, small)
-                 if names.get(ln[:2]) in ("water", "states") or
-                 (names.get(ln[:2]) == "counties" and spec.has("counties")) or
-                 (names.get(ln[:2]) == "roads" and spec.has("roads"))]
+                 if LINE_NAMES.get(ln[:2]) in ("water", "states") or
+                 (LINE_NAMES.get(ln[:2]) == "counties" and spec.has("counties")) or
+                 (LINE_NAMES.get(ln[:2]) == "roads" and spec.has("roads"))]
         q, px0, py0, pw, ph, ij = RM._pieces(view, 2 if small else 1)
         keys = [(svc, lay, dpi, q, i, j) for svc, lay, dpi, *_r in lines for i, j in ij]
-        radar._want_pieces(cfg, keys, owner=("maps",) + view.kind())
-        waiting = radar._await_pieces(keys, time.time() + PIECES_WAIT_S)
+        return lines, q, px0, py0, pw, ph, ij, keys
+
+    def _want_lines(self, view, cfg, spec):
+        """Start fetching the map's lines (what _lines stitches), or None (no lines)."""
+        want = self._line_keys(view, cfg, spec)
+        if want is not None:
+            self.radar._want_pieces(cfg, want[-1], owner=("maps",) + view.kind())
+        return want
+
+    def _lines(self, view, want, t0, gone, patient=False):
+        """{water, counties, roads, states: 'L' ink} under the view, and the pieces still coming.
+        The lines get LINES_WAIT_S from the start of the drawing, LINES_QUICK_S when the same
+        places drawn at another zoom can stand in for the pieces still coming (PRINT_WAIT_S:
+        patient, a map printed once)."""
+        if want is None:
+            return {}, []
+        lines, q, px0, py0, pw, ph, ij, keys = want
+        radar = self.radar
+        with radar.piece_lock:
+            short = {k[:3] for k in keys if k not in radar.pieces}
+            quick = all(any(s != q and abs(s - q) <= 3 * RM.SCALE_STEPS for s in radar.piece_scales.get(k0, ()))
+                        for k0 in short)
+        wait = PRINT_WAIT_S if patient else LINES_QUICK_S if quick else LINES_WAIT_S
+        waiting = radar._await_pieces(keys, t0 + wait, gone)
         out = {}
         for svc, lay, dpi, *_r in lines:
-            out[names.get((svc, lay), lay)] = radar._stitch(view, (svc, lay, dpi), q, px0, py0, pw, ph, ij)
+            out[LINE_NAMES.get((svc, lay), lay)] = radar._stitch(view, (svc, lay, dpi), q, px0, py0, pw, ph, ij)
         return out, waiting
 
-    def _redraw_when_lines(self, key, res, keys):
-        """Draw a map again once the line pieces it went without have come."""
-        self.radar._await_pieces(keys, time.time() + 60)
+    def _redraw_when_done(self, key, res, keys, jobs):
+        """Draw a map again once the parts it went without (line pieces, the towns) have come."""
+        until = time.time() + 60
+        if keys:
+            self.radar._await_pieces(keys, until)
+        for job in jobs:
+            job.wait(max(0.0, until - time.time()))
         with self.lock:
             again = self.results.get(key) is res
             if again:
@@ -1009,24 +1261,138 @@ class MapsManager:
         if again:
             self._ping()
 
-    def build(self, spec, cfg):
-        """Draw a map (on a worker thread)."""
+    # -- looking ahead ------------------------------------------------------------------------
+    def look_ahead(self, spec):
+        """What the next move or zoom will want, fetched behind the map on screen once it's
+        drawn: the map's lines just around it and a zoom step either way, and the forecast
+        for those zooms (a pan finds the forecast here already: it was fetched wider)."""
+        key = spec.key()
+        if self.wanted != key:
+            return
+        cfg = self.cfg()
+        spans = spans_for(spec.region)
+        i = min(range(len(spans)), key=lambda k: abs(spans[k] - spec.span))
+        near = [spans[j] for j in (i - 1, i + 1) if 0 <= j < len(spans) and spans[j] != spec.span]
+        view = spec.view()
+        want = self._line_keys(view, cfg, spec)
+        if want is not None:
+            _lines, q, _x, _y, _w, _h, ij, _k = want
+            i0, i1 = min(a for a, _b in ij), max(a for a, _b in ij)
+            j0, j1 = min(b for _a, b in ij), max(b for _a, b in ij)
+            ring = [(a, b) for a in range(i0 - 1, i1 + 2) for b in range(max(0, j0 - 1), j1 + 2)
+                    if not (i0 <= a <= i1 and j0 <= b <= j1)]
+            keys = [(svc, lay, dpi, q, a, b) for svc, lay, dpi, *_r in want[0] for a, b in ring]
+            for span in near:
+                other = self._line_keys(spec.zoomed(span).view(), cfg, spec)
+                if other is not None:
+                    keys += other[-1]
+            self.radar._want_pieces(cfg, keys, urgent=False)
+        el = ndfd.ELEMENT[spec.element]
+        for span in near:
+            if self.wanted != key:
+                return
+            z = spec.zoomed(span)
+            zview = z.view()
+            need, mpp = z.field_need(zview), z.field_scale(zview)
+            if self._box_for(el[1], spec.region, spec.vt, need, mpp) is not None:
+                continue
+            try:
+                self.field_for(cfg, el[1], spec.region, spec.vt, el[4], self.src.table(cfg, el[1], spec.region),
+                               need, mpp)
+            except ApiError:
+                return
+        if self.wanted == key:
+            self._warm_far(spec, cfg)
+
+    def _warm_far(self, spec, cfg):
+        """The map's lines at the far zooms (FAR_SPAN miles and wider) around the map, downloaded
+        to the disk in the background as the Radar screen's preload does, so zooming way out finds
+        them there (each piece looked for once a session; ones on the disk aren't fetched). Off
+        with the preload (Settings > Radar > Map > Preload)."""
+        radar = self.radar
+        if radar is None or not S.enabled(cfg, "tigerweb") or not on(cfg, "radar_preload"):
+            return
+        keys = []
+        for span in spans_for(spec.region):
+            if span >= FAR_SPAN and span != spec.span:
+                want = self._line_keys(spec.zoomed(span).view(), cfg, spec)
+                if want is not None:
+                    keys += want[-1]
+        with self.lock:
+            keys = [k for k in keys if k not in self.warmed]
+            if len(self.warmed) > 20000:
+                self.warmed.clear()
+            self.warmed.update(keys)
+        with radar.piece_lock:
+            keys = [k for k in keys if k not in radar.pieces and k not in radar.piece_busy]
+        urls = [u for u in (radar._piece_url(cfg, k) for k in keys) if not radar.http.on_disk(u, RM.PIECE_DISK_S)]
+        if not urls:
+            return
+        with self.lock:
+            self.warm_queue.extend(urls)
+            start = max(0, min(WARM_WORKERS - self.warm_workers, len(self.warm_queue)))
+            self.warm_workers += start
+        for _ in range(start):
+            threading.Thread(target=self._warm_worker, daemon=True).start()
+
+    def _warm_worker(self):
+        while True:
+            with self.lock:
+                if not self.warm_queue:
+                    self.warm_workers -= 1
+                    return
+                url = self.warm_queue.pop(0)
+            until = time.time() + 30
+            while self.drawing() and time.time() < until:
+                time.sleep(0.2)            # the map on screen goes first
+            try:
+                self.radar.http.get_image(url, ttl=0, min_age=0, disk_ttl=RM.PIECE_DISK_S, keep=False)
+            except ApiError:
+                pass
+
+    def drawing(self):
+        """True while the map on screen is waiting to be drawn or being drawn."""
+        with self.lock:
+            want = ("build", self.wanted, False)
+            return want in self.running or any(k == want for k, _f in self.jobs)
+
+    # -- drawing --------------------------------------------------------------------------
+    def build(self, spec, cfg, gone=None, patient=False):
+        """Draw a map (on a worker thread). What it needs is asked for at once: the forecast, the
+        map's lines, the towns, home's number, the hazards and the wind barbs. The lines get a
+        moment (LINES_WAIT_S), the towns a little longer, and the map is drawn again when the
+        rest has come. gone(): the map moved on, and this drawing is dropped (_Superseded).
+        patient: a map printed once (--maps), which waits for all of it (PRINT_WAIT_S)."""
+        gone = gone or (lambda: False)
         if not S.enabled(cfg, "ndfd"):
             raise ApiError(0, "NWS forecast maps are turned off in Settings (Data sources)")
+        t0 = time.time()
         res = MapResult(spec)
         el = ndfd.ELEMENT[spec.element]
         nd, kind = el[1], el[4]
         pal = spec.pal
-        table = self.src.table(cfg, nd, spec.region)
-        # the forecast, read back at two pixels a grid cell
-        fview = spec.field_view()
-        fw, fh = fview.w, fview.h
-        field = self._field(cfg, self.src.map_url(cfg, nd, spec.region, spec.vt, (fview.x0, fview.y0, fview.x1,
-                                                                                    fview.y1), fw, fh), kind, table)
-        res.field, res.fview, res.table = field, fview, table
         view = spec.view()
         res.view = view
-        inks, waiting = self._inks(view, cfg, spec)
+        need, mpp = spec.field_need(view), spec.field_scale(view)
+        lines = self._want_lines(view, cfg, spec)
+        places_job = RM._Job(self.radar._places, view, cfg) if self.radar is not None else None
+        home_in = spec.home is not None and ndfd.region_at(*spec.home) == spec.region
+        home_got = self.grid_value(spec.element, spec.vt) if home_in else None
+        home_job = RM._Job(self.point_now, cfg, spec.element, spec.region, spec.vt, *spec.home) \
+            if home_in and home_got is None else None
+        hz_job = RM._Job(self._hazard_field, cfg, spec, need, mpp) \
+            if spec.has("hazards") and kind != "wwa" and spec.look != "ascii" else None
+        barb_job = RM._Job(self._barb_picture, cfg, spec, view) if spec.has("barbs") and spec.look == "pixels" else None
+        # the forecast, read back at two pixels a grid cell
+        table = self.src.table(cfg, nd, spec.region)
+        field, fview = self.field_for(cfg, nd, spec.region, spec.vt, kind, table, need, mpp)
+        res.field, res.fview, res.table = field, fview, table
+        fw = fview.w
+        if gone():
+            raise RM._Superseded()
+        inks, waiting = self._lines(view, lines, t0, gone, patient)
+        if gone():
+            raise RM._Superseded()
         # its codes, smoothed (a continuous field) and laid on the picture's pixels
         codes, mask = field.codes, field.mask
         smooth = kind not in ndfd.CATEGORICAL
@@ -1042,31 +1408,30 @@ class MapsManager:
         # home's value, from the same small map the At home card reads
         home_text = ""
         if spec.home is not None:
-            hv, hc = None, 0
-            if ndfd.region_at(*spec.home) == spec.region:
-                got = self.grid_value(spec.element, spec.vt)
-                if got is not None:
-                    hv, hc = got
-                else:
-                    try:
-                        hv, hc = self.point_now(cfg, spec.element, spec.region, spec.vt, *spec.home)
-                        with self.lock:
-                            self.points[(spec.element, spec.region, spec.vt, round(spec.home[0], 4),
-                                         round(spec.home[1], 4))] = (time.time(), (hv, hc))
-                    except ApiError:
-                        hv = field.at(*fview.to_px(*spec.home))
-                        hc = field.clamped(hv)
+            hv, hc = home_got if home_got is not None else (None, 0)
+            if home_job is not None:
+                try:
+                    hv, hc = home_job.result()
+                    with self.lock:
+                        self.points[(spec.element, spec.region, spec.vt, round(spec.home[0], 4),
+                                     round(spec.home[1], 4))] = (time.time(), (hv, hc))
+                except ApiError:
+                    hv = field.at(*fview.to_px(*spec.home))
+                    hc = field.clamped(hv)
             res.home_value = hv
             cat = kind in ndfd.CATEGORICAL
             home_text = spec.home_name + ("  " + value_text(kind, hv, spec.imperial, hc)
                                           if spec.has("values") and not cat and hv is not None else "")
         # the towns, and their numbers
-        places = []
-        if self.radar is not None:
-            try:
-                places = self.radar._places(view, cfg) or []
-            except Exception as e:  # names are a nicety; the map stands without them
-                res.notes.append(f"place names: {e}")
+        places, late = [], []
+        if places_job is not None:
+            if places_job.wait(max(0.0, t0 + (PRINT_WAIT_S if patient else PLACES_WAIT_S) - time.time())):
+                try:
+                    places = places_job.result() or []
+                except Exception as e:  # names are a nicety; the map stands without them
+                    res.notes.append(f"place names: {e}")
+            else:
+                late.append(places_job)
         res.places = [(n, la, lo) for n, la, lo, _a in places[:400]]
         cat = kind in ndfd.CATEGORICAL
         right = cat or not spec.has("values")
@@ -1097,10 +1462,10 @@ class MapsManager:
             if spec.home is not None:
                 avoid.append(home_box(*view.to_px(*spec.home), home_text or spec.home_name))
             img.alpha_composite(isotherms(codes_o, mask_o, 5, pal, spec.imperial, avoid=avoid))
-        if spec.has("hazards") and kind != "wwa" and spec.look != "ascii":
-            self._hazards(img, cfg, spec, view, res)
-        if spec.has("barbs") and spec.look == "pixels":
-            self._barbs(img, cfg, spec, view, res)
+        if hz_job is not None:
+            self._hazards(img, hz_job, spec, view, res)
+        if barb_job is not None:
+            self._barbs(img, barb_job, spec, res)
         if spec.look == "ascii":
             res.ascii_lines = gfx.Image.merge("RGB", [inks.get("states", gfx.Image.new("L", (view.w, view.h), 0)),
                                                       inks.get("counties", gfx.Image.new("L", (view.w, view.h), 0)),
@@ -1117,8 +1482,9 @@ class MapsManager:
         res.lines_waiting = bool(waiting)
         res.built_at = time.time()
         res.sig = hash((spec.key(), res.built_at)) & 0xffffffff
-        if waiting:
-            threading.Thread(target=self._redraw_when_lines, args=(spec.key(), res, waiting), daemon=True).start()
+        if (waiting or late) and not patient:
+            threading.Thread(target=self._redraw_when_done, args=(spec.key(), res, waiting, late),
+                             daemon=True).start()
         return res
 
     def _times_now(self, cfg, nd, region):
@@ -1130,26 +1496,28 @@ class MapsManager:
         self.times_cache[(nd, region)] = (time.time(), got)
         return got
 
-    def _hazards(self, img, cfg, spec, view, res):
-        """The watches, warnings and advisories in force then, outlined in NWS's colors."""
-        try:
-            times = self._times_now(cfg, "wwa", spec.region)
-        except ApiError as e:
-            res.notes.append(f"hazards: {e}")
-            return
+    def _hazard_field(self, cfg, spec, need, mpp):
+        """The watches, warnings and advisories in force at the map's time: (Field, View), or
+        None (none listed near that time)."""
+        times = self._times_now(cfg, "wwa", spec.region)
         if not times or spec.vt is None:
-            return
+            return None
         vt = min((t for t, _i in times), key=lambda t: (abs(t - spec.vt), t))
         if abs(vt - spec.vt) > 3 * 3600:
-            return
+            return None
+        table = self.src.table(cfg, "wwa", spec.region)
+        return self.field_for(cfg, "wwa", spec.region, vt, "wwa", table, need, mpp)
+
+    def _hazards(self, img, job, spec, view, res):
+        """The hazards, outlined in NWS's colors."""
         try:
-            table = self.src.table(cfg, "wwa", spec.region)
-            fview = spec.field_view()
-            f = self._field(cfg, self.src.map_url(cfg, "wwa", spec.region, vt, (fview.x0, fview.y0, fview.x1, fview.y1),
-                                                  fview.w, fview.h), "wwa", table)
+            got = job.result()
         except ApiError as e:
             res.notes.append(f"hazards: {e}")
             return
+        if got is None:
+            return
+        f, fview = got
         if not f.names:
             return
         codes = view.turn(f.codes, fview, smooth=False)
@@ -1162,30 +1530,35 @@ class MapsManager:
         res.hazards = sorted(set(f.names.values()))
         res.hz = (f, fview)
 
-    def _barbs(self, img, cfg, spec, view, res):
-        """NWS's wind barbs at the map's time, white with a dark rim."""
-        try:
-            times = self._times_now(cfg, "windspd", spec.region)
-        except ApiError as e:
-            res.notes.append(f"wind barbs: {e}")
-            return
+    def _barb_picture(self, cfg, spec, view):
+        """NWS's wind barbs at the map's time, the map's size: (picture, None), or (None, why)."""
+        times = self._times_now(cfg, "windspd", spec.region)
         if not times or spec.vt is None:
-            return
+            return None, None
         vt = min((t for t, _i in times), key=lambda t: (abs(t - spec.vt), t))
         if abs(vt - spec.vt) > 3 * 3600:
-            res.notes.append("wind barbs: none for this time")
-            return
+            return None, "wind barbs: none for this time"
         w, h = view.w, view.h
         cap = 1600
         sw, sh = (w, h) if w <= cap else (cap, int(round(h * cap / float(w))))
+        pic = self.src.picture(cfg, self.src.map_url(cfg, "windspd.windbarbs", spec.region, vt,
+                                                     (view.x0, view.y0, view.x1, view.y1), sw, sh))
+        if pic.size != (w, h):
+            pic = pic.resize((w, h), gfx.BILINEAR)
+        return pic, None
+
+    def _barbs(self, img, job, spec, res):
+        """The wind barbs, white with a dark rim."""
         try:
-            pic = self.src.picture(cfg, self.src.map_url(cfg, "windspd.windbarbs", spec.region, vt,
-                                                         (view.x0, view.y0, view.x1, view.y1), sw, sh))
+            pic, why = job.result()
         except ApiError as e:
             res.notes.append(f"wind barbs: {e}")
             return
-        if pic.size != (w, h):
-            pic = pic.resize((w, h), gfx.BILINEAR)
+        if pic is None:
+            if why:
+                res.notes.append(why)
+            return
+        w, h = pic.size
         a = pic.getchannel("A")
         white = ink_pal(spec.pal)["value"]
         rim = a.filter(gfx.ImageFilter.MaxFilter(3))
