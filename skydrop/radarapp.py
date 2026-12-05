@@ -122,8 +122,8 @@ EXTRA_LAYERS = ("range", "sites", "markers", "placefiles")
 
 def key_name(k):
     """A key as the Keys list shows it."""
-    names = {KEY_UP: "↑", KEY_DOWN: "↓", KEY_LEFT: "←", KEY_RIGHT: "→", KEY_SLEFT: "Ctrl+←",
-             KEY_SRIGHT: "Ctrl+→", KEY_PPAGE: "PgUp", KEY_NPAGE: "PgDn", " ": "Space", "\t": "Tab"}
+    names = {KEY_UP: "↑", KEY_DOWN: "↓", KEY_LEFT: "←", KEY_RIGHT: "→", KEY_SLEFT: "Shift+←",
+             KEY_SRIGHT: "Shift+→", KEY_PPAGE: "PgUp", KEY_NPAGE: "PgDn", " ": "Space", "\t": "Tab"}
     if k in names:
         return names[k]
     for n, f in KEY_F.items():
@@ -312,6 +312,13 @@ class RadarScreen:
         self._radar_keymap = (sig, out)
         return out
 
+    def radar_avail(self):
+        """The product IDs the radar on screen has scans of (None: mosaic, or not known yet)."""
+        res = getattr(self, "last_radar", None)
+        if self.radar is None or res is None or res.view.source != "site" or not res.view.site:
+            return None
+        return self.radar.site_products(res.view.site, end=res.view.end)
+
     def keys_of(self, action):
         """The keys that do an action now (for the guide and the Keys list)."""
         return [k for k, a in self.radar_keymap().items() if a == action]
@@ -406,13 +413,27 @@ class RadarScreen:
                 if n <= 1:
                     self.flash(f"{prod.name} comes from the whole scan; it has no tilts")
                     return
-                new = cur + 1 if arg == "up" else cur - 1 if arg == "down" else int(arg or 0)
+                if arg in ("up", "down"):
+                    # in the toolbox's order (X Y Z, the low tilts some radars have, before 0.5°), past
+                    # the ones this radar doesn't send when that's known
+                    seq = [k for k in nexrad.SLOT_ORDER if k < n]
+                    avail = self.radar_avail()
+                    if avail:
+                        seq = [k for k in seq if k == cur or any(a in avail for a in prod.tilts[k])]
+                    i = seq.index(cur) if cur in seq else 0
+                    j = i + (1 if arg == "up" else -1)
+                    new = seq[j] if 0 <= j < len(seq) else cur
+                else:
+                    new = int(arg or 0)
                 new = max(0, min(n - 1, new))
                 if new == cur and arg in ("up", "down"):
                     self.flash("Already at the " + ("highest" if arg == "up" else "lowest") + " tilt")
                     return
                 self.save_cfg(*ui.set_pane_value(self, pane, "tilt", new))
-                self.flash(f"Elevation about {nexrad.tilt_label(prod, new)} (the scan shows the exact angle)")
+                label = nexrad.tilt_label(prod, new)
+                low = label in ("X", "Y", "Z")
+                self.flash(f"Elevation {label}, a tilt below 0.5° (the scan shows the exact angle)" if low else
+                           f"Elevation about {label} (the scan shows the exact angle)")
         elif kind == "site":
             self.radar_site_step(arg, loc)
         elif kind == "source":
@@ -445,6 +466,9 @@ class RadarScreen:
             st["pane"] = (pane + 1) % n if arg == "next" else max(0, min(n - 1, int(arg or 0)))
             if n > 1:
                 self.flash(f"Pane {st['pane'] + 1}: the toolbox and keys work on it")
+            else:
+                cyc = [key_name(k) for k in self.keys_of("panes:cycle")]
+                self.flash("One pane: " + (f"{cyc[0]} shows 2 or 4" if cyc else "the Panes row shows 2 or 4"))
         elif kind in ("pbase", "basemap"):
             self.step_background(pane, arg)
         elif kind == "inspect":
@@ -1271,11 +1295,12 @@ def _plist_has(cfg, key):
 
 
 def _key_from_name(name):
-    """'↑', 'F3', 'Space', 'Ctrl+←' or a character -> the key the terminal sends."""
+    """'↑', 'F3', 'Space', 'Shift+←' or a character -> the key the terminal sends. Shift, Ctrl and
+    Alt with an arrow all send the same key here ('Ctrl+←' is how 4.3.0 and before saved it)."""
     s = str(name)
-    names = {"↑": KEY_UP, "↓": KEY_DOWN, "←": KEY_LEFT, "→": KEY_RIGHT, "Ctrl+←": KEY_SLEFT, "Ctrl+→": KEY_SRIGHT,
-             "Space": " ", "Tab": "\t", "up": KEY_UP, "down": KEY_DOWN, "left": KEY_LEFT, "right": KEY_RIGHT,
-             "PgUp": KEY_PPAGE, "PgDn": KEY_NPAGE}
+    names = {"↑": KEY_UP, "↓": KEY_DOWN, "←": KEY_LEFT, "→": KEY_RIGHT, "Shift+←": KEY_SLEFT, "Shift+→": KEY_SRIGHT,
+             "Ctrl+←": KEY_SLEFT, "Ctrl+→": KEY_SRIGHT, "Space": " ", "Tab": "\t", "up": KEY_UP, "down": KEY_DOWN,
+             "left": KEY_LEFT, "right": KEY_RIGHT, "PgUp": KEY_PPAGE, "PgDn": KEY_NPAGE}
     if s in names:
         return names[s]
     m = re.fullmatch(r"[Ff](\d{1,2})", s)

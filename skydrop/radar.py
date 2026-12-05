@@ -1757,14 +1757,18 @@ class RadarManager:
             self._ping()
 
     def _map_lines(self, view, small):
-        """(service, layers, dpi, colour, strength, glow) of the TIGERweb lines on this map."""
+        """(service, layers, dpi, colour, strength, glow) of the TIGERweb lines on this map: water,
+        counties, roads and states on Classic; only the states on Plain; on the tile backgrounds
+        (imagery, topo, OpenStreetMap, your own) the lines but the water, which the tiles have."""
         _top, _bot, c_water, c_county, c_road, c_state, _glow, _tint = view.mapcolors
         out = []
-        if view.basemap in ("classic", "plain"):
+        plain = view.basemap == "plain"
+        if view.basemap == "classic":
             out.append(("Hydro", "1", 96, c_water, 0.9, False))
-        out.append(("tigerWMS_Current", "82", 96 if small else 64, c_county, 0.7 if small else 0.9, False))
-        if view.span_mi <= 600:
-            out.append(("Transportation", "0,1,2", 96 if small else 72, c_road, 0.85 if small else 0.95, False))
+        if not plain:
+            out.append(("tigerWMS_Current", "82", 96 if small else 64, c_county, 0.7 if small else 0.9, False))
+            if view.span_mi <= 600:
+                out.append(("Transportation", "0,1,2", 96 if small else 72, c_road, 0.85 if small else 0.95, False))
         out.append(("tigerWMS_Current", "80", 96 if small else 72, c_state, 1.0, not small))
         return out
 

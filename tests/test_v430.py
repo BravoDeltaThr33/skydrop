@@ -122,7 +122,7 @@ class TestScenarioKeys(S4.CacheCase):
         groups = a.scen.outlook(st["_plan"])["groups"]
         self.assertGreater(len(groups), 1)
         a.scen_key("g")                                                  # the first line
-        self.assertEqual((st["what"], st["run"], st["vt"]), ("run", groups[0]["rep"], groups[0]["first"]))
+        self.assertEqual((st["what"], st["run"], st["vt"]), ("run", groups[0]["rep"], groups[0]["rep_first"]))
         a.scen_key("g")                                                  # the next
         self.assertEqual(st["run"], groups[1]["rep"])
         a.scen_key("G")                                                  # and back
@@ -615,7 +615,8 @@ class TestHelpAndApp(unittest.TestCase):
         for screen, group in (("radar", "Radar"), ("maps", "Maps"), ("scenarios", "Scenarios")):
             for W, H in ((110, 40), (193, 53), (80, 24)):
                 body, bw = AP.help_body(rows, screen, W, H, "Drawing: kitty graphics")
-                self.assertLessEqual(len(body), H - 5)
+                if W >= 110:                       # smaller, it scrolls (4.3.1)
+                    self.assertLessEqual(len(body), H - 5)
                 lines = [text(r) for r in body]
                 self.assertTrue(all(len(ln) <= bw - 4 for ln in lines), (screen, W, H))
                 starts = [i for i, ln in enumerate(lines) if ln.startswith(group)]

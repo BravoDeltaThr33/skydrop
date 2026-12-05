@@ -1,5 +1,41 @@
 # Changelog
 
+## 4.3.1
+
+Every key, click and command-line option checked against what it does, and
+the help, guide, info cards and Settings checked against both.
+
+* **Fix**: `skydrop --daily` stopped with an error instead of printing the
+  forecast.
+* **Fix**: the Scenarios outlook said "starting now" for a line whose runs
+  start at different hours when only the first was wet now; it says "starting
+  between now and 5 PM" ("now-5 PM" on the card). A click on a line, or `g`
+  `G`, shows its newest run at the hour that run's rain starts.
+* **Fix**: on Radar, `e` from the highest tilt went on to the low tilts X, Y and
+  Z, and `E` stopped at 0.5°. Both step in the toolbox's order now (X Y Z, then
+  0.5° up), past the tilts the radar doesn't send.
+* **Fix**: a click on the status lines under the Radar, Maps or Scenarios
+  toolbox could press a toolbox row scrolled out of view.
+* **Fix**: your starred radars head the Sites list (`S`), as Settings says, and
+  the cursor stays on a radar you star.
+* **Fix**: the Plain background drew the same map as Classic; it's the theme's
+  map colors with only the state lines now.
+* The help (`?`) scrolls where it doesn't fit (↑ ↓, PgUp PgDn, the wheel) and
+  lists the keys it left out: `h` `l`, Shift-Tab, space, Home End, Esc to stop
+  reading, F5, Ctrl-Z, Local on the 8s's keys, and Esc to stop playing and a
+  right double-click to zoom out on Maps and Scenarios.
+* `V` with one pane says how to get more; a tilt below 0.5° says so.
+* Shift with an arrow is called Shift+← → in the radar's Keys list and guide
+  (Ctrl or Alt with an arrow does the same).
+* Texts put right: the radar guide (the timeline's dots, Home and the starred
+  radars, the low tilts, `@` to add a marker, the middle and right clicks, the
+  loop's rows; with WASD it says its keys are skydrop's layout's), Settings
+  (Home radar, Markers, the WASD keys, Background), the info card's backgrounds
+  (Plain, your own tiles), and `v` on Settings, which shows the API keys.
+* `skydrop --help` lists `--set` and every screen `--speak` reads. The README
+  adds `--raw`, `--width`, `--no-color` and `--version`, Scenarios to read
+  aloud, and the keys above.
+
 ## 4.3.0
 
 A key for every row of the toolbox on the Scenarios, Maps and Radar screens,

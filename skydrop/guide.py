@@ -14,8 +14,10 @@ RADAR_GUIDE = [
              "resolution, every tilt. Mosaic is NOAA's national composite of all radars: smoother and wider, "
              "but with less detail. Switch with m or the Site radar / Mosaic chips."),
         ("Corner card", "radar ID, product, elevation angle and the time of the frame on screen."),
-        ("Timeline", "each square is one scan in the loop; the highlighted one is on screen. 'latest' "
-                     "means the newest scan; the loop replays the last few scans so you can see movement."),
+        ("Timeline", "the line under the map: its buttons play, pause, step and jump; each dot is a scan in the "
+                     "loop and ● is the one on screen (click a dot to show it); then the scan's time and age "
+                     "('latest' within a minute). LIVE, ARCHIVE or FILE says what plays: click it to switch "
+                     "views or close the file. The loop replays the last few scans so you can see movement."),
         ("◆ and rings", "the orange diamond, with rings around it, marks the radar shown on site radar and "
                         "moves on to the next radar as the map roams; on the mosaic it marks your location. "
                         "The yellow outline is your ZIP code."),
@@ -36,7 +38,9 @@ RADAR_GUIDE = [
                      "shows the keys that work across the card. All of them follow Settings > Radar > Keys."),
         ("Auto", "on: the radar nearest the middle of the map is used, and it changes as you pan. Turn it "
                  "off, or step with ◀ ▶, to stay on one radar."),
-        ("Home ★", "Home goes to your home radar (Settings > Radar); ★ lists your starred radars."),
+        ("Home, Sites", "Home goes to your home radar (Settings > Radar > Home radar). Sites… lists every "
+                        "radar, your starred ones (★) first: * there stars one, s shows only those, h makes one "
+                        "your home radar."),
         ("Lists", "cards that open over the map: Sites (every radar, with a filter), Layers, Alerts, "
                   "Placefiles, Markers, Radar data, Keys, Color tables, Warning colors and GPS. Arrows or a "
                   "click pick a row, enter does its main thing, letters do the rest, / finds, Esc closes. What "
@@ -85,7 +89,9 @@ RADAR_GUIDE = [
     ("Elevation (tilts)", [
         ("", "The radar scans at several angles, lowest first: about 0.5°, 0.9°, 1.3°, 1.8°, 2.4° and "
              "3.1° in Level 3, and every angle of the scan in Level 2; the scan strategy sets the exact "
-             "angles and the corner card shows the real one. The lowest sees closest to the ground near the "
+             "angles and the corner card shows the real one. Some radars also scan lower than 0.5°: Level 3 "
+             "calls those tilts X, Y and Z, first in the toolbox (dimmed where the radar has none). The "
+             "lowest sees closest to the ground near the "
              "radar, but the beam climbs with distance; Inspect shows how high it is. Higher tilts look into "
              "the middle of storms: hail cores and rotation aloft. VIL, echo tops, rainfall and composite use "
              "the whole scan, so they have no tilts."),
@@ -127,7 +133,8 @@ RADAR_GUIDE = [
         ("Cities / Temps", "place names; the newest temperature at nearby weather stations."),
         ("Range", "rings every 50 km (31 mi) around the radar, and the edge of this product's coverage."),
         ("Sites", "every radar on the map; click one to switch to it, middle-click for the nearest NEXRAD."),
-        ("Markers", "your own places (the Markers card); M (or the key in Keys) adds one at the mouse."),
+        ("Markers", "your own places (the Markers card): @ adds one at the mouse (m with the WASD keys; Keys "
+                    "below has yours), M shows or hides them."),
         ("Placefiles", "GRLevelX placefiles (spotters, lightning and more) from the Placefiles card."),
         ("Layers card", "every layer in drawing order, top first: move one up or down, turn it off, or show "
                         "it in only some panes."),
@@ -139,8 +146,9 @@ RADAR_GUIDE = [
                     "set Pane cursor to always) for a cursor in every pane at the mouse's place."),
     ]),
     ("Timeline and archive", [
-        ("Loop", "the last Loop length minutes of scans, played at Loop speed (minutes of radar time a "
-                 "second), holding the last frame for End pause; all three in the toolbox and Settings."),
+        ("Loop", "the last Length minutes of scans, up to Frames of them, played at Speed (minutes of radar "
+                 "time a second) and holding the last frame for Pause: the Loop card's rows, and Settings > "
+                 "Radar > Timeline."),
         ("Archive", "A shows the radar of another time: the loop ends at the archive time; { and } step it "
                     "an hour, PgUp and PgDn a day. Level 3 goes back to 2020, Level 2 to the 1990s."),
         ("Open file", "O opens a radar file (Level 2 or Level 3, from disk or an address): the map goes to "
@@ -166,7 +174,9 @@ RADAR_GUIDE = [
         ("Hover", "the value under the mouse pointer shows as you move it, in the sidebar or in a box by "
                   "the mouse (Settings > Radar > Hover text), with the warnings it's in. Over a placefile "
                   "icon or line you also get its details, over a radar site icon its name."),
-        ("Drag", "pans the map. The wheel zooms; a right or middle click recenters."),
+        ("Drag", "pans the map; a right-drag turns it. The wheel zooms, a double-click zooms in (a right "
+                 "double-click out), a right click centers the map there and a middle click shows the "
+                 "nearest NEXRAD."),
     ]),
     ("Your own colors", [
         ("", "Every product uses a GRLevelX-style color table (.pal). To change one, use the Color tables "
@@ -187,10 +197,16 @@ RADAR_GUIDE = [
 ]
 
 
-def guide_lines(width, ascii_only=False, keys=None):
+def guide_lines(width, ascii_only=False, keys=None, own_keys=False):
     """The guide as styled lines wrapped to width; keys: [(keys, what they do)] for its Keys part
-    (the layout in use, with your own keys)."""
+    (the layout in use, with your own keys). own_keys: the WASD layout or keys of your own, which
+    the guide's text (written for skydrop's layout) says at its top."""
     sections = list(RADAR_GUIDE)
+    if own_keys and keys:
+        head, rows = sections[0]
+        sections[0] = (head, [("", "The keys this guide names are skydrop's own layout; you use the WASD "
+                                   "layout or keys of your own, and Keys, near the end, lists the ones that "
+                                   "work now.")] + list(rows))
     if keys:
         at = next((i for i, (h, _r) in enumerate(sections) if h == "Your own colors"), len(sections))
         sections.insert(at, ("Keys", list(keys) + [("", "Settings > Radar > Keys picks skydrop's layout or "

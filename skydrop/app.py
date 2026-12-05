@@ -62,15 +62,17 @@ LISTS = ("hourly", "daily", "stations")
 HELP = [
     ("1-9, 0, M, F", "jump to a screen (0 is Settings, M the forecast maps, F the future radar)"),
     ("", "on Radar, M and F are its markers and placefiles: Tab goes on to Scenarios, or click a tab"),
-    ("Tab, ← →", "next or previous screen (arrows pan on Radar and step the times on Maps and Scenarios)"),
+    ("Tab, ← →, h l", "next or previous screen (Shift-Tab back);"),
+    ("", "on Radar the arrows pan, on Maps and Scenarios they step the times"),
     ("↑ ↓, j k", "move the selection or scroll"),
-    ("PgUp PgDn, g G", "page, top, bottom"),
+    ("PgUp PgDn, space", "page up and down"),
+    ("Home End, g G", "top and bottom"),
     ("J K", "scroll the detail pane or sidebar"),
-    ("s", "read this screen aloud (again to stop)"),
+    ("s", "read this screen aloud (s again or Esc stops)"),
     ("[ ]", "previous / next sentence while reading"),
-    ("L", "Local on the 8s presentation mode"),
+    ("L", "Local on the 8s: ← → pages, space pauses, n narration, s reads, Esc leaves"),
     ("z", "weather for another ZIP code or place"),
-    ("r", "refresh now"),
+    ("r, F5", "refresh now"),
     ("u", "switch °F and °C"),
     ("Radar", "p P product, e E tilt, n N radar, g auto radar, H home radar, S radar list, m site/mosaic"),
     ("", "v panes (1, 2, 2 stacked, 4), V next pane, + - zoom, arrows or drag pan, ( ) turn, ^ north up"),
@@ -82,21 +84,24 @@ HELP = [
     ("", "C crosshair, G follow the GPS, y mosaic layer, i the radar guide, I the data and technology"),
     ("", "while reading aloud [ ] still skip sentences; Settings > Radar > Keys: WASD or your own keys"),
     ("Maps", "m M or ↑ ↓ what to map, T P S W H A step the rows Temp, Precip, Sky, Wind, Moisture, Alerts"),
-    ("", "← → the time, Shift-← → a day, Home End first and last, space plays, a the area's view"),
-    ("", "+ - or wheel zoom, drag moves the map, right-click centers it, c home, double-click zooms in"),
+    ("", "← → the time, Shift-← → a day, Home End first and last, space plays (Esc stops), a the area's view"),
+    ("", "+ - or wheel zoom, drag moves the map, right-click centers it, c home"),
+    ("", "double-click zooms in (a right double-click out)"),
     ("", "n values, i isotherms, o counties, d roads, b wind barbs, w hazards, I the data and technology"),
     ("Scenarios", "↑ ↓ or v V the scenario, w W the Show row, e E a run, g G an outlook line, ← → the hour"),
-    ("", "Shift-← → 6 hours, Home End first and last, space plays, t colors, a the view, + - or wheel zoom"),
-    ("", "drag moves, c home, o counties, i roads, n towns, d the home ring, I the data and technology"),
+    ("", "Shift-← → 6 hours, Home End first and last, space plays (Esc stops), t colors, a the view"),
+    ("", "+ - or wheel zoom, drag moves, right-click centers, double-click zooms in (a right double-click out)"),
+    ("", "c home, o counties, i roads, n towns, d the home ring, I the data and technology"),
     ("", "each toolbox row shows its key after its caption; click a card's title to roll it up"),
     ("Alarm", "any key acknowledges a tornado alarm"),
     ("Stations", "f filter, o sort, + - radius, Enter use station"),
     ("Settings", "↑↓ move, PgUp PgDn sections, Enter opens a section or edits, ← → change, / find"),
     ("", "Esc closes a section, + - open or close them all, S save, T test, D discard"),
-    ("", "R restore sources, A test alarm, x delete source, e edit its address, v show keys"),
+    ("", "R restore sources, A test alarm, x delete source, e edit its address, v show API keys"),
     ("CRT", "c on Settings opens the CRT effects card: j k pick, h l or 0-9 level, Enter off/back,"),
     ("", "T try it, R this one to 5, A all to 5, U undo all, Esc closes"),
     ("Ctrl-L", "redraw the screen"),
+    ("Ctrl-Z", "suspend skydrop, fg brings it back (Linux and macOS)"),
     ("q", "quit"),
 ]
 # the help's groups of each screen: the help shows them first, and keeps them when it's short of room
@@ -108,7 +113,8 @@ HELP_GROUPS = ("Radar", "Maps", "Scenarios", "Alarm", "Stations", "Settings", "C
 def help_body(rows, screen, W, H, how=""):
     """The help card's lines and width: the keys for every screen, then this screen's own group
     (so a short terminal still shows it), then the other groups, and how skydrop draws (how).
-    Where they don't fit, the gaps between groups go first, then other screens' groups."""
+    Where they don't fit in H - 5 lines, the gaps between groups go first, then other screens'
+    groups; what still doesn't fit is there to scroll to (the card shows H - 5 lines of it)."""
     import textwrap
     need = max(len(what) for _k, what in rows) + 24
     bw = max(44, min(W - 4, need))
@@ -159,7 +165,7 @@ def help_body(rows, screen, W, H, how=""):
                 break
             order.remove(others[-1])
             body = [row for row in lay(order) + foot if row] + [[("Other screens' keys: press ? on them.", "dim")]]
-    return body[:max(1, H - 5)], bw
+    return body, bw
 # skydrop's own window (skydrop.exe, --window): its keys, shown after the keys of every
 # screen, where a small window still has room for them
 WINDOW_HELP = [
@@ -191,6 +197,7 @@ class App(RadarScreen, MapsScreen, ScenariosScreen):
         self.sb_drag = None        # dragging a scroll bar's thumb: the row of it that was taken hold of
         self.sel = {"hourly": 0, "daily": 0, "stations": 0, "st_filter": "weather", "st_sort": "distance"}
         self.help = False
+        self.help_top, self.help_page = 0, 0   # the help card's first line shown; its page when it scrolls
         self.flash_msg, self.flash_until = "", 0.0
         self.flash_style = "stkey"
         self.ring_off = (0, 0)          # the CRT bezel's ring of cells around the app
@@ -866,6 +873,8 @@ class App(RadarScreen, MapsScreen, ScenariosScreen):
         if self.guide is not None:
             return self.guide_key(k)
         if self.help:
+            if self.help_page and self.help_key(k):
+                return True                      # the help scrolls where it doesn't fit
             self.help = False
             return True
         if self.local8s is not None:
@@ -882,7 +891,7 @@ class App(RadarScreen, MapsScreen, ScenariosScreen):
         if k in ("q", "Q"):
             return False
         if k == "?":
-            self.help = True
+            self.help, self.help_top, self.help_page = True, 0, 0
         elif k == KEY_ESC and self.speech.active:
             self.speech.stop()
         elif self.idx == SETTINGS_IDX and self.settings.crt_key(k):
@@ -937,6 +946,16 @@ class App(RadarScreen, MapsScreen, ScenariosScreen):
             self.fscroll[self.idx] += 3
         elif k == "K":
             self.fscroll[self.idx] = max(0, self.fscroll[self.idx] - 3)
+        return True
+
+    def help_key(self, k):
+        """The help card's scrolling keys, when it doesn't fit: True if k was one."""
+        page = max(1, self.help_page - 1)
+        moves = {KEY_DOWN: 1, "j": 1, KEY_UP: -1, "k": -1, KEY_NPAGE: page, " ": page, KEY_PPAGE: -page,
+                 KEY_HOME: -10 ** 6, "g": -10 ** 6, KEY_END: 10 ** 6, "G": 10 ** 6}
+        if k not in moves:
+            return False
+        self.help_top = max(0, self.help_top + moves[k])      # the card keeps it in range
         return True
 
     def local8s_key(self, k):
@@ -1139,6 +1158,10 @@ class App(RadarScreen, MapsScreen, ScenariosScreen):
             return None
         if ev.kind in ("wheel_up", "wheel_down"):
             d = -3 if ev.kind == "wheel_up" else 3
+            if self.help:
+                if self.help_page:
+                    self.help_top = max(0, self.help_top + d)
+                return True
             if side:
                 self.fscroll[self.idx] = max(0, self.fscroll[self.idx] + d)
             else:
@@ -1161,6 +1184,8 @@ class App(RadarScreen, MapsScreen, ScenariosScreen):
         top = lay.get("body_top")
         if top is None or ev.y < top:
             return True
+        if side and (on_radar or on_maps or on_scen) and ev.y >= top + (lay.get("side_h") or 0):
+            return True          # the status lines under the toolbox: its rows scrolled out of view aren't there
         sb = lay.get("scrollbar")
         if sb and ev.button == 0 and ev.x == sb["x"] and sb["rows"][0] <= ev.y <= sb["rows"][-1]:
             k = ev.y - sb["rows"][0]
@@ -1717,7 +1742,9 @@ class App(RadarScreen, MapsScreen, ScenariosScreen):
             title, closer = " " + TITLES.get(kind[5:], "Data and technology").upper() + " ", "I"
         else:
             from .guide import guide_lines
-            lines = guide_lines(inner, self.ascii, self.guide_keys())
+            cfg = getattr(self, "cfg", None) or {}
+            lines = guide_lines(inner, self.ascii, self.guide_keys(),
+                                str(cfg.get("radar_keys") or "") == "wasd" or bool(cfg.get("radar_keymap")))
             title, closer = " RADAR GUIDE ", "i"
         bh = max(8, min(H - 2, len(lines) + 4))
         room = bh - 4
@@ -1779,7 +1806,16 @@ class App(RadarScreen, MapsScreen, ScenariosScreen):
         if who:
             how += f", in {who}"
         body, bw = help_body(rows, SCREENS[self.idx][0], W, H, how)
-        box = card("Keys", body, bw, f"{APP} {VERSION} · any key closes this", self.ascii)
+        room = max(1, H - 5)
+        top = max(0, min(self.help_top, len(body) - room))
+        self.help_top = top
+        self.help_page = room if len(body) > room else 0     # the keys scroll it (0: it all fits)
+        shown = body[top:top + room]
+        note = f"{APP} {VERSION} · any key closes this"
+        if self.help_page:
+            where = f"{top + 1}-{top + len(shown)} of {len(body)}, {'up/down' if self.ascii else '↑ ↓'} scroll"
+            note = where + ", other keys close" if len(where) + 20 <= bw - 12 else where
+        box = card("Keys", shown, bw, note, self.ascii)
         bh = len(box)
         y0, x0 = max(0, (H - bh) // 2), max(0, (W - bw) // 2)
         self.shadow(canvas, y0, x0, bw, bh)
