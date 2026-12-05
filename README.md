@@ -810,8 +810,9 @@ Ghostty does (MIT License, Mitchell Hashimoto and Ghostty contributors), in
 JetBrains Mono (SIL Open Font License 1.1) or DejaVu Sans Mono, with the 💧 from
 Noto Color Emoji (SIL Open Font License 1.1); the licenses are in
 `skydrop/fonts`.
-skydrop.exe is built with PyInstaller and carries Python, Tcl/Tk, Pillow and
-tzdata, each under its own license (`skydrop.exe --licenses` prints them all).
+skydrop.exe is built with PyInstaller and carries Python, Tcl/Tk, Pillow, numpy
+and tzdata, each under its own license (`skydrop.exe --licenses` prints them
+all).
 The look is a tribute to The Weather Channel's WeatherSTAR 4000; skydrop isn't
 affiliated with The Weather Channel, Ghostty, Gibson Ridge or any data
 provider.

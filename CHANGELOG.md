@@ -35,7 +35,8 @@ your area, hour by hour up to two days ahead.
   starts there, and `--check` tests the HRRR download.
 * The installers add **numpy** where they can: the HRRR's downloads decode about
   five times faster with it (the .deb recommends it, and skydrop.exe has it
-  inside). Without it they decode in plain Python, one at a time.
+  inside, which takes the .exe from 24 to 36 MB). Without it they decode in
+  plain Python, one at a time.
 * The model's grid covers the lower 48 states; elsewhere the screen says so.
 * On the Radar screen, `F` stays its placefiles key (as `M` stays its markers
   key): Tab goes on from Radar to Scenarios, and a click on a screen's name in

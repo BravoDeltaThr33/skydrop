@@ -142,7 +142,8 @@ def problems(exe, version):
 
     rc, out, err = run(exe, ["--licenses"], env)
     for want in ("Copyright (c) 2026 BravoDeltaThr33", "Ghostty contributors", "SIL OPEN FONT LICENSE",
-                 "Bitstream", "PYTHON SOFTWARE FOUNDATION LICENSE", "Pillow", "Apache License", "PyInstaller"):
+                 "Bitstream", "PYTHON SOFTWARE FOUNDATION LICENSE", "Pillow", "NumPy", "Apache License",
+                 "PyInstaller"):
         if want not in out:
             found.append(f"--licenses didn't print {want!r}")
 
