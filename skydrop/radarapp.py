@@ -10,13 +10,15 @@ import threading
 import time
 
 from .config import intval, on
-from .term import (KEY_DOWN, KEY_ESC, KEY_F, KEY_LEFT, KEY_RIGHT, KEY_SLEFT, KEY_SRIGHT, KEY_UP, Mouse)
+from .term import (KEY_DOWN, KEY_ESC, KEY_F, KEY_LEFT, KEY_NPAGE, KEY_PPAGE, KEY_RIGHT, KEY_SLEFT, KEY_SRIGHT,
+                   KEY_UP, Mouse)
 from .util import num
 
 # map widths in miles: about 1.4x apart, from a city block or two to the whole country
 ZOOMS = [5, 7, 10, 15, 20, 30, 40, 60, 85, 120, 170, 240, 340, 480, 680, 960, 1360, 1920, 2700]
 ROT_STEP = 15.0
 WHEEL_GAP = 0.03       # seconds: wheel reports closer than this are one notch
+FRAME_STEPS = (10, 15, 20, 30, 40, 60)   # what # steps the loop's frames through
 KEY_HOLD = 0.05        # seconds a pan, zoom or turn key holds the new picture back (keys in a row: one)
 
 # Every radar action: (action, what it does, skydrop keys, WASD keys). Settings > Radar >
@@ -42,24 +44,42 @@ RADAR_ACTIONS = [
     ("site:home", "Home radar", ["H"], ["H"]),
     ("card:sites", "Radar sites list", ["S"], ["S"]),
     ("source:toggle", "Site radar / mosaic", ["m"], ["g"]),
-    ("panes:cycle", "1, 2 or 4 panes", ["v"], ["v"]),
+    ("site:auto", "Auto radar (the one nearest the map center)", ["g"], ["b"]),
+    ("panes:cycle", "1, 2, 2 stacked or 4 panes", ["v"], ["v"]),
     ("pane:next", "Next pane", ["V"], ["V"]),
     ("inspect", "Inspect (crosshair readout)", ["x"], ["x"]),
     ("copy", "Copy the coordinates", ["X"], ["X"]),
     ("marker:add", "Add a marker at the mouse", ["@"], ["m"]),
     ("guide", "Radar guide", ["i"], ["i"]),
+    ("info", "Data and technology behind the pictures", ["I"], ["I"]),
     ("time:play", "Play / pause", [" "], [" "]),
     ("time:back", "Step back", [","], [KEY_LEFT]),
     ("time:next", "Step forward", ["."], [KEY_RIGHT]),
     ("time:begin", "First frame", ["<"], [KEY_SLEFT]),
     ("time:end", "Last frame", [">"], [KEY_SRIGHT]),
+    ("loop:-", "Shorter loop", ["["], [","]),
+    ("loop:+", "Longer loop", ["]"], ["."]),
+    ("speed:-", "Slower loop", [";"], [";"]),
+    ("speed:+", "Faster loop", ["'"], ["'"]),
+    ("delay:-", "Shorter pause at the loop's end", [":"], [":"]),
+    ("delay:+", "Longer pause at the loop's end", ['"'], ['"']),
+    ("frames:cycle", "Frames in a loop (10 to 60)", ["#"], ["#"]),
     ("archive", "Live / Archive", ["A"], ["A"]),
     ("atime:back", "Archive: an hour earlier", ["{"], ["{"]),
     ("atime:fwd", "Archive: an hour later", ["}"], ["}"]),
+    ("archive:-1d", "Archive: a day earlier", [KEY_PPAGE], [KEY_PPAGE]),
+    ("archive:+1d", "Archive: a day later", [KEY_NPAGE], [KEY_NPAGE]),
+    ("archive:-10m", "Archive: 10 minutes earlier", [], []),
+    ("archive:+10m", "Archive: 10 minutes later", [], []),
+    ("archive:now", "Archive: now", [], []),
+    ("archive:set", "Archive: type a time", [], []),
     ("toggle:cells", "Storm tracks", ["a"], ["k"]),
+    ("tracks:cycle", "Past / forecast tracks (both, past, forecast)", ["T"], ["T"]),
     ("toggle:smooth", "Smoothing", ["o"], ["o"]),
+    ("opacity:cycle", "Radar opacity (100% down to 30%)", ["%"], ["%"]),
     ("layer:next", "Mosaic layer", ["y"], ["y"]),
     ("basemap:next", "Background", ["b"], ["z"]),
+    ("basemap:prev", "Background back", ["B"], ["B"]),
     ("toggle:labels", "City names", ["l"], ["l"]),
     ("toggle:temps", "Temperatures", ["t"], ["t"]),
     ("toggle:warnings", "Warnings", ["w"], ["W"]),
@@ -69,9 +89,10 @@ RADAR_ACTIONS = [
     ("toggle:placefiles", "Placefiles", ["F"], ["F"]),
     ("card:layers", "Layers card", ["Y"], ["Y"]),
     ("card:alerts", "Alerts card", ["W"], ["!"]),
-    ("card:placefiles", "Placefiles card", [], []),
+    ("alert:next", "Next alert in view", ["!"], ["\\"]),
+    ("card:placefiles", "Placefiles card", ["f"], ["f"]),
     ("card:markers", "Markers card", [], []),
-    ("card:data", "Radar data card", [], []),
+    ("card:data", "Radar data card", ["*"], ["*"]),
     ("card:keys", "Keys list", [], []),
     ("card:tables", "Color tables card", [], []),
     ("card:wcolors", "Warning colors card", [], []),
@@ -102,7 +123,7 @@ EXTRA_LAYERS = ("range", "sites", "markers", "placefiles")
 def key_name(k):
     """A key as the Keys list shows it."""
     names = {KEY_UP: "↑", KEY_DOWN: "↓", KEY_LEFT: "←", KEY_RIGHT: "→", KEY_SLEFT: "Ctrl+←",
-             KEY_SRIGHT: "Ctrl+→", " ": "Space", "\t": "Tab"}
+             KEY_SRIGHT: "Ctrl+→", KEY_PPAGE: "PgUp", KEY_NPAGE: "PgDn", " ": "Space", "\t": "Tab"}
     if k in names:
         return names[k]
     for n, f in KEY_F.items():
@@ -334,7 +355,7 @@ class RadarScreen:
         loc = (self.model or {}).get("loc") or {}
         kind, _, arg = action.partition(":")
         keep_frame = kind in ("time", "inspect", "guide", "toggle", "opacity", "speed", "frame", "copy", "card",
-                              "marker", "delay", "rotate", "pane", "split", "gps", "open", "fold")
+                              "marker", "delay", "rotate", "pane", "split", "gps", "open", "fold", "info", "tracks")
         pane = self.active_pane()
         if kind == "product":
             keys = [p.key for p in nexrad.PRODUCTS]
@@ -399,8 +420,13 @@ class RadarScreen:
             self.flash("Site radar (one radar, Level 3 or Level 2)" if st["source"] == "site" else
                        "National radar mosaic (NOAA MRMS)")
         elif kind == "panes":
-            if arg == "cycle":
-                st["panes"] = {1: 2, 2: 4}.get(st.get("panes") or 1, 1)
+            if arg == "cycle":       # 1, 2 side by side, 2 stacked, 4, and 1 again
+                n = st.get("panes") or 1
+                stacked = n == 2 and on(self.cfg, "radar_pane_stack")
+                st["panes"] = 2 if n == 1 or (n == 2 and not stacked) else 4 if n == 2 else 1
+                if st["panes"] == 2:
+                    self.cfg["radar_pane_stack"] = "off" if n == 1 else "on"
+                    self.save_cfg("radar_pane_stack")
             elif arg in ("2s", "2x"):
                 st["panes"] = 2
                 self.cfg["radar_pane_stack"] = "on" if arg == "2s" else "off"
@@ -419,12 +445,8 @@ class RadarScreen:
             st["pane"] = (pane + 1) % n if arg == "next" else max(0, min(n - 1, int(arg or 0)))
             if n > 1:
                 self.flash(f"Pane {st['pane'] + 1}: the toolbox and keys work on it")
-        elif kind == "pbase":
-            order = ["classic", "imagery", "topo", "plain", "osm", "custom"]
-            cur = ui.pane_value(self, pane, "basemap")
-            new = order[(order.index(cur) + (1 if arg != "prev" else -1)) % len(order)] if cur in order else order[0]
-            self.save_cfg(*ui.set_pane_value(self, pane, "basemap", new))
-            self.flash(f"Pane {pane + 1} background: {new}")
+        elif kind in ("pbase", "basemap"):
+            self.step_background(pane, arg)
         elif kind == "inspect":
             st["inspect_on"] = not st.get("inspect_on")
             if st["inspect_on"]:
@@ -435,7 +457,13 @@ class RadarScreen:
             else:
                 st["inspect"] = None
         elif kind == "guide":
-            self.guide = 0
+            self.guide, self.guide_kind = 0, "radar"
+        elif kind == "info":
+            self.open_info("radar")
+        elif kind == "tracks":
+            self.cycle_tracks()
+        elif kind == "alert":
+            self.next_alert()
         elif kind == "toggle":
             if arg == "crosshair":
                 self.cfg["radar_crosshair"] = "off" if on(self.cfg, "radar_crosshair") else "on"
@@ -461,15 +489,6 @@ class RadarScreen:
             st["layer"] = order[(order.index(cur) + 1) % len(order)] if arg == "next" else arg
             st["source"] = "mosaic"
             self.flash(f"Mosaic layer: {st['layer']}")
-        elif kind == "basemap":
-            order = ["classic", "imagery", "topo", "plain", "osm", "custom"]
-            cur = self.cfg.get("radar_basemap") or "classic"
-            new = order[(order.index(cur) + 1) % len(order)] if cur in order else order[0]
-            if new == "custom" and not str(self.cfg.get("radar_map_url") or "").strip():
-                new = order[0]
-            self.cfg["radar_basemap"] = new
-            self.save_cfg("radar_basemap")
-            self.flash(f"Background: {new}")
         elif kind == "time":
             n = len(st.get("times") or []) or st.get("nframes") or 1
             cur = st["frame"] if st["frame"] is not None else n - 1
@@ -557,7 +576,11 @@ class RadarScreen:
         cur = num(self.cfg.get(key))
         cur = lo if cur is None else cur
         up = arg == "+"
-        if kind == "loop":   # 5, 10, 15, 20, 30, 45, 60, 90 minutes, 2, 3, 4, 6, 8, 12, 18, 24, 36, 48 hours
+        if arg == "cycle" and kind == "opacity":     # % : 100, 90 … 30, then 100 again
+            val = cur - step if cur - step >= lo else hi
+        elif arg == "cycle":                         # # : 10, 15, 20, 30, 40, 60 frames, then 10 again
+            val = next((x for x in FRAME_STEPS if x > cur), FRAME_STEPS[0])
+        elif kind == "loop":   # 5, 10, 15, 20, 30, 45, 60, 90 minutes, 2, 3, 4, 6, 8, 12, 18, 24, 36, 48 hours
             steps = [1, 5, 10, 15, 20, 30, 45, 60, 90, 120, 180, 240, 360, 480, 720, 1080, 1440, 2160, 2880]
             val = next((s for s in steps if s > cur), hi) if up else next((s for s in reversed(steps) if s < cur), lo)
         elif kind == "speed":
@@ -581,6 +604,54 @@ class RadarScreen:
             msg = f"Radar opacity: {self.cfg[key]}%"
         self.flash(msg)
 
+    def step_background(self, pane, arg):
+        """The Map card's Style row (◀ ▶) and b / B: the active pane's background, the next or the
+        one before. One pane's background is the Background setting itself; with more panes, or
+        once a pane has its own, the pane's own."""
+        from . import ui
+        order = ["classic", "imagery", "topo", "plain", "osm", "custom"]
+        if not str(self.cfg.get("radar_map_url") or "").strip():
+            order.remove("custom")              # no address for a background of your own
+        cur = ui.pane_value(self, pane, "basemap")
+        step = -1 if arg == "prev" else 1
+        new = order[(order.index(cur) + step) % len(order)] if cur in order else order[0]
+        own = (ui._plist(self.cfg, "radar_pane_basemaps", 4)[pane] if pane < 4 else "")
+        if pane == 0 and not own:
+            self.cfg["radar_basemap"] = new
+            self.save_cfg("radar_basemap")
+        else:
+            self.save_cfg(*ui.set_pane_value(self, pane, "basemap", new))
+        from .screens2 import BASEMAP_SHORT
+        name = BASEMAP_SHORT.get(new, new)
+        self.flash(f"Pane {pane + 1} background: {name}" if (self.radar_state.get("panes") or 1) > 1
+                   else f"Background: {name}")
+
+    def cycle_tracks(self):
+        """T: the storm tracks' past and forecast parts: both, the past only, the forecast only."""
+        st = self.radar_state
+        past, fcst = st.get("past", True), st.get("fcst", True)
+        past, fcst = (True, False) if past and fcst else (False, True) if past else (True, True)
+        st["past"], st["fcst"] = past, fcst
+        if not st.get("cells", True):
+            st["cells"] = True
+        self.flash("Storm tracks: " + ("past and forecast" if past and fcst else "past only" if past
+                                       else "forecast only"))
+
+    def next_alert(self):
+        """! : the next alert in view (as listed on the Alerts in view card), the map on it."""
+        st = self.radar_state
+        gos = st.get("_alert_gos") or []
+        if not gos:
+            self.flash("No alerts in view")
+            return
+        at = st.get("_alert_at")
+        i = next((k for k, g in enumerate(gos) if g[0] == at), -1)
+        i = (i + 1) % len(gos)
+        action, name = gos[i]
+        self.radar_action(action)
+        st["_alert_at"] = action
+        self.flash(f"Alert {i + 1} of {len(gos)}: {name}" + ("  (c returns home)" if i == 0 else ""))
+
     def archive_action(self, arg):
         st = self.radar_state
         now = time.time()
@@ -602,6 +673,9 @@ class RadarScreen:
             d = {"back": -3600, "fwd": 3600, "-1d": -86400, "+1d": 86400, "-1h": -3600, "+1h": 3600,
                  "-10m": -600, "+10m": 600}.get(arg)
             if d is None:
+                return
+            if d > 0 and not st.get("archive"):     # live already ends now: nothing later to go to
+                self.flash("Live view: nothing is later than now (A opens the archive)")
                 return
             st["atime"] = float(min(now, (st.get("atime") or now) + d))
         st["archive"] = True
@@ -1200,7 +1274,8 @@ def _key_from_name(name):
     """'↑', 'F3', 'Space', 'Ctrl+←' or a character -> the key the terminal sends."""
     s = str(name)
     names = {"↑": KEY_UP, "↓": KEY_DOWN, "←": KEY_LEFT, "→": KEY_RIGHT, "Ctrl+←": KEY_SLEFT, "Ctrl+→": KEY_SRIGHT,
-             "Space": " ", "Tab": "\t", "up": KEY_UP, "down": KEY_DOWN, "left": KEY_LEFT, "right": KEY_RIGHT}
+             "Space": " ", "Tab": "\t", "up": KEY_UP, "down": KEY_DOWN, "left": KEY_LEFT, "right": KEY_RIGHT,
+             "PgUp": KEY_PPAGE, "PgDn": KEY_NPAGE}
     if s in names:
         return names[s]
     m = re.fullmatch(r"[Ff](\d{1,2})", s)

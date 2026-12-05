@@ -222,6 +222,7 @@ STYLE_SPECS = {
     "btnact": ("key_text", "key", "b", 0, 7, "b"),        # one-shot keys (◀ ▶ + −): grey keycaps
     "btnval": ("value", "bg", "b", 15, 4, "b"),        # a value between keys: plain bold text
     "btnlbl": ("dim", "bg", "", 7, 4, ""),             # a caption
+    "keyhint": ("label", "bg", "b", 14, 4, "b"),       # the key that does it, after a caption or a control
     "btndis": ("faint", "bg", "", 8, 4, ""),
     "tgon": ("value", "bg", "b", 15, 4, "b"),          # switches: a check box, no fill
     "tgonmk": ("good", "bg", "b", 10, 4, "b"),

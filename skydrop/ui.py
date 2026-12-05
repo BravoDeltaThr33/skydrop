@@ -14,13 +14,21 @@ from .wxmath import aqi_cat, moon_info, moon_name, sun_day
 
 
 _FAMILY = {"sel": "choice", "opt": "choice", "na": "choice", "on": "switch", "off": "switch", "act": "keys",
-           "val": "keys", "lbl": "keys", "dis": "keys"}
+           "val": "keys", "lbl": "keys", "dis": "keys", "key": "keys"}
 
 
-def control(label, kind, ascii_only=False):
+def control(label, kind, ascii_only=False, key=""):
     """One control as [(text, style)]: see buttons(). Choices and keys are chips (chip*
     styles): where the terminal shows pictures under the text, each gets a thin outline of
-    its own (canvas.Outlines), so chips side by side or stacked never run together."""
+    its own (canvas.Outlines), so chips side by side or stacked never run together. key:
+    the keyboard key that does the same, shown after the control (keyhint)."""
+    out = _control(label, kind, ascii_only)
+    if key:
+        out.append((" " + key, "keyhint"))
+    return out
+
+
+def _control(label, kind, ascii_only=False):
     if kind == "sel":
         return [(f" {label} ", "chipsel")]
     if kind == "opt":
@@ -37,32 +45,66 @@ def control(label, kind, ascii_only=False):
         return [(str(label), "btnval")]
     if kind == "lbl":
         return [(str(label), "btnlbl")]
+    if kind == "key":     # a key on its own, after a caption (Show w): what steps the row
+        return [(str(label), "keyhint")]
     return [(f" {label} ", "chipna")]
+
+
+def caption_cell(caption, key, capw, keyw):
+    """A toolbox row's caption with the key that steps through the row after it, in the
+    caption column (capw + keyw + 2 wide): the keys of a card's rows line up in a column."""
+    return [(caption.ljust(capw), "btnlbl"), (" ", "text"), (key.ljust(keyw), "keyhint"), (" ", "text")]
+
+
+def caption_alone(caption, key, items, width, indent=2, ascii_only=False):
+    """Where the toolbox has no caption column (a narrow one): would the key after a caption
+    push the row's controls onto another line? Then the caption and its key go on a line of
+    their own, the controls under them (no more lines, and no control left alone)."""
+    if not key:
+        return False
+    n_key = len(buttons([(caption, "lbl", None), (key, "key", None)] + list(items), width, indent=indent,
+                        ascii_only=ascii_only)[0])
+    if n_key < 2:
+        return False
+    n_bare = len(buttons([(caption, "lbl", None)] + list(items), width, indent=indent, ascii_only=ascii_only)[0])
+    n_alone = len(buttons(list(items), width, indent=indent, ascii_only=ascii_only)[0])
+    return n_key > n_bare and 1 + n_alone <= n_key
+
+
+def caption_line(caption, key, indent=2):
+    """A caption and its key on a line of their own (see caption_alone)."""
+    return [(" " * indent, "text"), (caption, "btnlbl"), (" " + key, "keyhint")]
 
 
 def buttons(items, width, indent=2, gap=1, ascii_only=False, grid=0):
     """Clickable controls laid out in rows that wrap at width.
 
-    items: [(label, kind, action)], kind being
+    items: [(label, kind, action)] or [(label, kind, action, key)], kind being
       'sel' / 'opt'  one choice of several: the chosen one is filled, the rest are quiet chips
       'on' / 'off'   a switch, drawn as a check box (■ on, □ off) with no fill
       'act'          a one-shot key (◀ ▶ + −), drawn as a grey keycap
       'val' / 'lbl'  a value (bold) or a caption (dim) between keys
+      'key'          a keyboard key on its own (after a caption)
       'na'           a choice the radar lacks right now (faint, still clickable)
       'dis'          unavailable
+    key: the keyboard key that does what the control does, shown after it.
     Neighbours of the same kind sit one space apart, different kinds two, so each group
     reads as a unit. grid=N lines the items up in N columns (the layer switches).
     Returns (lines, hits); hits are (row, x0, x1, action) in the lines."""
     lines, hits = [], []
+    items = [tuple(it) + ("",) * (4 - len(it)) for it in items]
     if grid:   # chips in a grid share one width, so the columns line up like a keypad
-        chipw = max((len(str(lab)) for lab, kind, _a in items if kind in ("sel", "opt", "na", "act")), default=0)
-        items = [(str(lab).center(chipw) if kind in ("sel", "opt", "na", "act") else lab, kind, a)
-                 for lab, kind, a in items]
-    cells = [(control(label, kind, ascii_only), kind, action) for label, kind, action in items]
+        chipw = max((len(str(lab)) for lab, kind, _a, _k in items if kind in ("sel", "opt", "na", "act")), default=0)
+        items = [(str(lab).center(chipw) if kind in ("sel", "opt", "na", "act") else lab, kind, a, k)
+                 for lab, kind, a, k in items]
+    cells = [(control(label, kind, ascii_only, key), kind, action) for label, kind, action, key in items]
     if grid:
         chips = all(kind in ("sel", "opt", "na", "act") for _s, kind, _a in cells)
         colw = max(seglen(c[0]) for c in cells) + (1 if chips else 2) if cells else 1
         cols = max(1, min(grid, (width - indent + 2) // colw))
+        if cols < grid and not chips and (width - indent + 1) // (colw - 1) > cols:
+            colw -= 1        # switches with their keys: a cell closer, rather than a column fewer
+            cols = max(1, min(grid, (width - indent + 1) // colw))
         for i in range(0, len(cells), cols):
             row, x = [(" " * indent, "text")], indent
             for segs, kind, action in cells[i:i + cols]:
@@ -76,6 +118,8 @@ def buttons(items, width, indent=2, gap=1, ascii_only=False, grid=0):
     def spacing(prev, kind):
         if prev is None:
             return 0
+        if prev == "key":
+            return gap                     # a caption's key and the controls it steps: as the caption column has it
         if kind == "lbl" and prev != "lbl":
             return gap + 2                 # a caption starts a new little group: give it room
         return gap if _FAMILY.get(kind) == _FAMILY.get(prev) else gap + 1
@@ -83,7 +127,7 @@ def buttons(items, width, indent=2, gap=1, ascii_only=False, grid=0):
     # a caption and the keys after it (Opacity − 90% +) wrap together, as one unit
     units = []
     for cell in cells:
-        if units and cell[1] in ("act", "val") and units[-1][0][1] == "lbl":
+        if units and cell[1] in ("act", "val", "key") and units[-1][0][1] == "lbl":
             units[-1].append(cell)
         else:
             units.append([cell])
@@ -188,8 +232,9 @@ def flow_columns(W, min_col=52, max_cols=3, gap=3):
 def fits(items, width, indent=2, gap=1):
     """Would these controls fit on one row?"""
     total, prev = indent, None
-    for label, kind, _a in items:
-        total += sum(len(t) for t, _s in control(label, kind)) + (0 if prev is None else gap)
+    for it in items:
+        label, kind, key = it[0], it[1], (it[3] if len(it) > 3 else "")
+        total += sum(len(t) for t, _s in control(label, kind, key=key)) + (0 if prev is None else gap)
         prev = kind
     return total <= width
 
@@ -209,16 +254,19 @@ class Head(list):
     title and a note, anywhere else). roll: None, or whether the card is rolled up into its
     title bar (its title then starts with an arrow to click: ▾ open, ▸ rolled up)."""
 
-    def __init__(self, title, note="", style="title", indent=None, roll=None):
-        super().__init__([(title, style)] + ([("  " + note, "dim")] if note else []))
+    def __init__(self, title, note="", style="title", indent=None, roll=None, keys=""):
+        super().__init__([(title, style)] + ([("  " + note, "dim")] if note else []) +
+                         ([("  " + keys, "keyhint")] if keys else []))
         self.title, self.note, self.style, self.indent, self.roll = title, note, style, indent, roll
+        self.keys = keys
 
 
-def section(title, width=0, note="", style="title", indent=None, roll=None):
+def section(title, width=0, note="", style="title", indent=None, roll=None, keys=""):
     """The heading of a section: the lines after it, up to the next heading, go in a card
     under this title (see cardify). `indent`: how many leading cells its lines lose, when
-    not cardify's usual (0 keeps a table's selection marker column). roll: see Head."""
-    return Head(title, note, style, indent, roll)
+    not cardify's usual (0 keeps a table's selection marker column). roll: see Head. keys:
+    the keyboard keys for the whole card (← → for its hours), after the note."""
+    return Head(title, note, style, indent, roll, keys)
 
 
 def roll_arrow(rolled, ascii_only=False):
@@ -291,12 +339,13 @@ def cardify(lines, width, ascii_only=False, indent=2):
         title = head.title
         if head.roll is not None:
             title = roll_arrow(head.roll, ascii_only) + " " + title
+        keys = getattr(head, "keys", "")
         if head.roll:
-            out += card(title, [], width, head.note, ascii_only, title_style=head.style, rolled=True)
+            out += card(title, [], width, head.note, ascii_only, title_style=head.style, rolled=True, keys=keys)
             body = []
         else:
             out += card(title, [dedent(lines[k], cut) for k in body], width, head.note, ascii_only,
-                        title_style=head.style)
+                        title_style=head.style, keys=keys)
         for k in range(i, j):
             where[k] = top
         for r, k in enumerate(body):

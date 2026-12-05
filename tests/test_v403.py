@@ -10,6 +10,7 @@ import datetime as dt
 import os
 import sys
 import tempfile
+import threading
 import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -40,7 +41,8 @@ def hours(n=48, temp=20.0, pop=0, rain=0.0, **kw):
 
 class Spy:
     """Records what the chart writes (gfx.draw_text), its tags (charts._tag, with the box each
-    takes) and its rounded columns (ImageDraw.rounded_rectangle), while it draws."""
+    takes) and its rounded columns (ImageDraw.rounded_rectangle), while it draws: in this thread
+    only, so a picture another test left drawing in the background isn't counted."""
 
     def __init__(self):
         self.texts, self.tags, self.rounded, self.lines = [], [], [], []
@@ -48,23 +50,27 @@ class Spy:
     def __enter__(self):
         self.real = (gfx.draw_text, C._tag, gfx.ImageDraw.ImageDraw.rounded_rectangle, C._line_mask)
         real_text, real_tag, real_round, real_mask = self.real
+        me = threading.get_ident()
 
         def text(draw, xy, txt, fnt, fill, anchor="la", **kw):
-            self.texts.append((txt, xy, fill, anchor))
+            if threading.get_ident() == me:
+                self.texts.append((txt, xy, fill, anchor))
             return real_text(draw, xy, txt, fnt, fill, anchor=anchor, **kw)
 
         def tag(d, xy, txt, *a, **kw):
             box = real_tag(d, xy, txt, *a, **kw)
-            if kw.get("draw", True):
+            if kw.get("draw", True) and threading.get_ident() == me:
                 self.tags.append((txt, box, kw.get("within")))
             return box
 
         def rounded(draw, xy, *a, **kw):
-            self.rounded.append((tuple(xy), kw.get("fill")))
+            if threading.get_ident() == me:
+                self.rounded.append((tuple(xy), kw.get("fill")))
             return real_round(draw, xy, *a, **kw)
 
         def mask(size, pts, width):                 # the temperature line
-            self.lines += list(pts)
+            if threading.get_ident() == me:
+                self.lines += list(pts)
             return real_mask(size, pts, width)
         gfx.draw_text, C._tag, gfx.ImageDraw.ImageDraw.rounded_rectangle, C._line_mask = text, tag, rounded, mask
         return self

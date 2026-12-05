@@ -459,18 +459,18 @@ def on_panel(line, how="onpanel"):
 
 
 def card(title, body, width, note="", ascii_only=False, height=0, style="card", title_style="title",
-         rolled=False):
+         rolled=False, keys=""):
     """A box with rounded corners (square ones when Settings says so) `width` columns wide:
     the title set in its top edge with a short note after it when there's room, the body a
     cell in from each side, padded to `height` lines inside. A title style with a
     background of its own (an alert's colour) gets a cell of padding either side.
-    rolled: the card rolled up into its title bar, one line (the note says what's in it)."""
+    rolled: the card rolled up into its title bar, one line (the note says what's in it).
+    keys: the card's keyboard keys, after the note (they go first when both don't fit)."""
     b = BOX_ASCII if ascii_only else BOX
     if rolled:
         ends = ("-", "-") if ascii_only else ("╶", "╴")
         head = [(ends[0] + b["h"] + " ", style), (title, title_style)]
-        if note and seglen(head) + 2 + len(note) + 3 <= width:
-            head.append(("  " + note, "dim"))
+        _title_notes(head, note, keys, width, first="dim")
         head.append((" " + b["h"] * max(0, width - seglen(head) - 2) + ends[1], style))
         return [on_panel(clip(head, width))]
     inner = max(1, width - 4)
@@ -484,8 +484,7 @@ def card(title, body, width, note="", ascii_only=False, height=0, style="card", 
         head = [(b["tl"] + b["h"], style), (f" {title} ", title_style)]
     else:
         head = [(b["tl"] + b["h"] + " ", style), (title, title_style)]
-    if note and seglen(head) + 2 + len(note) + 3 <= width:
-        head.append(("  " + note, "dim"))
+    _title_notes(head, note, keys, width)
     head.append((" " + b["h"] * max(0, width - seglen(head) - 2) + b["tr"], style))
     out = [clip(head, width)]
     rows = list(body) + [[]] * max(0, height - len(body))
@@ -493,6 +492,16 @@ def card(title, body, width, note="", ascii_only=False, height=0, style="card", 
         out.append([(b["v"] + " ", style)] + padto(clip(ln, inner), inner) + [(" " + b["v"], style)])
     out.append([(b["bl"] + b["h"] * max(0, width - 2) + b["br"], style)])
     return [on_panel(ln) for ln in out]
+
+
+def _title_notes(head, note, keys, width, first="keyhint"):
+    """A card title's note and then its keys, where they fit (3 cells kept for the corner);
+    when only one fits, the keys (a rolled-up card's summary: first="dim")."""
+    room = width - seglen(head) - 3
+    want = [(t, sty) for t, sty in ((note, "dim"), (keys, "keyhint")) if t]
+    if sum(2 + len(t) for t, _s in want) > room:
+        want = sorted((x for x in want if 2 + len(x[0]) <= room), key=lambda x: x[1] != first)[:1]
+    head += [("  " + t, sty) for t, sty in want]
 
 
 def rule(width, title=None, style="faint", title_style="title"):

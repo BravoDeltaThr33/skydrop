@@ -11,6 +11,7 @@ Everything on it is a model's forecast, not a radar's observation, and says so."
 
 import copy
 import math
+import re
 import time
 
 from . import hrrr, ui
@@ -28,6 +29,11 @@ SECTIONS = [("outlook", "Outlook"), ("scenario", "Scenario"), ("home", "At home"
             ("layers", "Layers"), ("mouse", "Under the mouse"), ("source", "Source")]
 LAYER_NAMES = [("counties", "Counties"), ("roads", "Roads"), ("towns", "Towns"), ("ring", "Home ring")]
 LAYER_KEYS = {"o": "counties", "i": "roads", "n": "towns", "d": "ring"}
+LAYER_KEY = {name: k for k, name in LAYER_KEYS.items()}
+# the toolbox's rows and the keys that step through them (Shift steps back)
+ROW_KEYS = {"g": "outlook:next", "G": "outlook:prev", "w": "show:next", "W": "show:prev", "e": "runs:next",
+            "E": "runs:prev", "a": "area:next"}
+AREAS = ("local", "region", "all")      # Area > View, in the order a steps through them
 STEP_S = 0.8            # seconds each hour shows while the hours play
 END_HOLD_S = 2.0        # and the last one, before they start over
 WHEEL_GAP = MS.WHEEL_GAP
@@ -432,7 +438,7 @@ def sidebar(v, m, st, ctx, side_w, height):
     cfg = v.cfg
     F = v.fmt
     sw = side_w - 2
-    c = MS._Cards(v, sw)
+    c = MS._Cards(v, sw, keyw=3)
     c.shut = rolled(cfg)
     plan, o, rows = ctx["plan"], ctx["outlook"], ctx["rows"]
     hlat, hlon, hname = MS.home_of(m)
@@ -441,7 +447,8 @@ def sidebar(v, m, st, ctx, side_w, height):
 
     # -- Outlook: what the runs bring home in the next hours
     title, tstyle, text = headline(o, F, hname)
-    if not c.head("outlook", "Outlook", f"next {SC.WINDOW_H} hours", title):
+    if not c.head("outlook", "Outlook", f"next {SC.WINDOW_H} hours" if c.cw else f"{SC.WINDOW_H} hours", title,
+                  keys="g G"):
         c.line([("  " + title, tstyle if tstyle != "dim" else "label")])
         if text:
             c.out.extend(wrap(text, c.width, "text", 2))
@@ -455,6 +462,8 @@ def sidebar(v, m, st, ctx, side_w, height):
             name = SC.KIND_TITLES[g["kind"]]
             shown = what == "run" and run == g["rep"]
             room = max(4, c.width - 4 - 10 - len(count) - 1)
+            if len(when) > room:       # a narrow toolbox: 10a-12p, not 10 AM-12 P
+                when = re.sub(r" ?([AP])M\b", lambda mm: mm.group(1).lower(), when)
             line = [("  ", "text"), (("▸ " if not v.ascii else "> ") if shown else "  ", "accent"),
                     (name[:9].ljust(10), SC.KIND_STYLES.get(g["kind"], "value")),
                     (clip([(when, "text")], room)[0][0].ljust(room) if when else " " * room, "text"), (" ", "text"),
@@ -468,8 +477,9 @@ def sidebar(v, m, st, ctx, side_w, height):
 
     # -- Scenario: what the map shows
     view_name = SC.VIEW_NAMES.get(what, "") if what != "run" else run_text(F, run)
-    if not c.head("scenario", "Scenario", "↑ ↓  t colors" if not v.ascii else "up/down  t colors", view_name):
-        c.row("Show", [(name, "sel" if what == key else "opt", f"view:{key}") for key, name in SC.VIEWS], grid=3)
+    if not c.head("scenario", "Scenario", "", view_name, keys="↑ ↓" if not v.ascii else "up/down"):
+        c.row("Show", [(name, "sel" if what == key else "opt", f"view:{key}") for key, name in SC.VIEWS], grid=3,
+              key="w W")
         vt = plan.hours[sel] if plan.hours else None
         reach = {k[0] for k in plan.members.get(vt, ())} if vt is not None else set()
         chips = []
@@ -479,13 +489,14 @@ def sidebar(v, m, st, ctx, side_w, height):
                 or cyc in reach else "na"
             chips.append((run_chip(F, cyc), style, f"run:{cyc}"))
         if chips:
-            c.row("Runs", chips)
+            c.row("Runs", chips, key="e E")
         colors = colors_of(cfg)
         c.row("Colors", [("Type", "sel" if colors == "type" else "opt", "colors:type"),
-                         ("Radar", "sel" if colors == "radar" else "opt", "colors:radar")])
+                         ("Radar", "sel" if colors == "radar" else "opt", "colors:radar")], key="t")
 
     # -- At home: each hour, how many runs bring rain within the ring
-    if not c.head("home", "At home", f"{hname} · {F.dist(radius)}", hname):
+    if not c.head("home", "At home", f"{hname} · {F.dist(radius)}" if c.cw else F.dist(radius), hname,
+                  keys="← →" if not v.ascii else "left/right"):
         if not ctx["home_ok"]:
             c.out.extend(wrap("Home is off the model's grid (it covers the lower 48).", c.width, "dim"))
         elif not rows:
@@ -496,20 +507,20 @@ def sidebar(v, m, st, ctx, side_w, height):
     # -- Area
     span = st.get("span") or SC.REGION
     at_home = st.get("lat") is None
-    if not c.head("area", "Area", "+ / −" if not v.ascii else "+ / -", MS.span_text(v, span)):
+    if not c.head("area", "Area", "", MS.span_text(v, span), keys="+ −" if not v.ascii else "+ -"):
         c.row("View", [("Local", "sel" if span == SC.LOCAL and at_home else "opt", "view_area:local"),
                        ("Region", "sel" if span == SC.REGION and at_home else "opt", "view_area:region"),
-                       ("Country", "sel" if span == SC.COUNTRY and not at_home else "opt", "view_area:all")])
-        c.row("Center", [("Home", "sel" if at_home else "act", "center:home")] +
-              ([("drag the map to move it", "lbl", None)] if at_home and sw >= 44 else []))
+                       ("Country", "sel" if span == SC.COUNTRY and not at_home else "opt", "view_area:all")],
+              key="a")
+        MS.center_row(c, at_home)
         where = hname if at_home else MS.latlon_text(*ctx["center"], digits=2)
         c.text("", [(MS.span_text(v, span), "dim"), (" · ", "dim"), (where, "label")])
 
     # -- Layers
     lay = SC.layers_on(cfg)
-    if not c.head("layers", "Layers", "o i n d", f"{len(lay)} of {len(LAYER_NAMES)} on"):
-        c.row("", [(name, "on" if key in lay else "off", f"layer:{key}") for key, name in LAYER_NAMES], full=True,
-              grid=2)
+    if not c.head("layers", "Layers", "", f"{len(lay)} of {len(LAYER_NAMES)} on"):
+        c.row("", [(name, "on" if key in lay else "off", f"layer:{key}", LAYER_KEY[key]) for key, name in LAYER_NAMES],
+              full=True, grid=2)
 
     # -- Under the mouse
     if on(cfg, "scen_hover") and not c.head("mouse", "Under the mouse", "" if st.get("hover") else "point or click"):
@@ -529,6 +540,7 @@ def sidebar(v, m, st, ctx, side_w, height):
         err = ctx.get("error")
         if err:
             c.out.extend(wrap(err, c.width, "warn", 2))
+        c.row("", [("Info…", "act", "info", "I"), ("the data and technology", "lbl", None)], full=True)
     side, where = ui.cardify(c.out, side_w, v.ascii)
     st["_side_hits"] = [(where[r], x0, x1, a) for r, x0, x1, a in c.hits if r < len(where)]
     return side
@@ -832,12 +844,17 @@ class ScenariosScreen:
             return True
         if not isinstance(k, str):
             return False
+        if k == "I":
+            self.open_info("scenarios")
+            return True
         action = {KEY_RIGHT: "time:next", KEY_LEFT: "time:back", KEY_SRIGHT: "time:jump+", KEY_SLEFT: "time:jump-",
                   KEY_HOME: "time:begin", KEY_END: "time:end", " ": "time:play", "+": "zoom:in", "=": "zoom:in",
                   "-": "zoom:out", "_": "zoom:out", "c": "center:home", KEY_DOWN: "view:next", KEY_UP: "view:prev",
                   "v": "view:next", "V": "view:prev", "t": "colors:toggle"}.get(k)
         if action is None and k in LAYER_KEYS:
             action = "layer:" + LAYER_KEYS[k]
+        if action is None:
+            action = ROW_KEYS.get(k)
         if action is None:
             return False
         self.scen_action(action)
@@ -865,6 +882,16 @@ class ScenariosScreen:
                 pass
         elif kind == "group":
             self.scen_group(arg)
+        elif kind == "info":
+            self.open_info("scenarios")
+        elif kind == "outlook":
+            self.scen_outlook_step(arg)
+        elif kind == "show":
+            self.scen_show_step(arg)
+        elif kind == "runs":
+            self.scen_runs_step(arg)
+        elif kind == "area":
+            self.scen_area_step(arg)
         elif kind == "colors":
             new = arg if arg in ("type", "radar") else ("radar" if colors_of(self.cfg) == "type" else "type")
             with self.store.cfg_lock:
@@ -916,6 +943,70 @@ class ScenariosScreen:
             st["what"], st["run"] = "run", new[1]
         else:
             st["what"], st["run"] = new, None
+
+    # -- a key for each row of the toolbox: lowercase steps forward, Shift back ---------------
+    def scen_outlook_step(self, way):
+        """g / G: the next (previous) line of the outlook, the way a click on it shows it."""
+        st = self.scen_state
+        plan = st.get("_plan")
+        groups = []
+        if plan is not None and self.scen is not None:
+            groups = (self.scen.outlook(plan) or {}).get("groups") or []
+        if not groups:
+            self.flash("No outlook yet")
+            return
+        cur = next((i for i, g in enumerate(groups) if st.get("what") == "run" and st.get("run") == g["rep"]),
+                   None)
+        step = -1 if way == "prev" else 1
+        i = (cur + step) % len(groups) if cur is not None else (0 if step > 0 else len(groups) - 1)
+        self.scen_group(str(i))
+        g = groups[i]
+        when = span_short(self.fmt, g["first"], g["last"]) if g["kind"] != "dry" else ""
+        n = len(g["runs"])
+        self.flash(f"Outlook {i + 1} of {len(groups)}: {SC.KIND_TITLES[g['kind']]}"
+                   + (f", {when}" if when else "") + f" ({n} run{'s' if n != 1 else ''})")
+
+    def scen_show_step(self, way):
+        """w / W: the next (previous) of Show's maps (Latest … Worst)."""
+        st = self.scen_state
+        order = [k for k, _n in SC.VIEWS]
+        cur = st.get("what")
+        step = -1 if way == "prev" else 1
+        if cur in order:
+            new = order[(order.index(cur) + step) % len(order)]
+        else:
+            new = order[0] if step > 0 else order[-1]
+        st["what"], st["run"] = new, None
+
+    def scen_runs_step(self, way):
+        """e / E: the next older (newer) run, one at a time."""
+        st = self.scen_state
+        plan = st.get("_plan")
+        runs = list(plan.runs) if plan is not None else []
+        if not runs:
+            self.flash("No runs yet")
+            return
+        step = -1 if way == "prev" else 1
+        cur = st.get("run") if st.get("what") == "run" else None
+        if cur in runs:
+            new = runs[(runs.index(cur) + step) % len(runs)]
+        else:
+            new = runs[0] if step > 0 else runs[-1]
+        st["what"], st["run"] = "run", new
+
+    def scen_area_step(self, way):
+        """a: Area > View's next choice: Local, Region, Country."""
+        st = self.scen_state
+        at_home = st.get("lat") is None
+        span = st.get("span") or SC.REGION
+        cur = "local" if span == SC.LOCAL and at_home else "region" if span == SC.REGION and at_home else \
+            "all" if span == SC.COUNTRY and not at_home else None
+        step = -1 if way == "prev" else 1
+        if cur in AREAS:
+            new = AREAS[(AREAS.index(cur) + step) % len(AREAS)]
+        else:
+            new = AREAS[0] if step > 0 else AREAS[-1]
+        self.scen_action("view_area:" + new)
 
     def scen_group(self, arg):
         """A group of the outlook: its newest run, at the hour its rain starts."""

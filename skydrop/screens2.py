@@ -568,8 +568,14 @@ def timeline_line(v, res, width, row):
     return clip(segs, width), [h for h in hits if h[2] <= width]
 
 
-def key_hint(v, *actions):
-    """The keys that do these radar actions now (the layout in use, your own keys too): 'p / P'."""
+TOOL_CAP = 9                        # the toolbox's caption column: "Level 3" and two spaces (and the keys)
+KEY_SHORT = {"Space": "Spc", "Ctrl+←": "C-←", "Ctrl+→": "C-→"}
+ASCII_KEYS = {"↑": "up", "↓": "dn", "←": "lt", "→": "rt", "C-←": "C-lt", "C-→": "C-rt"}
+
+
+def row_key(v, *actions):
+    """The keys of these radar actions as the toolbox shows them, after a row's caption or a
+    control's label: 'b', '[ ]', 'Spc' (the layout in use, your own keys too; '' for none)."""
     from .radarapp import key_name
     keys_of = getattr(v, "keys_of", None)
     if keys_of is None:
@@ -578,11 +584,20 @@ def key_hint(v, *actions):
     for action in actions:
         ks = sorted((key_name(k) for k in keys_of(action)), key=lambda n: (len(n) > 1, n))
         if ks:
-            out.append(ks[0])
-    return " / ".join(out) if len(actions) <= 2 else " ".join(out)
+            k = KEY_SHORT.get(ks[0], ks[0])
+            out.append(ASCII_KEYS.get(k, k) if getattr(v, "ascii", False) else k)
+    if out in (["]", "["], [".", ","]):
+        out.reverse()                  # a pair of keys as they sit on the keyboard: [ ] (WASD's tilt)
+    return " ".join(out)
 
 
-TOOL_CAP = 9                        # the toolbox's caption column: "Level 3" and two spaces
+# each toolbox row's key(s): what the caption column shows
+ROW_ACTIONS = {"source": ("source:toggle",), "radar": ("site:next", "site:prev"), "layer": ("layer:next",),
+               "tilt": ("tilt:up", "tilt:down"),
+               "view": ("archive",), "when": ("atime:back", "atime:fwd"), "play": ("time:play",),
+               "length": ("loop:-", "loop:+"), "speed": ("speed:-", "speed:+"), "pause": ("delay:-", "delay:+"),
+               "frames": ("frames:cycle",), "style": ("basemap:next", "basemap:prev"), "opacity": ("opacity:cycle",),
+               "turn": ("rotate:left", "rotate:right"), "panes": ("panes:cycle",)}
 
 
 def loop_text(minutes):
@@ -607,31 +622,49 @@ def toolbox(v, m, res, sw, loc, compact=False):
     out, hits = [], []
     asc = v.ascii
     width = sw - 1                      # the last column holds the scroll arrows
-    cw = TOOL_CAP if width >= 40 else 0     # a narrow sidebar puts captions in line, before the controls
+    rk = {name: row_key(v, *acts) for name, acts in ROW_ACTIONS.items()}
+    keyw = max(1, min(5, max(len(k) for k in rk.values())))
+
+    def K(*actions):
+        return row_key(v, *actions)
+    # a narrow sidebar puts captions in line, before the controls; a wide one in a column, each
+    # with the key that steps through its row
+    cw = TOOL_CAP + keyw if width >= 40 else 0
     pane = min(st.get("pane") or 0, (st.get("panes") or 1) - 1)
     many = (st.get("panes") or 1) > 1
     shut = ui.rolled_sections(cfg)
 
-    def head(sid, title, note="", summary=""):
+    def head(sid, title, note="", summary="", keys=""):
         """A card's title bar, a click on which rolls the card up or down: True when it's rolled up
-        (the card's lines are then left out)."""
+        (the card's lines are then left out). keys: the keys that work across the card."""
         rolled = sid in shut
         hits.append((len(out), 0, sw, f"fold:{sid}"))
-        out.append(ui.section(title, sw, summary if rolled else note, roll=rolled))
+        out.append(ui.section(title, sw, summary if rolled else note, roll=rolled, keys=keys))
         return rolled
 
-    def row(caption, items, full=False, keep=False, pad=0, even=False, **kw):
+    def row(caption, items, full=False, keep=False, pad=0, even=False, key="", fit_keys=False, **kw):
         """Controls after a caption in the caption column (full: across the card, no caption); rows
         they wrap onto start under the first control. With no caption column the caption goes
         before the controls (`pad` wide, so a few rows of them line up), or for a grid of them
         on a line of its own (keep) or not at all. even: when they wrap, the same number of
-        controls on each row (two and two, not three and a lone one)."""
+        controls on each row (two and two, not three and a lone one). key: the key that steps
+        through the row, after the caption. fit_keys: the controls' own keys (each item's fourth
+        part) only where they take no more lines than the controls alone."""
         indent = 2 if full or not cw else 2 + cw
+        if fit_keys:
+            bare = [tuple(it[:3]) for it in items]
+            if len(ui.buttons(items, width, indent=indent, ascii_only=asc, **kw)[0]) > \
+                    len(ui.buttons(bare, width, indent=indent, ascii_only=asc, **kw)[0]):
+                items = bare
         if caption and not cw:
             if not kw.get("grid"):
-                items = [(caption.ljust(pad), "lbl", None)] + list(items)
-            elif keep:
-                out.append([("  ", "text"), (caption, "btnlbl")])
+                if not pad and ui.caption_alone(caption, key, items, width, indent, asc):
+                    out.append(ui.caption_line(caption, key, indent))   # its key would push a control on
+                else:
+                    items = [(caption.ljust(pad), "lbl", None)] + \
+                        ([(key.ljust(keyw) if pad else key, "key", None)] if key else []) + list(items)
+            elif keep or key:                # a grid's caption on a line of its own (and its key)
+                out.append([("  ", "text"), (caption, "btnlbl")] + ([(" " + key, "keyhint")] if key else []))
         lines, hh = ui.buttons(items, width, indent=indent, ascii_only=asc, **kw)
         if even and len(lines) > 1:
             per = -(-len(items) // len(lines))
@@ -642,7 +675,7 @@ def toolbox(v, m, res, sw, loc, compact=False):
                 lines += part
         lines = lines or [[(" " * indent, "text")]]
         if caption and cw and not full:
-            lines[0] = [("  ", "text"), (caption, "btnlbl"), (" " * (cw - len(caption)), "text")] + lines[0][1:]
+            lines[0] = [("  ", "text")] + ui.caption_cell(caption, key, cw - keyw - 2, keyw) + lines[0][1:]
         base = len(out)
         out.extend(lines)
         hits.extend((base + r, x0, x1, a) for r, x0, x1, a in hh)
@@ -675,22 +708,23 @@ def toolbox(v, m, res, sw, loc, compact=False):
             avail = v.radar.site_products(site, end=res.view.end if res is not None else None)
 
     # -- Radar: which radar, or the national mosaic
-    if not head("radar", "Radar", key_hint(v, "site:next", "site:prev") if site_mode else "",
-                (f"{site}  {name}" if name else site) if site_mode else "national mosaic"):
-        row("Source", [("Site radar", "sel" if site_mode else "opt", "source:site"),
-                       ("Mosaic", "opt" if site_mode else "sel", "source:mosaic")])
+    if not head("radar", "Radar", "", (f"{site}  {name}" if name else site) if site_mode else "national mosaic"):
+        row("Source", [("Site radar" if cw else "Site", "sel" if site_mode else "opt", "source:site"),
+                       ("Mosaic", "opt" if site_mode else "sel", "source:mosaic")], key=rk["source"], pad=6)
         if site_mode:
             home = str(cfg.get("radar_home_site") or "").strip().upper()
-            row("Radar", [(left, "act", "site:prev"), (site, "val", "site:menu"), (right, "act", "site:next")])
+            row("Radar", [(left, "act", "site:prev"), (site, "val", "site:menu"), (right, "act", "site:next")],
+                key=rk["radar"], pad=6)
             tdwr = info.get("type") == "TDWR"
             after = ([("  " + name, "label")] if name else []) + ([("  TDWR", "dim")] if tdwr else [])
             if after and seglen(out[-1]) + seglen(after) <= width:
                 out[-1] = out[-1] + after       # the radar's name after its arrows, when there's room
             elif after:
                 text("", [(name or "TDWR", "label")] + ([("  TDWR", "dim")] if tdwr and name else []))
-            row("", [("Auto", "off" if st.get("site") else "on", "site:auto"),
-                     ("Home", "sel" if home and site == home else "opt", "site:home"), ("Sites…", "act", "site:menu"),
-                     ("Data…", "act", "card:data")], even=True)
+            row("", [("Auto", "off" if st.get("site") else "on", "site:auto", K("site:auto")),
+                     ("Home", "sel" if home and site == home else "opt", "site:home", K("site:home")),
+                     ("Sites…", "act", "site:menu", K("card:sites")),
+                     ("Data…", "act", "card:data", K("card:data"))], even=True)
             if scan.get("time"):
                 age = max(0, int((time.time() - scan["time"]) / 60))
                 dot = "good" if age < 5 else "warn" if age < 30 else "bad"
@@ -717,7 +751,7 @@ def toolbox(v, m, res, sw, loc, compact=False):
                 text("", [(" · ".join(bits), "faint")])
         else:
             row("", [("NOAA MRMS national mosaic" if width >= 46 else "NOAA MRMS mosaic", "lbl", None),
-                     ("Data…", "act", "card:data")])
+                     ("Data…", "act", "card:data", K("card:data"))], fit_keys=True)
         if st.get("file"):
             text("File", [(str(st["file"]).replace("\\", "/").rsplit("/", 1)[-1], "value"), ("  Esc goes back", "dim")])
 
@@ -733,8 +767,7 @@ def toolbox(v, m, res, sw, loc, compact=False):
                 return True
             return any(a in avail for ids in p.tilts for a in ids)
 
-        if not head("product", "Product", pane_note(key_hint(v, "product:next", "product:prev")),
-                    pane_note(prod.name)):
+        if not head("product", "Product", pane_note(), pane_note(prod.name), keys=K("product:next", "product:prev")):
             chips = []
             for c in nexrad.CATEGORIES:
                 pick = cur if cur in c[2] else next((k for k in c[2] if has(k)), c[2][0])
@@ -749,30 +782,32 @@ def toolbox(v, m, res, sw, loc, compact=False):
             el = (res.scan or {}).get("elevation") if res is not None and res.view.source == "site" else None
             text("", [(prod.name, "value")] + ([(f"  {el:.1f}° scan", "dim")] if el else []))
         tilt = ui.pane_value(v, pane, "tilt")
-        keys = key_hint(v, "tilt:up", "tilt:down")
         if prod.level2:
             angles = list((res.l2 or {}).get("angles") or []) if res is not None and res.view.product == cur else []
             near = min(angles, key=lambda a: abs(a - tilt / 10.0)) if angles else tilt / 10.0
-            if not head("tilt", "Elevation", pane_note("degrees", keys), pane_note(f"{near:.1f}°")):
+            if not head("tilt", "Elevation", pane_note("degrees"), pane_note(f"{near:.1f}°"),
+                        keys="" if cw else rk["tilt"]):
                 if angles:
                     row("Tilt", [(f"{a:.1f}", "sel" if a == near else "opt", f"tilt:{int(round(a * 10))}")
-                                 for a in angles], grid=5)
+                                 for a in angles], grid=5, key=rk["tilt"] if cw else "")
                 else:
                     text("Tilt", [(f"{tilt / 10.0:.1f}°  ", "value"), ("the volume's angles show once it loads", "dim")])
         elif len(prod.tilts) > 1:
             cur_t = min(tilt, len(prod.tilts) - 1)
-            if not head("tilt", "Elevation", pane_note("degrees", keys), pane_note(nexrad.tilt_label(prod, cur_t))):
+            if not head("tilt", "Elevation", pane_note("degrees"), pane_note(nexrad.tilt_label(prod, cur_t)),
+                        keys="" if cw else rk["tilt"]):
                 def tilt_has(k):
                     return avail is None or any(a in avail for a in prod.tilts[k])
                 row("Tilt", [(nexrad.tilt_label(prod, k).rstrip("°"),
                               "sel" if k == cur_t else ("opt" if tilt_has(k) else "na"), f"tilt:{k}")
-                             for k in nexrad.SLOT_ORDER if k < len(prod.tilts)], grid=5)
+                             for k in nexrad.SLOT_ORDER if k < len(prod.tilts)], grid=5, key=rk["tilt"] if cw else "")
     else:
         layer = st.get("layer") or "reflectivity"
         layers = (("reflectivity", "Reflectivity"), ("type", "Precip type"), ("radar+sat", "Radar+sat"),
                   ("satellite", "Satellite"))
-        if not head("product", "Product", key_hint(v, "layer:next"), dict(layers).get(layer, layer)):
-            row("Layer", [(lab, "sel" if layer == key else "opt", f"layer:{key}") for key, lab in layers], grid=2)
+        if not head("product", "Product", "", dict(layers).get(layer, layer), keys="" if cw else rk["layer"]):
+            row("Layer", [(lab, "sel" if layer == key else "opt", f"layer:{key}") for key, lab in layers], grid=2,
+                key=rk["layer"] if cw else "")
 
     # -- Loop: now or the archive, the loop's buttons, length and speed
     play = st.get("playing")
@@ -781,24 +816,31 @@ def toolbox(v, m, res, sw, loc, compact=False):
     archive = bool(st.get("archive"))
     when = when_text(st.get("atime")) + "Z" if archive and st.get("atime") else ""
     if not head("loop", "Loop", "looping" if play else "latest scan" if at_end and not archive else "looking back",
-                ("Archive " + when if archive else "Live") + (" · looping" if play else "")):
+                ("Archive " + when if archive else "Live") + (" · looping" if play else ""),
+                keys=K("time:back", "time:next")):
         row("View", [("Live", "opt" if archive else "sel", "archive:off"),
-                     ("Archive", "sel" if archive else "opt", "archive:on")])
+                     ("Archive", "sel" if archive else "opt", "archive:on")], key=rk["view"], pad=6)
         if archive:
-            row("When", [(when or "--", "val", "archive:set"), ("Set…", "act", "archive:set"), ("Now", "act", "archive:now")])
-            row("", [("−1d" if not asc else "-1d", "act", "archive:-1d"), ("−1h" if not asc else "-1h", "act", "archive:-1h"),
-                     ("−10m" if not asc else "-10m", "act", "archive:-10m"), ("+10m", "act", "archive:+10m"),
-                     ("+1h", "act", "archive:+1h"), ("+1d", "act", "archive:+1d")], grid=3)
+            row("When", [(when or "--", "val", "archive:set"), ("Set…", "act", "archive:set", K("archive:set")),
+                         ("Now", "act", "archive:now", K("archive:now"))], key=rk["when"])
+            # earlier on the left, later on the right, each with its key
+            row("", [("−1d" if not asc else "-1d", "act", "archive:-1d", K("archive:-1d")),
+                     ("+1d", "act", "archive:+1d", K("archive:+1d")),
+                     ("−1h" if not asc else "-1h", "act", "archive:-1h", K("atime:back")),
+                     ("+1h", "act", "archive:+1h", K("atime:fwd")),
+                     ("−10m" if not asc else "-10m", "act", "archive:-10m", K("archive:-10m")),
+                     ("+10m", "act", "archive:+10m", K("archive:+10m"))], grid=2)
         row("Play", [("|◀" if not asc else "|<", "act", "time:begin"), (left, "act", "time:back"),
                      (("❚❚" if not asc else "||") if play else right, "sel" if play else "act", "time:play"),
-                     (right, "act", "time:next"), ("▶|" if not asc else ">|", "act", "time:end")])
+                     (right, "act", "time:next"), ("▶|" if not asc else ">|", "act", "time:end")], key=rk["play"])
         speed = cfg.get("radar_loop_speed") or 5
         delay = (cfg.get("radar_loop_delay") if cfg.get("radar_loop_delay") is not None else 2500)
-        for cap, kind, val in (("Length", "loop", loop_text(cfg.get("radar_loop_min") or 30)),
-                               ("Speed", "speed", f"{float(speed):g}"),
-                               ("Pause", "delay", f"{float(delay) / 1000:g} s"),
-                               ("Frames", "frames", str(cfg.get("radar_frames") or 20))):
-            row(cap, [(minus, "act", f"{kind}:-"), (val.center(6), "val", None), ("+", "act", f"{kind}:+")], pad=6)
+        for cap, kind, val, key in (("Length", "loop", loop_text(cfg.get("radar_loop_min") or 30), rk["length"]),
+                                    ("Speed", "speed", f"{float(speed):g}", rk["speed"]),
+                                    ("Pause", "delay", f"{float(delay) / 1000:g} s", rk["pause"]),
+                                    ("Frames", "frames", str(cfg.get("radar_frames") or 20), rk["frames"])):
+            row(cap, [(minus, "act", f"{kind}:-"), (val.center(6), "val", None), ("+", "act", f"{kind}:+")], pad=6,
+                key=key)
 
     # -- Map: how the map and the radar on it are drawn, and the panes
     base = ui.pane_value(v, pane, "basemap")
@@ -808,18 +850,20 @@ def toolbox(v, m, res, sw, loc, compact=False):
     stacked = panes == 2 and on(cfg, "radar_pane_stack")
     if not head("map", "Map", pane_note(), " · ".join([BASEMAP_SHORT.get(base, base), f"{op}%"] +
                                                       ([f"{rot:.0f}°"] if rot else []) +
-                                                      ([f"{panes} panes"] if panes > 1 else []))):
+                                                      ([f"{panes} panes"] if panes > 1 else [])),
+                keys=K("pane:next") if many else ""):
         row("Style", [(left, "act", "pbase:prev"), (BASEMAP_SHORT.get(base, base), "val", None),
-                      (right, "act", "pbase:next")])
+                      (right, "act", "pbase:next")], key=rk["style"], pad=7)
         row("Opacity", [(minus, "act", "opacity:-"), (f"{op}%".center(6), "val", None), ("+", "act", "opacity:+"),
-                        ("Smooth", "on" if smooth else "off", "toggle:smooth")], pad=7)
+                        ("Smooth", "on" if smooth else "off", "toggle:smooth", K("toggle:smooth"))], pad=7,
+            key=rk["opacity"])
         row("Turn", [("↺" if not asc else "<", "act", "rotate:left"), (f"{rot:.0f}°".center(6), "val", None),
-                     ("↻" if not asc else ">", "act", "rotate:right"), ("North up", "act" if rot else "dis", "rotate:north")],
-            pad=7)
+                     ("↻" if not asc else ">", "act", "rotate:right"),
+                     ("North up", "act" if rot else "dis", "rotate:north", K("rotate:north"))], pad=7, key=rk["turn"])
         row("Panes", [("1", "sel" if panes == 1 else "opt", "panes:1"), ("2", "sel" if panes == 2 and not stacked else "opt",
                                                                        "panes:2"),
                       ("2↕" if not asc else "2v", "sel" if stacked else "opt", "panes:2s"),
-                      ("4", "sel" if panes == 4 else "opt", "panes:4")])
+                      ("4", "sel" if panes == 4 else "opt", "panes:4")], key=rk["panes"], pad=7)
 
     # -- Layers: what's drawn over the radar, and the cards that list them
     lay = [("Tracks", "cells"), ("Past", "past"), ("Forecast", "fcst"), ("Warnings", "warnings"),
@@ -827,22 +871,24 @@ def toolbox(v, m, res, sw, loc, compact=False):
            ("Placefiles", "placefiles")]
     lay = [(lab, key) for lab, key in lay if site_mode or key not in ("cells", "range", "past", "fcst")]
     n_on = sum(1 for _lab, key in lay if st.get(key, True))
-    if not head("layers", "Layers", key_hint(v, "toggle:cells", "toggle:warnings", "toggle:labels", "toggle:temps",
-                                             "toggle:range", "toggle:sites", "toggle:markers", "toggle:placefiles"),
-                f"{n_on} of {len(lay)} on"):
-        row("", [(lab, "on" if st.get(key, True) else "off", f"toggle:{key}") for lab, key in lay], full=True, grid=3)
-        row("", [("Layers…", "act", "card:layers"), ("Placefiles…", "act", "card:placefiles"),
-                 ("Markers…", "act", "card:markers")], full=True)
+    if not head("layers", "Layers", "", f"{n_on} of {len(lay)} on"):
+        lkey = {"past": "tracks:cycle", "fcst": "tracks:cycle"}
+        row("", [(lab, "on" if st.get(key, True) else "off", f"toggle:{key}", K(lkey.get(key, f"toggle:{key}")))
+                 for lab, key in lay], full=True, grid=3)
+        row("", [("Layers…", "act", "card:layers", K("card:layers")),
+                 ("Placefiles…", "act", "card:placefiles", K("card:placefiles")),
+                 ("Markers…", "act", "card:markers", K("card:markers"))], full=True)
 
     # -- Tools
-    guide_key = key_hint(v, "guide")
     tools_on = [n_ for n_, ok in (("Inspect", st.get("inspect_on")), ("Crosshair", on(cfg, "radar_crosshair")),
                                   ("Follow GPS", on(cfg, "radar_follow_gps"))) if ok]
-    if not head("tools", "Tools", f"{guide_key} guide" if guide_key else "", " · ".join(tools_on)):
-        row("", [("Inspect", "on" if st.get("inspect_on") else "off", "inspect"),
-                 ("Crosshair", "on" if on(cfg, "radar_crosshair") else "off", "toggle:crosshair"),
-                 ("Follow GPS", "on" if on(cfg, "radar_follow_gps") else "off", "gps:follow")], full=True, grid=3)
-        row("", [("Copy lat/lon", "act", "copy"), ("Open file…", "act", "open"), ("Guide", "act", "guide")], full=True)
+    if not head("tools", "Tools", "", " · ".join(tools_on)):
+        row("", [("Inspect", "on" if st.get("inspect_on") else "off", "inspect", K("inspect")),
+                 ("Crosshair", "on" if on(cfg, "radar_crosshair") else "off", "toggle:crosshair", K("toggle:crosshair")),
+                 ("Follow GPS", "on" if on(cfg, "radar_follow_gps") else "off", "gps:follow", K("gps:follow"))],
+            full=True, grid=3)
+        row("", [("Copy lat/lon", "act", "copy", K("copy")), ("Open file…", "act", "open", K("open")),
+                 ("Guide", "act", "guide", K("guide")), ("Info…", "act", "info", K("info"))], full=True, even=True)
     return out, hits
 
 
@@ -862,11 +908,12 @@ def radar_sidebar(m, v, res, side_w, inspect, F, loc, height=None, main_res=None
     site_mode = res is not None and res.view.source == "site"
     shut = ui.rolled_sections(v.cfg)
 
-    def head(sid, title, note="", summary=None):
+    def head(sid, title, note="", summary=None, keys=""):
         """A card's title bar (see toolbox): True when the card is rolled up."""
         rolled = sid in shut
         hits.append((len(side), 0, sw, f"fold:{sid}"))
-        side.append(ui.section(title, sw, (note if summary is None else summary) if rolled else note, roll=rolled))
+        side.append(ui.section(title, sw, (note if summary is None else summary) if rolled else note, roll=rolled,
+                               keys=keys))
         return rolled
 
     if inspect is not None and res is not None:
@@ -905,7 +952,18 @@ def radar_sidebar(m, v, res, side_w, inspect, F, loc, height=None, main_res=None
     area = [a for a in m.get("area_alerts") or [] if a.get("rings") and a.get("dist") is not None
             and a["dist"] <= span * 0.75]
     warns = area or [w for w in m.get("sbw") or [] if w.get("dist") is not None and w["dist"] <= span * 0.7]
-    if not head("alerts", "Alerts in view", "click to go" if warns else "", f"{len(warns)} in view" if warns else "none"):
+    # where each goes, for the key that steps through them (it works with the card rolled up too)
+    gos = []
+    for w in warns:
+        c = rings_center(w["rings"]) if w.get("rings") else None
+        if c:
+            name = (w.get("event") if area else w.get("name")) or "Alert"
+            where = "covers you" if (w.get("in_zip") or w.get("inside")) else \
+                f"{F.dist(w['dist'])} {compass(w.get('bearing'))}"
+            gos.append((f"go:{c[0]:.4f},{c[1]:.4f}", f"{name}, {where}"))
+    st["_alert_gos"] = gos
+    if not head("alerts", "Alerts in view", "click to go" if warns else "", f"{len(warns)} in view" if warns else "none",
+                keys=row_key(v, "alert:next") if gos else ""):
         if warns:
             for w in warns[:8]:
                 if area:
@@ -931,7 +989,8 @@ def radar_sidebar(m, v, res, side_w, inspect, F, loc, height=None, main_res=None
                     side.append(clip([("    " + sub, "bad" if "OBSERVED" in tag or "EMERGENCY" in tag else "faint")], sw))
         else:
             side.append([("  none", "good")])
-        lines, hh = ui.buttons([("All alerts…", "act", "card:alerts")], sw - 1, ascii_only=v.ascii)
+        lines, hh = ui.buttons([("All alerts…", "act", "card:alerts", row_key(v, "card:alerts"))], sw - 1,
+                               ascii_only=v.ascii)
         hits.extend((len(side) + r, x0, x1, a) for r, x0, x1, a in hh)
         side.extend(lines)
     if not head("nowcast", "Nowcast", "estimate", ""):

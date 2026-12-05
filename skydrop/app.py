@@ -72,19 +72,23 @@ HELP = [
     ("z", "weather for another ZIP code or place"),
     ("r", "refresh now"),
     ("u", "switch °F and °C"),
-    ("Radar", "p P product, e E tilt, n N radar, H home radar, S radar list, m site/mosaic, v panes"),
-    ("", "V pane, + - or wheel zoom, arrows or drag pan, ( ) or right-drag turn, ^ north up"),
-    ("", "c center, space , . < > loop, A archive ({ } an hour), O open a file, x inspect"),
-    ("", "X copy the place, a tracks, o smooth, l t w labels/temps/warnings, d range, D sites"),
-    ("", "M markers, F placefiles, Y layers, W alerts, @ marker at the mouse, C crosshair"),
-    ("", "G follow the GPS, y mosaic layer, b map background, i the radar guide"),
-    ("", "Settings > Radar > Keys: the WASD layout or your own keys"),
-    ("Maps", "m M or ↑ ↓ what to map, ← → the time, Shift-← → a day, Home End first and last, space plays"),
+    ("Radar", "p P product, e E tilt, n N radar, g auto radar, H home radar, S radar list, m site/mosaic"),
+    ("", "v panes (1, 2, 2 stacked, 4), V next pane, + - zoom, arrows or drag pan, ( ) turn, ^ north up"),
+    ("", "c center, space , . < > loop, [ ] its length, ; ' its speed, : \" its end pause, # its frames"),
+    ("", "A archive ({ } an hour, PgUp PgDn a day), O open a file, x inspect, X copy the place"),
+    ("", "a tracks, T past/forecast tracks, o smooth, % opacity, b map background (B back)"),
+    ("", "l t w labels/temps/warnings, d range, D sites, M markers, F placefiles, Y layers card"),
+    ("", "f placefiles card, * radar data card, W alerts card, ! next alert in view, @ marker at the mouse"),
+    ("", "C crosshair, G follow the GPS, y mosaic layer, i the radar guide, I the data and technology"),
+    ("", "while reading aloud [ ] still skip sentences; Settings > Radar > Keys: WASD or your own keys"),
+    ("Maps", "m M or ↑ ↓ what to map, T P S W H A step the rows Temp, Precip, Sky, Wind, Moisture, Alerts"),
+    ("", "← → the time, Shift-← → a day, Home End first and last, space plays, a the area's view"),
     ("", "+ - or wheel zoom, drag moves the map, right-click centers it, c home, double-click zooms in"),
-    ("", "n values, i isotherms, o counties, b wind barbs, w hazards; click a card's title to roll it up"),
-    ("Scenarios", "↑ ↓ or v V the scenario (latest run, rain or storm chance, best, worst, each run), ← → the hour,"),
-    ("", "Shift-← → 6 hours, Home End first and last, space plays, t colors, + - or wheel zoom, drag moves,"),
-    ("", "c home, o counties, i roads, n towns, d the home ring; click an outlook line for its run"),
+    ("", "n values, i isotherms, o counties, d roads, b wind barbs, w hazards, I the data and technology"),
+    ("Scenarios", "↑ ↓ or v V the scenario, w W the Show row, e E a run, g G an outlook line, ← → the hour"),
+    ("", "Shift-← → 6 hours, Home End first and last, space plays, t colors, a the view, + - or wheel zoom"),
+    ("", "drag moves, c home, o counties, i roads, n towns, d the home ring, I the data and technology"),
+    ("", "each toolbox row shows its key after its caption; click a card's title to roll it up"),
     ("Alarm", "any key acknowledges a tornado alarm"),
     ("Stations", "f filter, o sort, + - radius, Enter use station"),
     ("Settings", "↑↓ move, PgUp PgDn sections, Enter opens a section or edits, ← → change, / find"),
@@ -95,6 +99,67 @@ HELP = [
     ("Ctrl-L", "redraw the screen"),
     ("q", "quit"),
 ]
+# the help's groups of each screen: the help shows them first, and keeps them when it's short of room
+HELP_HERE = {"radar": ("Radar",), "maps": ("Maps",), "scenarios": ("Scenarios",), "stations": ("Stations",),
+             "settings": ("Settings", "CRT")}
+HELP_GROUPS = ("Radar", "Maps", "Scenarios", "Alarm", "Stations", "Settings", "CRT", "Window")
+
+
+def help_body(rows, screen, W, H, how=""):
+    """The help card's lines and width: the keys for every screen, then this screen's own group
+    (so a short terminal still shows it), then the other groups, and how skydrop draws (how).
+    Where they don't fit, the gaps between groups go first, then other screens' groups."""
+    import textwrap
+    need = max(len(what) for _k, what in rows) + 24
+    bw = max(44, min(W - 4, need))
+    tw = bw - 4 - 18
+    blocks = []
+    for keys, what in rows:
+        if keys in HELP_GROUPS:
+            blocks.append((keys, [(keys, what)]))
+        elif keys == "" and blocks and blocks[-1][0]:
+            blocks[-1][1].append((keys, what))
+        else:
+            if not blocks or blocks[-1][0]:
+                blocks.append(("", []))
+            blocks[-1][1].append((keys, what))
+    here = HELP_HERE.get(screen, ())
+    first = blocks[:1] if blocks and not blocks[0][0] else []
+    order = first + [b for b in blocks if b[0] == "Window"] + [b for b in blocks if b[0] in here] + \
+        [b for b in blocks[len(first):] if b[0] != "Window" and b[0] not in here]
+
+    flow = tw < max(len(what) for _k, what in rows)
+
+    def lay(blocks_):
+        # where the lines don't fit as written, each key's text and the lines after it (no key of
+        # their own) flow as one paragraph
+        paras = []
+        for _name, rows_ in blocks_:
+            for keys, what in rows_:
+                if keys or not paras or not flow:
+                    paras.append([keys, what])
+                else:
+                    prev = paras[-1][1].rstrip()
+                    paras[-1][1] = prev + (" " if prev.endswith((",", ";", ":", ".")) else ", ") + what.strip()
+        out = []
+        for keys, what in paras:
+            if keys in HELP_GROUPS:
+                out.append([])
+            for j, part in enumerate(textwrap.wrap(what, tw) or [""]):
+                out.append([((keys if j == 0 else "").ljust(18), "title" if keys in HELP_GROUPS else "accent"),
+                            (part, "text")])
+        return out
+    foot = ([[]] + [[(part, "dim")] for part in textwrap.wrap(how, bw - 4)]) if how else []
+    body = lay(order) + foot
+    if len(body) > H - 5:
+        body = [row for row in body if row]
+        while len(body) > H - 5:
+            others = [b for b in order if b[0] and b[0] not in here and b[0] not in ("Window", "Alarm")]
+            if not others:
+                break
+            order.remove(others[-1])
+            body = [row for row in lay(order) + foot if row] + [[("Other screens' keys: press ? on them.", "dim")]]
+    return body[:max(1, H - 5)], bw
 # skydrop's own window (skydrop.exe, --window): its keys, shown after the keys of every
 # screen, where a small window still has room for them
 WINDOW_HELP = [
@@ -163,7 +228,8 @@ class App(RadarScreen, MapsScreen, ScenariosScreen):
             self.scen.notify = getattr(term, "wake", None)
         self.scen_state = scenscreen.new_state(cfg)
         self.scen_preload_at = time.time() + 12.0   # after the radar's preload (see scen_preload_tick)
-        self.guide = None      # radar guide card: scroll offset while open
+        self.guide = None      # radar guide card (or an info card): scroll offset while open
+        self.guide_kind = "radar"   # which: the radar guide, or "info:<screen>" (I on Maps, Radar, Scenarios)
         self.card = None       # a card over the Radar screen (sites, layers, alerts...)
         self.prompt = None     # a line of text being typed (Open file, the archive's time)
         self.gps = None        # the GPS reader, when Settings > Radar > Location has one
@@ -804,7 +870,10 @@ class App(RadarScreen, MapsScreen, ScenariosScreen):
             return True
         if self.local8s is not None:
             return self.local8s_key(k)
-        if on_radar and not (k == KEY_ESC and self.speech.active) and self.radar_key(k):
+        # while reading aloud, Esc stops it and [ ] skip, even where the radar has them for the loop's length
+        speech_key = self.speech.active and (k == KEY_ESC or (
+            on_radar and k in ("[", "]") and str(self.radar_keymap().get(k, "")).startswith("loop:")))
+        if on_radar and not speech_key and self.radar_key(k):
             return True                          # the radar's keys (any layout) come before the rest
         if on_maps and not (k == KEY_ESC and self.speech.active) and self.maps_key(k):
             return True                          # and the maps' theirs
@@ -988,9 +1057,13 @@ class App(RadarScreen, MapsScreen, ScenariosScreen):
         self.request_refresh()
         self.flash(f"Units: {new}")
 
+    def open_info(self, screen):
+        """The info card over the screen: the data and the technology behind its pictures."""
+        self.guide, self.guide_kind = 0, "info:" + screen
+
     def guide_key(self, k):
         page = max(1, self.term.size()[1] - 10)
-        if k in (KEY_ESC, "i", "q", "Q", "?", KEY_ENTER):
+        if k in (KEY_ESC, "i", "I", "q", "Q", "?", KEY_ENTER):
             self.guide = None
         elif k in (KEY_DOWN, "j"):
             self.guide += 1
@@ -1634,11 +1707,18 @@ class App(RadarScreen, MapsScreen, ScenariosScreen):
         return out
 
     def draw_guide(self, canvas, H, W):
-        """The radar guide card: a framed, scrollable panel over the screen."""
-        from .guide import guide_lines
+        """The radar guide card, or a screen's info card: a framed, scrollable panel over the screen."""
         bw = max(50, min(W - 4, 112))
         inner = bw - 4
-        lines = guide_lines(inner, self.ascii, self.guide_keys())
+        kind = str(self.guide_kind or "radar")
+        if kind.startswith("info:"):
+            from .techinfo import TITLES, info_lines
+            lines = info_lines(self, kind[5:], inner, self.ascii)
+            title, closer = " " + TITLES.get(kind[5:], "Data and technology").upper() + " ", "I"
+        else:
+            from .guide import guide_lines
+            lines = guide_lines(inner, self.ascii, self.guide_keys())
+            title, closer = " RADAR GUIDE ", "i"
         bh = max(8, min(H - 2, len(lines) + 4))
         room = bh - 4
         top = max(0, min(self.guide, max(0, len(lines) - room)))
@@ -1649,7 +1729,6 @@ class App(RadarScreen, MapsScreen, ScenariosScreen):
         edge = "paneltitle"
         h_, v_ = ("-", "|") if self.ascii else ("─", "│")
         tl, tr, bl, br = corners(self.ascii)
-        title = " RADAR GUIDE "
         canvas.put(y0, x0, [(tl + h_ * 2, edge), (title, "paneltitle"), (h_ * (bw - 4 - len(title)) + tr, edge)])
         for r in range(room):
             ln = lines[top + r] if top + r < len(lines) else []
@@ -1659,7 +1738,8 @@ class App(RadarScreen, MapsScreen, ScenariosScreen):
             canvas.put(y0 + 1 + r, x0, row[:], bw - 1)
             canvas.put(y0 + 1 + r, x0 + bw - 1, [(v_, edge)])
         pos = f" {top + 1}-{min(len(lines), top + room)} of {len(lines)} "
-        foot = " ↑↓ PgUp PgDn scroll · i or Esc closes " if not self.ascii else " up/down scroll, i or Esc closes "
+        foot = f" ↑↓ PgUp PgDn scroll · {closer} or Esc closes " if not self.ascii else \
+            f" up/down scroll, {closer} or Esc closes "
         canvas.put(y0 + bh - 3, x0, [(v_, edge), (" " * (bw - 2), "panel"), (v_, edge)])
         canvas.put(y0 + bh - 2, x0, [(v_, edge), (foot.ljust(bw - 2 - len(pos))[:bw - 2 - len(pos)], "paneldim"),
                                      (pos, "paneldim"), (v_, edge)])
@@ -1667,8 +1747,6 @@ class App(RadarScreen, MapsScreen, ScenariosScreen):
 
     def draw_help(self, canvas, H, W):
         """The keys, in a card over the screen with a shadow under it."""
-        import textwrap
-        groups = ("Radar", "Alarm", "Stations", "Settings", "CRT", "Window")
         rows = list(HELP)
         if str(self.cfg.get("radar_keys") or "") == "wasd" or self.cfg.get("radar_keymap"):
             # the radar's keys as they are now (WASD, or your own), not skydrop's own layout
@@ -1690,31 +1768,17 @@ class App(RadarScreen, MapsScreen, ScenariosScreen):
         if getattr(self.term, "is_window", False):
             at = next(i for i, (k, _w) in enumerate(rows) if k == "Radar")
             rows[at:at] = WINDOW_HELP
-        need = max(len(what) for _k, what in rows) + 24
-        bw = max(44, min(W - 4, need))
-        tw = bw - 4 - 18
-        body = []
-        for keys, what in rows:
-            if keys in groups:
-                body.append([])
-            for j, part in enumerate(textwrap.wrap(what, tw) or [""]):
-                body.append([((keys if j == 0 else "").ljust(18), "title" if keys in groups else "accent"),
-                             (part, "text")])
         # how skydrop draws here, and in which terminal (as Settings' Terminal panel says)
         caps = self.term.caps
         how = f"Drawing: {self.gmode} graphics"
         if self.gmode == "blocks":
             how += ", pictures in " + ("sextants" if self.images.art == "sextants" else "half blocks")
-        how += f", {self.color_mode} color"
+        how += ", " + {"truecolor": "24-bit color", "256": "256 colors", "16": "16 colors"}.get(self.color_mode,
+                                                                                              self.color_mode)
         who = caps.label() if getattr(caps, "family", "") else getattr(caps, "name", "")
         if who:
             how += f", in {who}"
-        body.append([])
-        body += [[(part, "dim")] for part in textwrap.wrap(how, bw - 4)]
-        if len(body) > H - 5:
-            # a short terminal: the gaps between groups go first
-            body = [row for row in body if row]
-        body = body[:max(1, H - 5)]
+        body, bw = help_body(rows, SCREENS[self.idx][0], W, H, how)
         box = card("Keys", body, bw, f"{APP} {VERSION} · any key closes this", self.ascii)
         bh = len(box)
         y0, x0 = max(0, (H - bh) // 2), max(0, (W - bw) // 2)

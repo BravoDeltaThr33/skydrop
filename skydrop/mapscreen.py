@@ -26,7 +26,17 @@ SECTIONS = [("map", "Map"), ("area", "Area"), ("home", "At home"), ("layers", "L
             ("mouse", "Under the mouse"), ("source", "Source")]
 LAYERS = [("values", "Values"), ("isotherms", "Isotherms"), ("counties", "Counties"), ("roads", "Roads"),
           ("barbs", "Wind barbs"), ("hazards", "Hazards")]
-LAYER_KEYS = {"n": "values", "i": "isotherms", "o": "counties", "b": "barbs", "w": "hazards"}
+LAYER_KEYS = {"n": "values", "i": "isotherms", "o": "counties", "d": "roads", "b": "barbs", "w": "hazards"}
+LAYER_KEY = {name: k for k, name in LAYER_KEYS.items()}
+# the Map card's rows (ndfd.GROUPS) and the keys that step through each
+GROUP_KEYS = {"T": "Temp", "P": "Precip", "S": "Sky", "W": "Wind", "H": "Moisture", "A": "Alerts"}
+GROUP_KEY = {g: k for k, g in GROUP_KEYS.items()}
+AREAS = ("local", "region", "all")      # Area > View, in the order a steps through them
+
+
+def group_of(element):
+    """The Map card's row an element is on ("Temp" …), or ""."""
+    return next((g for g, keys in ndfd.GROUPS if element in keys), "")
 # the At home card's title: "Highs at home"
 PLURAL = {"high": "Highs", "low": "Lows", "temp": "Temperatures", "feels": "Feels like", "dewpoint": "Dew points",
           "chance": "Chances", "amount": "Amounts", "snow": "Snowfall", "ice": "Ice", "weather": "Weather",
@@ -451,33 +461,51 @@ def legend_row(v, element, res, width):
 
 class _Cards:
     """Lines with card headings (ui.Head) and the click targets on them, as the Radar screen's
-    toolbox builds them: captions in a column, the controls after them."""
+    toolbox builds them: captions in a column, each with the key that steps through its row,
+    the controls after them."""
 
-    def __init__(self, v, sw):
+    def __init__(self, v, sw, keyw=1):
         self.v, self.sw = v, sw
         self.width = sw - 1
-        self.cw = CAPTION if self.width >= 40 else 0
+        self.keyw = keyw
+        self.cw = CAPTION + keyw + 1 if self.width >= 40 else 0
         self.out, self.hits = [], []
         self.shut = rolled(v.cfg)
 
-    def head(self, sid, title, note="", summary=""):
+    def head(self, sid, title, note="", summary="", keys=""):
         is_rolled = sid in self.shut
         self.hits.append((len(self.out), 0, self.sw, f"fold:{sid}"))
-        self.out.append(ui.section(title, self.sw, summary if is_rolled else note, roll=is_rolled))
+        self.out.append(ui.section(title, self.sw, summary if is_rolled else note, roll=is_rolled, keys=keys))
         return is_rolled
 
-    def row(self, caption, items, full=False, grid=0, pad=0):
-        cw, width = self.cw, self.width
-        indent = 2 if full or not cw else 2 + cw
-        if caption and not cw:
-            items = [(caption.ljust(pad), "lbl", None)] + list(items)
-        lines, hh = ui.buttons(items, width, indent=indent, ascii_only=self.v.ascii, grid=grid)
-        lines = lines or [[(" " * indent, "text")]]
-        if caption and cw and not full:
-            lines[0] = [("  ", "text"), (caption, "btnlbl"), (" " * (cw - len(caption)), "text")] + lines[0][1:]
+    def row(self, caption, items, full=False, grid=0, pad=0, key=""):
+        """Controls after a caption and the key that steps through them (key)."""
+        lines, hh = self._lay(caption, items, full, grid, pad, key)
         base = len(self.out)
         self.out.extend(lines)
         self.hits.extend((base + r, x0, x1, a) for r, x0, x1, a in hh)
+
+    def fits(self, caption, items, key=""):
+        """Would this row take one line?"""
+        return len(self._lay(caption, items, False, 0, 0, key)[0]) <= 1
+
+    def _lay(self, caption, items, full, grid, pad, key):
+        cw, width = self.cw, self.width
+        indent = 2 if full or not cw else 2 + cw
+        top = []
+        if caption and not cw and grid:     # a grid's caption, its key with it, in the grid's first cell
+            items = [(caption.ljust(pad), "lbl", None, key)] + list(items)
+        elif caption and not cw and not pad and ui.caption_alone(caption, key, items, width, indent, self.v.ascii):
+            top = [ui.caption_line(caption, key, indent)]
+        elif caption and not cw:
+            items = [(caption.ljust(pad), "lbl", None)] + ([(key, "key", None)] if key else []) + list(items)
+        lines, hh = ui.buttons(items, width, indent=indent, ascii_only=self.v.ascii, grid=grid)
+        if top:
+            return top + lines, [(r + 1, x0, x1, a) for r, x0, x1, a in hh]
+        lines = lines or [[(" " * indent, "text")]]
+        if caption and cw and not full:
+            lines[0] = [("  ", "text")] + ui.caption_cell(caption, key, cw - self.keyw - 2, self.keyw) + lines[0][1:]
+        return lines, hh
 
     def text(self, caption, segs, action=None):
         cw = self.cw
@@ -496,6 +524,17 @@ class _Cards:
         self.out.append(clip(list(segs), self.width))
 
 
+def center_row(c, at_home, key="c"):
+    """Area > Center: Home, and (at home, where it fits) how to move the map."""
+    home = [("Home", "sel" if at_home else "act", "center:home")]
+    items = home
+    for hint in ("drag the map to move it", "drag to move it"):
+        if at_home and c.fits("Center", home + [(hint, "lbl", None)], key):
+            items = home + [(hint, "lbl", None)]
+            break
+    c.row("Center", items, key=key)
+
+
 def sidebar(v, m, st, ctx, side_w, height):
     """The toolbox as cards side_w wide: Map, Area, At home, Layers, Under the mouse and
     Source. Its click targets go in st["_side_hits"] as (row, x0, x1, action)."""
@@ -511,23 +550,22 @@ def sidebar(v, m, st, ctx, side_w, height):
     label = ndfd.ELEMENT[element][2]
 
     # -- Map: what's mapped
-    if not c.head("map", "Map", "m / M  ← → time", f"{ndfd.ELEMENT[element][3]}"):
+    if not c.head("map", "Map", "", f"{ndfd.ELEMENT[element][3]}", keys="m M"):
         def chips(keys):
             return [(ndfd.ELEMENT[k][2], "sel" if k == element else "opt" if k in avail else "na", f"el:{k}")
                     for k in keys]
         for caption, keys in ndfd.GROUPS:
-            c.row(caption, chips(keys))
+            c.row(caption, chips(keys), key=GROUP_KEY.get(caption, ""))
 
     # -- Area: how much of the map, and where
     span = st.get("span") or MP.REGION
     full = ndfd.REGION[region][4] if region in ndfd.REGION else MP.SPANS[-1]
     at_home = st.get("lat") is None
-    if not c.head("area", "Area", "+ / −" if not asc else "+ / -", span_text(v, span)):
+    if not c.head("area", "Area", "", span_text(v, span), keys="+ −" if not asc else "+ -"):
         c.row("View", [("Local", "sel" if span == MP.LOCAL and at_home else "opt", "view:local"),
                        ("Region", "sel" if span == MP.REGION and at_home else "opt", "view:region"),
-                       (area_name(region), "sel" if span == full and not at_home else "opt", "view:all")])
-        c.row("Center", [("Home", "sel" if at_home else "act", "center:home")] +
-              ([("drag the map to move it", "lbl", None)] if at_home and sw >= 44 else []))
+                       (area_name(region), "sel" if span == full and not at_home else "opt", "view:all")], key="a")
+        center_row(c, at_home)
         where = hname if at_home else latlon_text(*ctx["center"], digits=2)
         c.text("", [(span_text(v, span), "dim"), (" · ", "dim"), (where, "label")])
 
@@ -536,7 +574,8 @@ def sidebar(v, m, st, ctx, side_w, height):
     unit = MP.unit_text(kind, F.imp) if kind not in ("temp", "pop", "sky", "rh") and \
         kind not in ndfd.CATEGORICAL else ""
     title = f"{PLURAL.get(element, label)} at home"
-    if not c.head("home", title, hname + (f" · {unit}" if unit else ""), hname):
+    if not c.head("home", title, hname + (f" · {unit}" if unit else ""), hname,
+                  keys="← →" if not asc else "left/right"):
         if ndfd.region_at(hlat, hlon) != region:
             c.out.extend(wrap("Home is on another grid: c returns home.", c.width, "dim"))
         elif not times:
@@ -546,9 +585,9 @@ def sidebar(v, m, st, ctx, side_w, height):
 
     # -- Layers
     lay = layers_on(cfg)
-    if not c.head("layers", "Layers", "n i o b w", f"{len(lay)} of {len(LAYERS)} on"):
-        c.row("", [(name, "on" if key in lay else "off", f"layer:{key}") for key, name in LAYERS], full=True,
-              grid=3)
+    if not c.head("layers", "Layers", "", f"{len(lay)} of {len(LAYERS)} on"):
+        c.row("", [(name, "on" if key in lay else "off", f"layer:{key}", LAYER_KEY.get(key, "")) for key, name in LAYERS],
+              full=True, grid=3)
         if "isotherms" in lay and (kind != "temp" or ctx["look"] != "pixels"):
             c.out.extend(wrap("Isotherms: temperature maps in pictures", c.width, "dim"))
 
@@ -574,6 +613,7 @@ def sidebar(v, m, st, ctx, side_w, height):
         if err:
             for ln in wrap(err, c.width, "warn", 2):
                 c.out.append(ln)
+        c.row("", [("Info…", "act", "info", "I"), ("the data and technology", "lbl", None)], full=True)
     side, where = ui.cardify(c.out, side_w, asc)
     st["_side_hits"] = [(where[r], x0, x1, a) for r, x0, x1, a in c.hits if r < len(where)]
     return side
@@ -846,12 +886,17 @@ class MapsScreen:
             return True
         if not isinstance(k, str):
             return False
+        if k == "I":
+            self.open_info("maps")
+            return True
         action = {"m": "el:next", KEY_DOWN: "el:next", "M": "el:prev", KEY_UP: "el:prev",
                   KEY_RIGHT: "time:next", KEY_LEFT: "time:back", KEY_SRIGHT: "time:day+", KEY_SLEFT: "time:day-",
                   KEY_HOME: "time:begin", KEY_END: "time:end", " ": "time:play", "+": "zoom:in", "=": "zoom:in",
-                  "-": "zoom:out", "_": "zoom:out", "c": "center:home"}.get(k)
+                  "-": "zoom:out", "_": "zoom:out", "c": "center:home", "a": "area:next"}.get(k)
         if action is None and k in LAYER_KEYS:
             action = "layer:" + LAYER_KEYS[k]
+        if action is None and k in GROUP_KEYS:
+            action = "group:" + GROUP_KEYS[k]
         if action is None:
             return False
         self.maps_action(action)
@@ -862,6 +907,12 @@ class MapsScreen:
         kind, _s, arg = str(action).partition(":")
         if kind == "el":
             self.maps_element(arg)
+        elif kind == "info":
+            self.open_info("maps")
+        elif kind == "group":
+            self.maps_group(arg)
+        elif kind == "area":
+            self.maps_area_step(arg)
         elif kind == "time":
             self.maps_step(arg)
         elif kind == "t":
@@ -918,8 +969,45 @@ class MapsScreen:
             if st.get("vt") is not None or st.get("playing"):
                 st["vt"] = times[sel][0] if times and sel < len(times) else st.get("vt")
             st["element"] = new
+            group = group_of(new)
+            if group:
+                st.setdefault("group_last", {})[group] = new
             if new not in avail:
                 self.flash(f"{ndfd.ELEMENT[new][3]} isn't forecast on this grid.")
+
+    def maps_group(self, group):
+        """T P S W H A: a row of the Map card. The first press shows the row's map shown last (or
+        its first); each press after steps along the row."""
+        st = self.maps_state
+        keys = dict(ndfd.GROUPS).get(group)
+        if not keys:
+            return
+        avail = st.get("_avail") or [e[0] for e in ndfd.ELEMENTS]
+        have = [k for k in keys if k in avail] or list(keys)
+        cur = st.get("element")
+        if cur in keys:
+            order = have if cur in have else list(keys)
+            new = order[(order.index(cur) + 1) % len(order)]
+        else:
+            last = (st.get("group_last") or {}).get(group)
+            new = last if last in have else have[0]
+        self.maps_element(new)
+
+    def maps_area_step(self, way):
+        """a: Area > View's next choice: Local, Region, the whole grid."""
+        st = self.maps_state
+        region = st.get("_region") or "conus"
+        full = ndfd.REGION[region][4] if region in ndfd.REGION else MP.SPANS[-1]
+        at_home = st.get("lat") is None
+        span = st.get("span") or MP.REGION
+        cur = "local" if span == MP.LOCAL and at_home else "region" if span == MP.REGION and at_home else \
+            "all" if span == full and not at_home else None
+        step = -1 if way == "prev" else 1
+        if cur in AREAS:
+            new = AREAS[(AREAS.index(cur) + step) % len(AREAS)]
+        else:
+            new = AREAS[0] if step > 0 else AREAS[-1]
+        self.maps_action("view:" + new)
 
     def maps_step(self, arg):
         st = self.maps_state
