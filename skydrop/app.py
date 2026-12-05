@@ -6,7 +6,7 @@ import sys
 import threading
 import time
 
-from . import APP, VERSION, gfx, mapscreen, screens, screens2
+from . import APP, VERSION, gfx, mapscreen, scenscreen, screens, screens2
 from . import crt as C
 from .canvas import PIXEL_MODES, Canvas, ImageRegistry, Renderer
 from .config import intval, on
@@ -17,6 +17,8 @@ from .mapscreen import MAPS_VOLATILE, MapsScreen
 from .model import build_model, empty_model
 from .radar import RadarManager
 from .radarapp import ZOOMS, RadarScreen
+from .scenarios import ScenariosManager
+from .scenscreen import SCEN_VOLATILE, ScenariosScreen
 from .scripts import SCRIPTS
 from .settings import Settings
 from .speech import Speaker
@@ -39,6 +41,7 @@ SCREENS = [
     ("daily", "10-Day", "Daily", screens.render_daily),
     ("maps", "Maps", "Maps", mapscreen.render_maps),
     ("radar", "Radar", "Radar", screens2.render_radar),
+    ("scenarios", "Scenarios", "Scen", scenscreen.render_scenarios),
     ("stations", "Stations", "Stns", screens2.render_stations),
     ("alerts", "Alerts", "Alerts", screens.render_alerts),
     ("air", "Air & UV", "Air", screens.render_air),
@@ -48,16 +51,18 @@ SCREENS = [
 ]
 SETTINGS_IDX = len(SCREENS) - 1
 SCREEN_IDX = {s[0]: i for i, s in enumerate(SCREENS)}
-# each screen's key, shown on its tab: the digits as they always were, and M for Maps
-TAB_KEYS = {"now": "1", "hourly": "2", "daily": "3", "maps": "M", "radar": "4", "stations": "5", "alerts": "6",
-            "air": "7", "sky": "8", "office": "9", "settings": "0"}
+# each screen's key, shown on its tab: the digits as they always were, M for Maps and F for
+# Scenarios (future radar)
+TAB_KEYS = {"now": "1", "hourly": "2", "daily": "3", "maps": "M", "radar": "4", "scenarios": "F", "stations": "5",
+            "alerts": "6", "air": "7", "sky": "8", "office": "9", "settings": "0"}
 KEY_SCREEN = {TAB_KEYS[s[0]]: i for i, s in enumerate(SCREENS)}
 # the screens with a list to move through (the selection, ↑ ↓)
 LISTS = ("hourly", "daily", "stations")
 
 HELP = [
-    ("1-9, 0, M", "jump to a screen (0 is Settings, M the forecast maps)"),
-    ("Tab, ← →", "next or previous screen (arrows pan on Radar and step the times on Maps)"),
+    ("1-9, 0, M, F", "jump to a screen (0 is Settings, M the forecast maps, F the future radar)"),
+    ("", "on Radar, M and F are its markers and placefiles: Tab goes on to Scenarios, or click a tab"),
+    ("Tab, ← →", "next or previous screen (arrows pan on Radar and step the times on Maps and Scenarios)"),
     ("↑ ↓, j k", "move the selection or scroll"),
     ("PgUp PgDn, g G", "page, top, bottom"),
     ("J K", "scroll the detail pane or sidebar"),
@@ -77,6 +82,9 @@ HELP = [
     ("Maps", "m M or ↑ ↓ what to map, ← → the time, Shift-← → a day, Home End first and last, space plays"),
     ("", "+ - or wheel zoom, drag moves the map, right-click centers it, c home, double-click zooms in"),
     ("", "n values, i isotherms, o counties, b wind barbs, w hazards; click a card's title to roll it up"),
+    ("Scenarios", "↑ ↓ or v V the scenario (latest run, rain or storm chance, best, worst, each run), ← → the hour,"),
+    ("", "Shift-← → 6 hours, Home End first and last, space plays, t colors, + - or wheel zoom, drag moves,"),
+    ("", "c home, o counties, i roads, n towns, d the home ring; click an outlook line for its run"),
     ("Alarm", "any key acknowledges a tornado alarm"),
     ("Stations", "f filter, o sort, + - radius, Enter use station"),
     ("Settings", "↑↓ move, PgUp PgDn sections, Enter opens a section or edits, ← → change, / find"),
@@ -105,7 +113,7 @@ def screen_key(i):
     return TAB_KEYS.get(SCREENS[i][0], "")
 
 
-class App(RadarScreen, MapsScreen):
+class App(RadarScreen, MapsScreen, ScenariosScreen):
     def __init__(self, term, cfg, store, screen=0, units=None):
         self.term = term
         self.cfg = cfg
@@ -149,6 +157,12 @@ class App(RadarScreen, MapsScreen):
         if self.maps is not None:
             self.maps.notify = getattr(term, "wake", None)
         self.maps_state = mapscreen.new_state(cfg)
+        # the Scenarios screen: the HRRR model's future radar, its hours fetched in the background
+        self.scen = ScenariosManager(store, self.radar) if self.radar is not None else None
+        if self.scen is not None:
+            self.scen.notify = getattr(term, "wake", None)
+        self.scen_state = scenscreen.new_state(cfg)
+        self.scen_preload_at = time.time() + 12.0   # after the radar's preload (see scen_preload_tick)
         self.guide = None      # radar guide card: scroll offset while open
         self.card = None       # a card over the Radar screen (sites, layers, alerts...)
         self.prompt = None     # a line of text being typed (Open file, the archive's time)
@@ -358,11 +372,13 @@ class App(RadarScreen, MapsScreen):
                     self.last_stations = now
             self.ensure_model()
             self.preload_tick(now)
+            self.scen_preload_tick(now)
             if self.opened_pending is not None:
                 self.open_pending()
             self.tick_alarm(now)
             anim = self.animate(now)
             anim = self.maps_animate(now) or anim
+            anim = self.scen_animate(now) or anim
             if now - self.last_gps >= 1.0:
                 self.last_gps = now
                 try:
@@ -372,7 +388,8 @@ class App(RadarScreen, MapsScreen):
             if self.local8s is not None and self.model is not None:
                 anim = self.local8s.tick(self.model) or anim
             state = (self.store.version, self.settings.version, self.speech.version, self.idx,
-                     (self.radar.version if self.radar else 0), (self.maps.version if self.maps else 0))
+                     (self.radar.version if self.radar else 0), (self.maps.version if self.maps else 0),
+                     (self.scen.version if self.scen else 0))
             ticking = (self.cfg.get("ticker") or "paged") != "off"
             period = 0.25 if ticking or self.speech.active else 1.0
             if self.crawl.moving:
@@ -394,15 +411,17 @@ class App(RadarScreen, MapsScreen):
             fast = anim or self.radar_state.get("playing") and SCREENS[self.idx][0] == "radar"
             on_radar = SCREENS[self.idx][0] == "radar" and self.local8s is None
             on_maps = SCREENS[self.idx][0] == "maps" and self.local8s is None
+            on_scen = SCREENS[self.idx][0] == "scenarios" and self.local8s is None
             self.term.set_motion((on_radar and on(self.cfg, "radar_hover")) or
-                                 (on_maps and on(self.cfg, "maps_hover")) or self.sb_drag is not None)
+                                 (on_maps and on(self.cfg, "maps_hover")) or
+                                 (on_scen and on(self.cfg, "scen_hover")) or self.sb_drag is not None)
             wait = 0.08 if fast else 0.2
             if self.crawl.moving:
                 wait = max(0.004, min(wait, last + period - time.time()))
             nxt = self.next_frame_at()
-            mnext = self.maps_next_at()
-            if mnext is not None:
-                nxt = mnext if nxt is None else min(nxt, mnext)
+            for mnext in (self.maps_next_at(), self.scen_next_at()):
+                if mnext is not None:
+                    nxt = mnext if nxt is None else min(nxt, mnext)
             if nxt is not None:
                 wait = max(0.004, min(wait, nxt - time.time()))           # the radar loop's next frame, on time
             if crt.on and crt.wake_at is not None:
@@ -444,6 +463,28 @@ class App(RadarScreen, MapsScreen):
             threading.Thread(target=self.radar.preload, args=(list(sizes.values()), spans), daemon=True).start()
         except Exception as e:  # a head start only: the Radar screen fetches what it needs anyway
             LOG.report("preload", "Radar preload", f"{type(e).__name__}: {e}")
+
+    def scen_preload_tick(self, now):
+        """A little after the radar's preload: the HRRR runs listed and every hour of their
+        scenarios fetched in the background, so the Scenarios screen opens on them (Settings >
+        Scenarios > Preload)."""
+        if self.scen_preload_at is None or now < self.scen_preload_at or self.scen is None:
+            return
+        m = self.model or {}
+        loc = m.get("loc") or {}
+        if loc.get("lat") is None:
+            return
+        self.scen_preload_at = None
+        if not on(self.cfg, "scen_preload"):
+            return
+        from . import hrrr
+        from .scenarios import radius_of
+        if not hrrr.in_grid(loc.get("lat"), loc.get("lon")):
+            return                         # the model's grid covers the lower 48 only
+        try:
+            self.scen.start_preload(self.store.cfg_copy(), (loc.get("lat"), loc.get("lon")), radius_of(self.cfg))
+        except Exception as e:  # a head start only
+            LOG.report("hrrr", "HRRR preload", f"{type(e).__name__}: {e}")
 
     def next_refresh_at(self):
         return self.store.last_refresh + intval(self.cfg, "refresh_seconds", 15, 3600)
@@ -701,14 +742,17 @@ class App(RadarScreen, MapsScreen):
             self.persist_radar()
         if SCREENS[self.idx][0] == "maps":
             self.persist_maps()
+        if SCREENS[self.idx][0] == "scenarios":
+            self.persist_scen()
         return handled
 
     def _on_event(self, k):
         on_radar = SCREENS[self.idx][0] == "radar" and self.local8s is None
         on_maps = SCREENS[self.idx][0] == "maps" and self.local8s is None
+        on_scen = SCREENS[self.idx][0] == "scenarios" and self.local8s is None
         if k in (KEY_SLEFT, KEY_SRIGHT) and not (self.idx == SETTINGS_IDX and not self.settings.capturing) and \
                 not (on_radar and k in self.radar_keymap() and self.card is None and self.prompt is None) and \
-                not (on_maps and not self.help and self.guide is None):
+                not ((on_maps or on_scen) and not self.help and self.guide is None):
             k = KEY_LEFT if k == KEY_SLEFT else KEY_RIGHT     # Settings, the radar and the maps use Shift-arrows
         if k == KEY_RESIZE:
             self.renderer.invalidate()
@@ -764,6 +808,8 @@ class App(RadarScreen, MapsScreen):
             return True                          # the radar's keys (any layout) come before the rest
         if on_maps and not (k == KEY_ESC and self.speech.active) and self.maps_key(k):
             return True                          # and the maps' theirs
+        if on_scen and not (k == KEY_ESC and self.speech.active) and self.scen_key(k):
+            return True                          # and the future radar's theirs
         if k in ("q", "Q"):
             return False
         if k == "?":
@@ -772,7 +818,7 @@ class App(RadarScreen, MapsScreen):
             self.speech.stop()
         elif self.idx == SETTINGS_IDX and self.settings.crt_key(k):
             pass                             # a CRT effect row: digits set its level, R A U T act on it
-        elif isinstance(k, str) and len(k) == 1 and (k.isdigit() or k == "M") and k in KEY_SCREEN:
+        elif isinstance(k, str) and len(k) == 1 and (k.isdigit() or k in ("M", "F")) and k in KEY_SCREEN:
             self.switch(KEY_SCREEN[k])
         elif k in ("z", "Z"):
             if self.idx != SETTINGS_IDX:
@@ -802,6 +848,8 @@ class App(RadarScreen, MapsScreen):
                 self.radar.invalidate()
             if self.maps:
                 self.maps.invalidate()
+            if self.scen:
+                self.scen.invalidate()
         elif k in ("u", "U"):
             self.toggle_units()
         elif k in (KEY_DOWN, "j"):
@@ -971,6 +1019,7 @@ class App(RadarScreen, MapsScreen):
             return self.settings.card.mouse(ev)
         on_radar = SCREENS[self.idx][0] == "radar" and self.local8s is None and not self.help
         on_maps = SCREENS[self.idx][0] == "maps" and self.local8s is None and not self.help
+        on_scen = SCREENS[self.idx][0] == "scenarios" and self.local8s is None and not self.help
         if on_radar and self.card is not None:
             return self.card.mouse(ev)
         if on_radar and self.prompt is not None:
@@ -1000,12 +1049,19 @@ class App(RadarScreen, MapsScreen):
         if on_maps and self.guide is None and (mst.get("drag") or
                                                (not side and ev.kind in ("move", "wheel_up", "wheel_down"))):
             return self.maps_mouse(ev)
+        sst = self.scen_state if on_scen and self.guide is None else {}
+        if on_scen and self.guide is None and (sst.get("drag") or
+                                               (not side and ev.kind in ("move", "wheel_up", "wheel_down"))):
+            return self.scen_mouse(ev)
         if ev.kind == "move":
             if on_radar and st.get("hover") is not None:
                 st["hover"] = None             # the mouse left the map
                 return True
             if on_maps and mst.get("hover") is not None:
                 mst["hover"] = None
+                return True
+            if on_scen and sst.get("hover") is not None:
+                sst["hover"] = None
                 return True
             return None
         if ev.kind in ("wheel_up", "wheel_down"):
@@ -1047,6 +1103,10 @@ class App(RadarScreen, MapsScreen):
             if side:
                 return self.maps_side_click(ev)
             return self.maps_mouse(ev)
+        if on_scen:
+            if side:
+                return self.scen_side_click(ev)
+            return self.scen_mouse(ev)
         if ev.button != 0:
             return True
         rowmap = lay.get("rowmap") or {}
@@ -1242,8 +1302,16 @@ class App(RadarScreen, MapsScreen):
                 (tuple(sorted((k, repr(v)) for k, v in self.maps_state.items()
                               if k not in MAPS_VOLATILE and k[:1] != "_")),
                  tuple(sorted((k, repr(v)) for k, v in self.cfg.items() if k.startswith("maps_"))),
-                 self.maps_state.get("hover"), self.maps.version if self.maps else 0,
+                 self.maps_state.get("hover"), self.maps_state.get("drag") is None,
+                 self.maps.version if self.maps else 0,
                  self.maps.busy() if self.maps else False) if key_name == "maps" else None,
+                # the future radar: the same, and the runs and hours read so far
+                (tuple(sorted((k, repr(v)) for k, v in self.scen_state.items()
+                              if k not in SCEN_VOLATILE and k[:1] != "_")),
+                 tuple(sorted((k, repr(v)) for k, v in self.cfg.items() if k.startswith("scen_"))),
+                 self.scen_state.get("hover"), self.scen_state.get("drag") is None,
+                 self.scen.version if self.scen else 0,
+                 self.scen.busy() if self.scen else False) if key_name == "scenarios" else None,
                 int(time.time() // 30), (self.radar.busy() if self.radar else False), self.meter_look())
         hit = self.cache.get("screen")
         if hit and hit[0] == ckey:

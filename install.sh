@@ -14,7 +14,7 @@
 if [ -z "${BASH_VERSION:-}" ]; then exec bash "$0" "$@"; fi
 set -u
 
-VERSION="4.1.2"
+VERSION="4.2.0"
 SRC="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SHARE="${XDG_DATA_HOME:-$HOME/.local/share}"
 DATA="$SHARE/skydrop"
@@ -195,6 +195,11 @@ if [ -x "$VENV/bin/python" ] && "$VENV/bin/python" -m pip --version >/dev/null 2
   else
     warn "Pillow didn't install; skydrop will draw everything with text characters"
   fi
+  if pipi --only-binary=:all: "numpy>=1.17"; then
+    ok "numpy (decodes the future radar's downloads about five times faster)"
+  else
+    note "numpy didn't install; the future radar works without it, a little slower"
+  fi
   if [ "$WANT_VOICE" = 1 ]; then
     note "installing Piper, an offline neural text-to-speech engine (about 70 MB, one time)"
     if pipi --only-binary=:all: "piper-tts>=1.3"; then
@@ -212,6 +217,9 @@ else
   warn "couldn't create a private Python, so skydrop will use the system Python"
   if ! "$PY" -c 'import PIL' >/dev/null 2>&1; then
     if apt_install python3-pil; then ok "Pillow (python3-pil)"; else warn "no Pillow: pictures will be drawn with text"; fi
+  fi
+  if ! "$PY" -c 'import numpy' >/dev/null 2>&1; then
+    if apt_install python3-numpy; then ok "numpy (python3-numpy)"; else note "no numpy: the future radar decodes a little slower"; fi
   fi
 fi
 

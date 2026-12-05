@@ -1,5 +1,50 @@
 # Changelog
 
+## 4.2.0
+
+A new screen, **Scenarios** (`F`): future radar from NOAA's HRRR model, for
+your area, hour by hour up to two days ahead.
+
+* **Future radar**: what radar would show in each of the next 18 to 48 hours,
+  as NOAA's High-Resolution Rapid Refresh model simulates it on its 3 km grid,
+  with the kind of precipitation it makes at the ground: rain in greens (storms
+  gold), snow white, sleet pink, freezing rain magenta and a wintry mix violet.
+  `t` switches to the Radar screen's dBZ colors. Every map says it's simulated.
+* **Scenarios** from the model's last six runs (Settings > Scenarios > Runs, 3
+  to 8): each hour is forecast by runs started at different times, the way
+  NOAA's time-lagged ensembles use them. ↑ ↓ show the latest run, the chance of
+  rain or of storms (the share of the runs with them within 10 miles of each
+  place), the best and the worst case for home, and each run on its own.
+* **The outlook for home**: what the runs bring in the next 12 hours, and when:
+  "4 of 6 runs bring rain to Dallas, starting Saturday between 4 and 6 AM. 2
+  bring storms, starting around 3 AM." A click on a line shows that group's
+  newest run at the hour its rain starts. The At home card and the strip under
+  the map show each hour's share of runs with rain at home.
+* **Quick from the start**: each hour is about a megabyte (the model's radar and
+  its precipitation type, cut out of files of 150 MB), fetched four at a time,
+  kept on disk for two days and preloaded at startup (about 200 MB the first
+  time; Settings > Scenarios > Preload). The next hour or another scenario
+  shows in under a tenth of a second, and a zoom or the map after a drag in a
+  third of a second or less; the hours and scenarios either side are drawn
+  ahead of time.
+* **In characters too**: in block art, and in plain text, where each spot's
+  character says what falls there (`o` rain, `@` storms, `*` snow and the rest)
+  and a chance map shows tens of percent.
+* `skydrop --scenarios` prints the outlook, each hour at home and the map at the
+  wettest hour; `--speak scenarios` reads the outlook aloud, `--screen F`
+  starts there, and `--check` tests the HRRR download.
+* The installers add **numpy** where they can: the HRRR's downloads decode about
+  five times faster with it (the .deb recommends it, and skydrop.exe has it
+  inside). Without it they decode in plain Python, one at a time.
+* The model's grid covers the lower 48 states; elsewhere the screen says so.
+* On the Radar screen, `F` stays its placefiles key (as `M` stays its markers
+  key): Tab goes on from Radar to Scenarios, and a click on a screen's name in
+  the tab row works everywhere.
+* **Fix**: on the Maps screen, the map for where a drag ended could wait until
+  the mouse moved again (or up to 30 seconds) before it started drawing.
+* The retro8s theme's freezing rain is a touch lighter, so its name reads on the
+  theme's lighter panels.
+
 ## 4.1.2
 
 The Maps screen keeps up when you drag and zoom the map, as the Radar screen

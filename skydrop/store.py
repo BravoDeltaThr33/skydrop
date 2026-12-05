@@ -1757,6 +1757,29 @@ def check_connections(cfg, lat, lon, usage=None):
         v = f.at(8, 8)
         return f"works: {len(times)} days of highs" + (f", {v:.0f}°F here first" if isinstance(v, (int, float)) else "")
 
+    def hrrr_model():
+        from . import gfx, hrrr
+        if not gfx.HAVE_PIL:
+            return "skipped (future radar needs Pillow)"
+        src = hrrr.Source(http)
+        top = hrrr.utc_hour(time.time())
+        run = None
+        for k in range(6):
+            run = src.list_run(cfg, top - k * 3600)
+            if run.ready:
+                break
+        if run is None or not run.ready:
+            raise ApiError(0, "no run is out from the last six hours")
+        codes = src.field(cfg, run.cycle, min(run.ready))
+        text = (f"works: the run of {time.strftime('%H', time.gmtime(run.cycle))}Z has {len(run.ready)} hours out "
+                f"({src.bytes_in // 1024} KB for its first)")
+        if not hrrr.in_grid(lat, lon):
+            return text + "; this location is off its grid (the lower 48)"
+        st = hrrr.stats(codes, hrrr.near_box(lat, lon, 10), (lat, lon)) or {}
+        top_dbz = st.get("max")
+        return text + (f"; {top_dbz:.0f} dBZ at most near here" if top_dbz is not None and top_dbz >= 0 else
+                       "; no echo near here")
+
     def tiger():
         j = http.get_json(f"{S.url(cfg, 'tigerweb')}/arcgis/rest/services/TIGERweb/tigerWMS_Current/MapServer?f=json")
         return f"works: {len(j.get('layers') or [])} map layers available"
@@ -1810,6 +1833,7 @@ def check_connections(cfg, lat, lon, usage=None):
     probe("NOAA radar mosaic", "noaa_radar", radar)
     probe("ACIS almanac", "acis", acis)
     probe("NWS forecast maps", "ndfd", ndfd_maps)
+    probe("HRRR model (AWS)", "hrrr", hrrr_model)
     probe("TIGERweb maps", "tigerweb", tiger)
     probe("Zippopotam.us", "zippopotam", zipp)
     probe("RainViewer", "rainviewer", rv)

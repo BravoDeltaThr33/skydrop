@@ -72,8 +72,13 @@ def main(argv):
         print(f"check_install: {line}", file=sys.stderr)
     if found:
         return 1
+    try:
+        from skydrop import grib2
+        decoding = "numpy" if grib2.numpy_in_use() else "plain Python"
+    except Exception:  # reported above, if it doesn't import
+        decoding = "?"
     print(f"check_install: skydrop {version} in {app} is complete "
-          f"(Python {sys.version_info[0]}.{sys.version_info[1]}, {sys.platform})")
+          f"(Python {sys.version_info[0]}.{sys.version_info[1]}, {sys.platform}; the HRRR decoder uses {decoding})")
     return 0
 
 

@@ -6,14 +6,15 @@
 
 Makes OUT/skydrop-VERSION-windows.exe with PyInstaller: one file that opens skydrop's
 window and no console window, with the raindrop icon and skydrop's version on it, and
-inside it Python, Tk, Pillow, tzdata, the fonts in skydrop/fonts and every one of
+inside it Python, Tk, Pillow, numpy, tzdata, the fonts in skydrop/fonts and every one of
 their licenses (skydrop.exe --licenses prints them). Double-clicked, it opens the
 window; from a Command Prompt or PowerShell, skydrop's one-shot flags (--now,
 --version, ...) print there as they do anywhere else.
 
 It builds on Windows only: CI's "Windows app" job runs it, checks what it made with
 tools/check_exe.py, and keeps it as the job's artifact. The build tools are needed
-only here; skydrop itself still needs nothing but Python and Pillow.
+only here; skydrop itself still needs nothing but Python and Pillow (numpy, where it's
+there, makes the future radar's downloads decode about five times faster).
 """
 
 import argparse
@@ -75,7 +76,7 @@ def version_info(ver):
 def third_party(base_prefix=None):
     """The licenses of what goes inside skydrop.exe besides skydrop, from this build's
     own copies: Python (whose Windows license covers the Tcl/Tk and the other libraries
-    it comes with), Pillow (and the libraries in its wheel), tzdata, and PyInstaller,
+    it comes with), Pillow and numpy (and the libraries in their wheels), tzdata, and PyInstaller,
     whose bootloader starts the .exe. `skydrop.exe --licenses` prints them."""
     import importlib.metadata as md
     parts = []
@@ -89,7 +90,7 @@ def third_party(base_prefix=None):
         parts.append(f"{title}\n\n{text}\n")
 
     add(f"Python {platform.python_version()}", os.path.join(base_prefix or sys.base_prefix, "LICENSE.txt"))
-    for name in ("pillow", "tzdata", "pyinstaller"):
+    for name in ("pillow", "numpy", "tzdata", "pyinstaller"):
         try:
             dist = md.distribution(name)
         except md.PackageNotFoundError:
@@ -134,6 +135,7 @@ def pyinstaller_args(work, ver):
             "--hidden-import", "PIL.ImageTk",    # imported by name (skydrop.window)
             "--hidden-import", "PIL._tkinter_finder",    # ImageTk's link to Tk, imported from C
             "--hidden-import", "tzdata",
+            "--hidden-import", "numpy",          # the future radar's decoder uses it where it's there
             "--collect-data", "tzdata",          # the time zones (Windows has no zone files)
             "--exclude-module", "pytest",
             "--distpath", os.path.join(work, "dist"),

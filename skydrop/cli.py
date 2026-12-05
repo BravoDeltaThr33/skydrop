@@ -26,6 +26,7 @@ ONE_SHOT = [("--now", "now", "print current conditions"), ("--hourly", "hourly",
             ("--daily", "daily", "print the daily forecast with details"),
             ("--maps", "maps", "print the NWS forecast map (text) and the forecast at home"),
             ("--radar", "radar", "print the radar map (text)"),
+            ("--scenarios", "scenarios", "print the HRRR model's future radar (text) and the outlook for home"),
             ("--stations", "stations", "print the live station feed"), ("--alerts", "alerts", "print alerts and outlooks"),
             ("--air", "air", "print air quality"), ("--sky", "sky", "print sun, moon and almanac"),
             ("--office", "office", "print NWS office products and the weather radio script")]
@@ -126,10 +127,12 @@ def one_shot(args, cfg, store):
         mode = "ascii"
     F = Fmt(args.units or cfg.get("units"), m.get("tz"))
     view = PrintView(cfg, store, F, mode)
-    if args.once in ("radar", "maps") and gfx.HAVE_PIL:
+    if args.once in ("radar", "maps", "scenarios") and gfx.HAVE_PIL:
         view.radar = RadarManager(store)
     if args.once == "maps" and view.radar is not None:
         maps_view(view, cfg, store)
+    if args.once == "scenarios" and view.radar is not None:
+        scen_view(view, cfg, store)
     width = args.width or min(shutil.get_terminal_size((110, 24)).columns, 160)
     idx = next(i for i, s in enumerate(SCREENS) if s[0] == args.once)
     name, fn = SCREENS[idx][1], SCREENS[idx][3]
@@ -162,6 +165,15 @@ def maps_view(view, cfg, store):
     view.maps_state = new_state(cfg)
 
 
+def scen_view(view, cfg, store):
+    """What --scenarios (and --speak scenarios) need: the HRRR model's runs, fetched as they're
+    asked for."""
+    from .scenarios import ScenariosManager
+    from .scenscreen import new_state
+    view.scen = ScenariosManager(store, view.radar)
+    view.scen_state = new_state(cfg)
+
+
 def speak_once(cfg, store, what, units=None):
     from .scripts import SCRIPTS
     from .speech import Speaker
@@ -178,6 +190,12 @@ def speak_once(cfg, store, what, units=None):
         view.radar = RadarManager(store)
         maps_view(view, cfg, store)
         print_maps(m, view, 100, view.maps_state)
+    if what == "scenarios" and gfx.HAVE_PIL:
+        from .radar import RadarManager
+        from .scenscreen import print_scenarios
+        view.radar = RadarManager(store)
+        scen_view(view, cfg, store)
+        print_scenarios(m, view, 100, view.scen_state)
     title, text = SCRIPTS[what](m, view)
     sp = Speaker(cfg)
     print(f"{title}: {sp.describe()}")
@@ -455,13 +473,15 @@ def licenses_text():
 
 
 def screen_arg(text):
-    """--screen: a screen's key, 0 to 9, or M (Maps)."""
+    """--screen: a screen's key, 0 to 9, M (Maps) or F (Scenarios, the future radar)."""
     t = str(text).strip()
     if t.lower() in ("m", "maps"):
         return "M"
+    if t.lower() in ("f", "scenarios", "future"):
+        return "F"
     if re.fullmatch(r"\d", t):
         return t
-    raise argparse.ArgumentTypeError("a screen's key: 1 to 9, 0 for Settings, or M for Maps")
+    raise argparse.ArgumentTypeError("a screen's key: 1 to 9, 0 for Settings, M for Maps or F for Scenarios")
 
 
 def start_screen(args):
@@ -509,7 +529,8 @@ def main(argv=None):
     modes.add_argument("--probe", action="store_true",
                        help="show which terminal this is and what it supports, and exit")
     modes.add_argument("--speak", nargs="?", const="now", metavar="SCREEN",
-                       help="read a forecast aloud and exit (now, hourly, daily, maps, radar, alerts, office)")
+                       help="read a forecast aloud and exit (now, hourly, daily, maps, radar, scenarios, alerts, "
+                            "office)")
     modes.add_argument("--get-voice", nargs="?", const="", metavar="VOICE",
                        help="download a Piper voice and use it (default: the one chosen in Settings), then exit")
     modes.add_argument("--watch", action="store_true",
@@ -530,7 +551,8 @@ def main(argv=None):
                          "needs tkinter)")
     ap.add_argument("--zip", metavar="PLACE", help="ZIP code or 'City, ST' for this run only (not saved)")
     ap.add_argument("--screen", type=screen_arg, default="1",
-                    help="start on screen N (1-9, 0 for Settings, M for the forecast maps)")
+                    help="start on screen N (1-9, 0 for Settings, M for the forecast maps, F for the future "
+                         "radar)")
     ap.add_argument("--local8s", action="store_true", help="start in Local on the 8s presentation mode")
     ap.add_argument("--units", choices=["imperial", "metric"], help="units for this run only")
     ap.add_argument("--graphics", choices=["auto", "kitty", "sixel", "iterm", "blocks", "ascii"],

@@ -9,7 +9,8 @@ pictures, pictures under the text included, with cells the size of the PNGs' (9 
 pixels, so pictures and the buttons' outlines are drawn for them exactly), and saves each
 view as a PNG plus an index.png contact sheet and a README.txt.
 The warnings-map picture shows a made-up severe weather day, and now-precipitation
-made-up hours of rain turning to ice and snow; both say so.
+made-up hours of rain turning to ice and snow; both say so. The Scenarios pictures show
+NOAA's HRRR model's simulated radar for the hours ahead, as the screen itself says.
 
 Needs Linux with Pillow and pyte; the lettering is skydrop's own DejaVu Sans Mono (skydrop/fonts).
 """
@@ -31,10 +32,39 @@ from harness import run_app  # noqa: E402
 from skydrop import icons  # noqa: E402
 
 SCREENS = [("1", "now", "Now"), ("2", "hourly", "Hourly"), ("3", "ten-day", "10-Day"), ("M", "maps", "Maps"),
-           ("4", "radar", "Radar"), ("5", "stations", "Stations"), ("6", "alerts", "Alerts"), ("7", "air", "Air & UV"),
-           ("8", "sky", "Sky & Almanac"), ("9", "nws-radio", "NWS & Radio"), ("0", "settings", "Settings")]
+           ("4", "radar", "Radar"), ("F", "scenarios", "Scenarios"), ("5", "stations", "Stations"),
+           ("6", "alerts", "Alerts"), ("7", "air", "Air & UV"), ("8", "sky", "Sky & Almanac"),
+           ("9", "nws-radio", "NWS & Radio"), ("0", "settings", "Settings")]
 WAIT = {"4": 9.0, "M": 9.0, "3": 3.0, "8": 3.0, "5": 5.0}  # seconds a screen gets before its picture is taken
 # (5: the selected station's whole day of reports, about a megabyte, is fetched when it opens)
+
+
+def scenarios_ready(app, term):
+    """Wait (a minute at most) for the Scenarios screen's map and the model hours its outlook reads."""
+    import time
+    t0 = time.time()
+    while time.time() - t0 < 60:
+        st, mg = getattr(app, "scen_state", None) or {}, getattr(app, "scen", None)
+        res = st.get("_res")
+        if mg is not None and res is not None and mg.wanted == res.spec.key() and not res.lines_waiting \
+                and not mg.busy():
+            break
+        time.sleep(0.25)
+    return []
+
+
+def scenarios_wettest(app, term):
+    """Show the hour of the next 12 that the most runs bring rain to at home, as `skydrop
+    --scenarios` does (the hour now may well be dry)."""
+    st, mg = getattr(app, "scen_state", None), getattr(app, "scen", None)
+    plan = (st or {}).get("_plan")
+    if mg is None or plan is None or not plan.hours:
+        return []
+    rows = ((mg.outlook(plan) or {}).get("rows") or [])[:12]
+    if any(r[2] and r[3] for r in rows):
+        best = max(range(len(rows)), key=lambda i: (rows[i][3] / float(rows[i][2]) if rows[i][2] else 0, -i))
+        st["vt"], st["playing"] = rows[best][0], False
+    return []
 
 
 def simulate_outbreak(app, term):
@@ -179,7 +209,12 @@ def main():
 
     if "screens" in groups:
         for key, name, label in SCREENS:
+            if key in ("M", "F"):
+                press("1")                 # on Radar, M and F are the radar's markers and placefiles keys
             press(key)
+            if key == "F":
+                script += [(0.5, scenarios_ready), (0.1, scenarios_wettest), (0.5, scenarios_ready)]
+                label += ": future radar at the wettest hour ahead (simulated)"
             snap(name, label, WAIT.get(key, 2.0))
         press("1")
         press("L")
@@ -222,11 +257,14 @@ def main():
                 press("1")
                 press("M")
                 snap("mode-sextants-maps", "Sextants: the forecast maps", WAIT["M"])
+                press("F")
+                script += [(0.5, scenarios_ready), (0.1, scenarios_wettest), (0.5, scenarios_ready)]
+                snap("mode-sextants-scenarios", "Sextants: the future radar (Scenarios)", 2.0)
                 press("1")
 
-    # the forecast maps 240 miles across: the default 450 reaches well into the next states
+    # the forecast maps and the future radar 240 miles across: the default 450 reaches well into the next states
     base = {"graphics": "kitty", "zip": args.zip, "location_name": "", "refresh_seconds": 3600,
-            "maps_span": 240, "sources": {"owm": {"enabled": False}}}
+            "maps_span": 240, "scen_span": 240, "sources": {"owm": {"enabled": False}}}
     app, _term, errors = run_app(base, cols, rows, script, home=home, shots_dir=args.out,
                                  term=GfxTerm(cols, rows, "kitty", cell=(9, 18)), wait_data=40)
     failed = app.store.errors()
@@ -249,7 +287,9 @@ def main():
                  "pictures the way kitty and Ghostty do (the mode- pictures show the other drawing modes).\n"
                  "warnings-map.png shows a made-up severe weather day: the watches and warnings\n"
                  "in it are simulated. now-precipitation.png shows made-up hours of rain turning\n"
-                 "to ice and snow, to show the Next 12 hours chart's colors.\n\n" % args.zip)
+                 "to ice and snow, to show the Next 12 hours chart's colors. The scenarios pictures\n"
+                 "show NOAA's HRRR model's simulated radar (a forecast) at the hour, of the next 12,\n"
+                 "when the most of its runs bring rain to the ZIP code.\n\n" % args.zip)
         for name in names:
             fh.write(f"{name}.png  {labels[name]}\n")
         fh.write("index.png  all of them on one sheet\n")

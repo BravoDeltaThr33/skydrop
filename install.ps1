@@ -19,7 +19,7 @@ param(
   [switch]$Yes
 )
 
-$Version = "4.1.2"
+$Version = "4.2.0"
 $ErrorActionPreference = "Continue"
 try { [Console]::OutputEncoding = [System.Text.Encoding]::UTF8 } catch {}
 
@@ -161,6 +161,11 @@ if (Pip-Install @("pillow>=8.2", "tzdata")) {
   Ok "Pillow (pictures: radar maps, icons, charts) and time zone data"
 } else {
   Warn "Pillow didn't install; skydrop will draw everything with text characters"
+}
+if (Pip-Install @("--only-binary=:all:", "numpy>=1.17")) {
+  Ok "numpy (decodes the future radar's downloads about five times faster)"
+} else {
+  Note "numpy didn't install; the future radar works without it, a little slower"
 }
 $Piper = $false
 if (-not $NoVoice) {

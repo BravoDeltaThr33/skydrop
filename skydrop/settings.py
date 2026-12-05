@@ -339,6 +339,37 @@ FIELDS = [
      "The sidebar cards rolled up into their title bars, separated by commas: map, area, home (At home), "
      "layers, mouse (Under the mouse), source. On the Maps screen a click on a card's title bar rolls it up or "
      "down again."),
+    ("sec", "Scenarios"),
+    ("fld", "scen_view", "First scenario", "choice:latest,chance,storms,best,worst",
+     "What the Scenarios screen (F) shows first: the latest HRRR run, the chance of rain or of storms (the share "
+     "of runs that bring it), or the best or worst case for home. The arrows up and down (or v and V) change it "
+     "on the screen, and go on through each run on its own."),
+    ("fld", "scen_span", "Map width", "choice:60,120,240,450,900,1800,3100",
+     "Miles across the future radar map: 120 is Local, 450 Region and 3100 the whole country. + and - (or the "
+     "wheel) change it on the Scenarios screen."),
+    ("fld", "scen_members", "Runs", "int:3:8",
+     "How many of the HRRR model's latest runs make the scenarios. A new run starts every hour; each reaches 18 "
+     "hours ahead, and the runs of midnight, 6 AM, noon and 6 PM UTC reach 48."),
+    ("fld", "scen_radius", "Home radius", "int:3:50",
+     "Miles around home the outlook reads: a run brings rain home when its radar shows rain within this far "
+     "of home. The ring on the map shows it."),
+    ("fld", "scen_colors", "Colors", "choice:type,radar",
+     "type: rain in greens (storms gold), snow white, sleet pink, freezing rain magenta and a wintry mix violet. "
+     "radar: the Radar screen's reflectivity colors, by dBZ. t changes it on the screen."),
+    ("fld", "scen_counties", "Counties", ONOFF, "County lines on the map."),
+    ("fld", "scen_roads", "Roads", ONOFF, "Interstates and highways, on maps up to 600 miles across."),
+    ("fld", "scen_towns", "Towns", ONOFF, "Town names on the map."),
+    ("fld", "scen_ring", "Home ring", ONOFF, "The circle round home that the outlook reads (Home radius)."),
+    ("fld", "scen_hover", "Hover readout", ONOFF,
+     "Read the forecast under the mouse pointer (the Under the mouse card)."),
+    ("fld", "scen_preload", "Preload", ONOFF,
+     "At startup, fetch every hour of the runs in the background, so the Scenarios screen opens on them and "
+     "steps through them at once: about 200 MB the first time (kept on disk as 50 MB, for two days), then "
+     "the new runs' hours. Off: the hours are fetched while the screen is open."),
+    ("fld", "scen_rolled", "Rolled up", "scensections",
+     "The sidebar cards rolled up into their title bars, separated by commas: outlook, scenario, home (At "
+     "home), area, layers, mouse (Under the mouse), source. On the Scenarios screen a click on a card's title "
+     "bar rolls it up or down again."),
     ("sec", "Station feed"),
     ("fld", "station_radius", "Radius", "int:1:100", "Miles around the ZIP code to gather stations from."),
     ("fld", "station_max", "Max stations", "int:5:120", "Most NWS stations to poll for live observations."),
@@ -470,6 +501,9 @@ SECTION_HELP = {
              "GPS, times and keys.",
     "Maps": "The Maps screen (M), NWS's forecast maps: the map it opens on, how wide, its layers, the readout "
             "under the mouse, and the sidebar cards rolled up.",
+    "Scenarios": "The Scenarios screen (F), future radar from NOAA's HRRR model: the scenario it opens on, how "
+                 "wide, how many runs make the scenarios and how far around home they're read, the colors, the "
+                 "layers, the readout under the mouse, the preload at startup and the sidebar cards rolled up.",
     "Station feed": "How far around the ZIP code live stations are gathered from, and how many.",
     "Voice and sound": "The speech engine, Piper voice and speaking rate, the audio player, and narration for "
                        "Local on the 8s.",
@@ -511,6 +545,7 @@ RADAR_KEYS = {"radar_source", "radar_site", "radar_product", "radar_panes", "rad
               "radar_labels", "radar_stations", "radar_warnings", "radar_layer", "radar_span", "radar_archive",
               "radar_archive_time", "radar_tracks_past", "radar_tracks_fcst", "radar_rotate"}
 MAPS_KEYS = {"maps_element", "maps_span"}
+SCEN_KEYS = {"scen_view", "scen_span"}
 PLACE_RE = re.compile(r"[^\W\d_][\w .'-]*(,\s*[^\W\d_][\w .'-]*){0,2}")  # any alphabet: Zürich, Montréal
 BUTTON_ROWS = [("test_alarm",), ("voice_dl", "voice_test"), ("restore",), ("save", "test", "revert")]
 # keyboard shortcuts for the buttons (shown on them), and the keys that also work
@@ -623,7 +658,8 @@ def parse_field(item, raw):
     if typ.startswith("choice:"):
         choices = typ.split(":", 1)[1].split(",")
         val = raw if raw in choices else choices[0]
-        if key in ("radar_span", "radar_step", "radar_panes", "radar_min_dbz", "radar_opacity", "gps_baud", "maps_span"):
+        if key in ("radar_span", "radar_step", "radar_panes", "radar_min_dbz", "radar_opacity", "gps_baud", "maps_span",
+                   "scen_span"):
             return int(val), None
         return val, None
     if typ.startswith("pick:"):
@@ -655,8 +691,11 @@ def parse_field(item, raw):
         if bad:
             return None, f"{label}: {bad[0]} isn't one of the cards ({', '.join(known)})."
         return ",".join(sid for sid in known if sid in ids), None
-    if typ == "mapsections":
-        from .mapscreen import SECTIONS
+    if typ in ("mapsections", "scensections"):
+        if typ == "mapsections":
+            from .mapscreen import SECTIONS
+        else:
+            from .scenscreen import SECTIONS
         ids = [x.strip().lower() for x in re.split(r"[,\s]+", raw) if x.strip()]
         known = [sid for sid, _t in SECTIONS]
         bad = [x for x in ids if x not in known]
@@ -720,7 +759,7 @@ UNITS = {"radar_opacity": "%", "radar_min_dbz": " dBZ", "radar_span": " mi acros
          "ticker_area": " mi", "radar_loop_min": " min", "radar_loop_delay": " ms", "radar_rotate": "°",
          "radar_site_span": " mi across", "radar_hover_wrap": " characters", "alarm_radius": " mi",
          "radar_split": "%", "radar_split_y": "%", "gps_baud": " baud", "radar_loop_speed": " min/s",
-         "maps_span": " mi across"}
+         "maps_span": " mi across", "scen_span": " mi across", "scen_radius": " mi", "scen_members": " runs"}
 
 
 def with_unit(key, val):
@@ -1657,16 +1696,23 @@ class Settings:
             app.sel.update({"hourly": 0, "daily": 0, "stations": 0})
             app.radar_state.update({"lat": None, "lon": None})
             app.maps_state.update({"lat": None, "lon": None, "hover": None})
+            if getattr(app, "scen_state", None) is not None:
+                app.scen_state.update({"lat": None, "lon": None, "hover": None, "vt": None})
         store.http.clear()
         if app.radar is not None:
             app.radar.invalidate()
         if getattr(app, "maps", None) is not None:
             app.maps.invalidate()
+        if getattr(app, "scen", None) is not None:
+            app.scen.invalidate()
         if changed & RADAR_KEYS:
             app.radar_from_cfg()
         if changed & MAPS_KEYS:
             from .mapscreen import from_cfg
             from_cfg(app.maps_state, cfg)
+        if changed & SCEN_KEYS and getattr(app, "scen_state", None) is not None:
+            from .scenscreen import from_cfg as scen_from_cfg
+            scen_from_cfg(app.scen_state, cfg)
         watch_msg = ""
         if "background_watch" in changed and store.persist_enabled:
             from . import watch

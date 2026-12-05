@@ -988,7 +988,7 @@ class TestApp(unittest.TestCase):
         self.assertEqual(AP.KEY_SCREEN["M"], names.index("maps"))
         self.assertEqual(AP.KEY_SCREEN["4"], names.index("radar"))          # the numbers keep their screens
         self.assertEqual(AP.KEY_SCREEN["0"], names.index("settings"))
-        self.assertEqual(sorted(AP.TAB_KEYS.values()), sorted("1234567890") + ["M"])
+        self.assertEqual(sorted(AP.TAB_KEYS.values()), sorted("1234567890") + ["F", "M"])   # F: 4.2.0's Scenarios
 
     def test_help(self):
         flat = " ".join(" ".join(x) if isinstance(x, (list, tuple)) else str(x) for x in AP.HELP)

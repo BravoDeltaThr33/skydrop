@@ -61,6 +61,8 @@ PALETTES = {
         "map_top": (8, 22, 52), "map_bot": (20, 50, 98), "map_water": (24, 62, 132),
         "map_county": (84, 122, 176), "map_road": (184, 92, 58), "map_state": (222, 232, 252),
         "map_glow": (120, 162, 224), "map_tint": (122, 142, 172),
+        # freezing rain a touch lighter than the other themes', to read on these lighter panels
+        "p_ice": (246, 108, 214),
     },
     # The WeatherSTAR 4000 hourly forecast: royal blue-violet panels under red-orange
     # bars, yellow numbers and white labels.

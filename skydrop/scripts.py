@@ -317,6 +317,12 @@ def maps_script(m, v):
     return "Forecast map", out
 
 
+def scenarios_script(m, v):
+    """The future radar: the outlook for home, what each group of runs brings, and the map's hour."""
+    from .scenscreen import SPEECH_TITLE, speech_lines
+    return SPEECH_TITLE, speech_lines(m, v)
+
+
 SCRIPTS = {"now": now_script, "hourly": hourly_script, "daily": daily_script, "maps": maps_script, "radar": radar_script,
-           "stations": stations_script, "alerts": alerts_script, "air": air_script, "sky": sky_script,
-           "office": office_script}
+           "scenarios": scenarios_script, "stations": stations_script, "alerts": alerts_script, "air": air_script,
+           "sky": sky_script, "office": office_script}
