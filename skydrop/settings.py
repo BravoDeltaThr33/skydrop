@@ -292,7 +292,9 @@ FIELDS = [
     ("fld", "radar_rolled", "Rolled up", "sections",
      "The sidebar cards rolled up into their title bars, separated by commas: radar, product, tilt "
      "(Elevation), loop, map, layers, tools, inspect, mouse (Under the mouse), cells, alerts, nowcast. On the "
-     "Radar screen a click on a card's title bar (its arrow, ▾) rolls it up or down again."),
+     "Radar screen a click on a card's title bar (its arrow, ▾) rolls it up or down again. Each row shows the "
+     "key that steps through it after its caption, each switch and button its key after its name, in the "
+     "key layout in use (Keys, below)."),
     ("sub", "Location (GPS)"),
     ("fld", "gps", "GPS", "choice:off,gpsd,serial,windows",
      "Where your position comes from: gpsd (Linux, macOS), a GPS on a serial or USB port that speaks NMEA (any "
@@ -310,9 +312,9 @@ FIELDS = [
     ("sub", "Keys"),
     ("fld", "radar_keys", "Key layout", "choice:skydrop,wasd",
      "skydrop's own radar keys, or wasd: W A S D pan, Q E turn, = - zoom, [ ] tilt, ` and 1 to 0 Level 3 "
-     "products, F1 to F7 Level 2, arrows step the loop, Space plays, m adds a marker, z changes the "
-     "background. With wasd those keys are the radar's on the Radar screen: Tab and the tabs change screens, and "
-     "q (quit) and s (read aloud) work from the other screens."),
+     "products, F1 to F7 Level 2, arrows step the loop, , and . its length, Space plays, m adds a marker, z "
+     "and B change the background, b the radar's Auto. With wasd those keys are the radar's on the Radar "
+     "screen: Tab and the tabs change screens, and q (quit) and s (read aloud) work from the other screens."),
     ("card", "keys", "Radar keys", None, "Every radar action and its key: enter sets your own, x clears it, u puts "
                                         "the layout's back."),
     ("sec", "Maps"),
@@ -320,33 +322,37 @@ FIELDS = [
                                          "wind,gusts,humidity,hazards,severe",
      "What the Maps screen (M) shows: the high or low, the hourly temperature, feels like, dew point, the chance "
      "of rain or snow and how much, snow, ice, the weather, clouds, wind and gusts, humidity, hazards or the "
-     "severe storm outlook. m and M (or the arrows up and down) change it on the screen."),
+     "severe storm outlook. m and M (or the arrows up and down) change it on the screen, and T P S W H A step "
+     "through one row of the Map card each (Temp, Precip, Sky, Wind, Moisture, Alerts)."),
     ("fld", "maps_span", "Map width", "choice:60,120,240,450,900,1800,3100",
      "Miles across the forecast map: 120 is Local, 450 Region and 3100 the whole country. + and - (or the "
-     "wheel) change it on the Maps screen."),
-    ("fld", "maps_values", "Values", ONOFF, "The forecast's number at each town on the map, and at home."),
+     "wheel) change it on the Maps screen, and a steps through Local, Region and the whole grid."),
+    ("fld", "maps_values", "Values", ONOFF, "The forecast's number at each town on the map, and at home (n)."),
     ("fld", "maps_isotherms", "Isotherms", ONOFF,
-     "Lines every 5 degrees on temperature maps, numbered at the map's edge (where the terminal draws pictures)."),
-    ("fld", "maps_counties", "Counties", ONOFF, "County lines on the map."),
-    ("fld", "maps_roads", "Roads", ONOFF, "Interstates and highways, on maps up to 600 miles across."),
+     "Lines every 5 degrees on temperature maps (i), numbered at the map's edge where the terminal draws "
+     "pictures."),
+    ("fld", "maps_counties", "Counties", ONOFF, "County lines on the map (o)."),
+    ("fld", "maps_roads", "Roads", ONOFF, "Interstates and highways, on maps up to 600 miles across (d)."),
     ("fld", "maps_barbs", "Wind barbs", ONOFF,
      "NWS's wind barbs at the map's time (where the terminal draws pictures): the barbs point the way the wind "
-     "blows from, each long line 10 knots."),
+     "blows from, each long line 10 knots (b)."),
     ("fld", "maps_hazards", "Hazards", ONOFF,
-     "The watches, warnings and advisories in force at the map's time, outlined in NWS's colors."),
+     "The watches, warnings and advisories in force at the map's time, outlined in NWS's colors (w)."),
     ("fld", "maps_hover", "Hover readout", ONOFF, "Read the forecast under the mouse pointer (the Under the mouse card)."),
     ("fld", "maps_rolled", "Rolled up", "mapsections",
      "The sidebar cards rolled up into their title bars, separated by commas: map, area, home (At home), "
      "layers, mouse (Under the mouse), source. On the Maps screen a click on a card's title bar rolls it up or "
-     "down again."),
+     "down again; each row shows the key that steps through it, and I opens the card on the data and "
+     "technology behind the maps."),
     ("sec", "Scenarios"),
     ("fld", "scen_view", "First scenario", "choice:latest,chance,storms,best,worst",
      "What the Scenarios screen (F) shows first: the latest HRRR run, the chance of rain or of storms (the share "
      "of runs that bring it), or the best or worst case for home. The arrows up and down (or v and V) change it "
-     "on the screen, and go on through each run on its own."),
+     "on the screen, and go on through each run on its own; w steps through the Show row alone, e through the "
+     "runs and g through the outlook's lines (Shift steps back)."),
     ("fld", "scen_span", "Map width", "choice:60,120,240,450,900,1800,3100",
      "Miles across the future radar map: 120 is Local, 450 Region and 3100 the whole country. + and - (or the "
-     "wheel) change it on the Scenarios screen."),
+     "wheel) change it on the Scenarios screen, and a steps through Local, Region and Country."),
     ("fld", "scen_members", "Runs", "int:3:8",
      "How many of the HRRR model's latest runs make the scenarios. A new run starts every hour; each reaches 18 "
      "hours ahead, and the runs of midnight, 6 AM, noon and 6 PM UTC reach 48."),
@@ -356,10 +362,10 @@ FIELDS = [
     ("fld", "scen_colors", "Colors", "choice:type,radar",
      "type: rain in greens (storms gold), snow white, sleet pink, freezing rain magenta and a wintry mix violet. "
      "radar: the Radar screen's reflectivity colors, by dBZ. t changes it on the screen."),
-    ("fld", "scen_counties", "Counties", ONOFF, "County lines on the map."),
-    ("fld", "scen_roads", "Roads", ONOFF, "Interstates and highways, on maps up to 600 miles across."),
-    ("fld", "scen_towns", "Towns", ONOFF, "Town names on the map."),
-    ("fld", "scen_ring", "Home ring", ONOFF, "The circle round home that the outlook reads (Home radius)."),
+    ("fld", "scen_counties", "Counties", ONOFF, "County lines on the map (o)."),
+    ("fld", "scen_roads", "Roads", ONOFF, "Interstates and highways, on maps up to 600 miles across (i)."),
+    ("fld", "scen_towns", "Towns", ONOFF, "Town names on the map (n)."),
+    ("fld", "scen_ring", "Home ring", ONOFF, "The circle round home that the outlook reads (Home radius; d)."),
     ("fld", "scen_hover", "Hover readout", ONOFF,
      "Read the forecast under the mouse pointer (the Under the mouse card)."),
     ("fld", "scen_preload", "Preload", ONOFF,
@@ -369,7 +375,8 @@ FIELDS = [
     ("fld", "scen_rolled", "Rolled up", "scensections",
      "The sidebar cards rolled up into their title bars, separated by commas: outlook, scenario, home (At "
      "home), area, layers, mouse (Under the mouse), source. On the Scenarios screen a click on a card's title "
-     "bar rolls it up or down again."),
+     "bar rolls it up or down again; each row shows the key that steps through it, and I opens the card on "
+     "the data and technology behind the future radar."),
     ("sec", "Station feed"),
     ("fld", "station_radius", "Radius", "int:1:100", "Miles around the ZIP code to gather stations from."),
     ("fld", "station_max", "Max stations", "int:5:120", "Most NWS stations to poll for live observations."),

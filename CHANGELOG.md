@@ -1,5 +1,45 @@
 # Changelog
 
+## 4.3.0
+
+A key for every row of the toolbox on the Scenarios, Maps and Radar screens,
+shown beside it, and a card on the data and technology behind each screen's
+pictures.
+
+* **Keys on the toolbox**: each row of the toolbox shows the key that steps
+  through it right after its caption, and each switch and button shows its key
+  after its name, so a setting is a key away instead of a click.
+* **Scenarios**: `g` `G` step through the outlook's lines (each shows its
+  group's newest run at the hour its rain starts), `w` `W` the Show row (the
+  latest run, the chances, the best and worst case), `e` `E` the runs, newest
+  first, and `a` the view (around home, the region, all of it).
+* **Maps**: `T` `P` `S` `W` `H` `A` step through the Temp, Precip, Sky, Wind,
+  Moisture and Alerts rows; the first press goes back to the map you last had
+  from that row. `a` steps the view, and `d` turns the roads on and off.
+* **Radar**: `[` `]` the loop's length, `;` `'` its speed, `:` `"` its pause at
+  the end, `#` its frames, PgUp PgDn the archive a day at a time, `g` the auto
+  radar, `T` the past and forecast storm tracks, `%` the radar's opacity, `B`
+  the background back, `!` the next alert in view, `f` the placefiles card and
+  `*` the radar data card. `v` steps through 1, 2 side by side, 2 stacked and 4
+  panes. The WASD layout gets them too (`,` `.` the loop's length, `b` the auto
+  radar, `\` the next alert), and Settings > Radar > Keys can give the archive's
+  Now, Set and 10-minute steps and the Markers card keys of their own.
+* **`I`, the data and technology**: on Maps, Radar and Scenarios, a card that
+  says what's on the screen now (the radar, product, file and scan; the NWS
+  forecast layer and its time; the model run and its file) and how its
+  pictures are made: where the data comes from and in what format, how it's
+  decoded and drawn, the map underneath, and how this terminal shows pictures.
+  The toolbox's Info… button opens it too.
+* With several panes on Radar, `b` and the Map card's Style row change the
+  background of the pane you're in; with one pane they change the Background
+  setting itself.
+* While something is read aloud, `[` `]` still step through the sentences on
+  Radar, and the loop's length waits.
+* The help (`?`) shows the keys of the screen you're on first, and on a small
+  window leaves other screens' keys for their own help.
+* **Fix**: in a toolbox under about 168 columns wide, an outlook line's hours
+  were cut short ("10 AM-12 P"); they read "10a-12p" there now.
+
 ## 4.2.0
 
 A new screen, **Scenarios** (`F`): future radar from NOAA's HRRR model, for

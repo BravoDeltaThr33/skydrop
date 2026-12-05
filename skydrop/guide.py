@@ -31,6 +31,9 @@ RADAR_GUIDE = [
         ("■ □", "switches: the layers, smoothing, Auto and Inspect. ■ is on, □ is off; click to flip."),
         ("Keys", "one-shot actions (drawn as keycaps): ◀ ▶ step to another radar or scan, − + change a number, the "
                       "timeline keys play, pause and jump."),
+        ("Row keys", "the key after a row's caption steps through that row (Shift, or the key beside it, steps "
+                     "back); the key after a switch or a button does what a click on it does; a card's title "
+                     "shows the keys that work across the card. All of them follow Settings > Radar > Keys."),
         ("Auto", "on: the radar nearest the middle of the map is used, and it changes as you pan. Turn it "
                  "off, or step with ◀ ▶, to stay on one radar."),
         ("Home ★", "Home goes to your home radar (Settings > Radar); ★ lists your starred radars."),
@@ -139,7 +142,7 @@ RADAR_GUIDE = [
         ("Loop", "the last Loop length minutes of scans, played at Loop speed (minutes of radar time a "
                  "second), holding the last frame for End pause; all three in the toolbox and Settings."),
         ("Archive", "A shows the radar of another time: the loop ends at the archive time; { and } step it "
-                    "an hour. Level 3 goes back to 2020, Level 2 to the 1990s."),
+                    "an hour, PgUp and PgDn a day. Level 3 goes back to 2020, Level 2 to the 1990s."),
         ("Open file", "O opens a radar file (Level 2 or Level 3, from disk or an address): the map goes to "
                       "its radar and the timeline says FILE; Esc closes it. A saved warning text opens too: "
                       "its outline goes on the map and its text in the Alerts reader."),
@@ -178,6 +181,8 @@ RADAR_GUIDE = [
         ("Storm details", "the Iowa Environmental Mesonet (cell attributes, warning boxes, warning texts, "
                           "storm reports)."),
         ("Radar list and alerts", "the National Weather Service API (the TDWR list too)."),
+        ("More", "I (or Info… in the Tools card) opens the data and technology card: where each picture's "
+                 "data comes from, how skydrop decodes it and how the picture is built and sent to the terminal."),
     ]),
 ]
 
@@ -185,14 +190,20 @@ RADAR_GUIDE = [
 def guide_lines(width, ascii_only=False, keys=None):
     """The guide as styled lines wrapped to width; keys: [(keys, what they do)] for its Keys part
     (the layout in use, with your own keys)."""
-    out = []
-    term_w = max(14, min(24, width // 4))
     sections = list(RADAR_GUIDE)
     if keys:
         at = next((i for i, (h, _r) in enumerate(sections) if h == "Your own colors"), len(sections))
         sections.insert(at, ("Keys", list(keys) + [("", "Settings > Radar > Keys picks skydrop's layout or "
                                                         "WASD, and the Keys card sets your own key for any of "
                                                         "these.")]))
+    return section_lines(sections, width, ascii_only)
+
+
+def section_lines(sections, width, ascii_only=False):
+    """[(heading, [(term, text)])] as styled lines wrapped to width: each heading in capitals, each
+    term in a column with its text beside it (a long term on a line of its own)."""
+    out = []
+    term_w = max(14, min(24, width // 4))
     for heading, rows in sections:
         if out:
             out.append([])

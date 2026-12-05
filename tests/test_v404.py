@@ -13,6 +13,7 @@ import math
 import os
 import sys
 import tempfile
+import threading
 import time
 import unittest
 
@@ -51,14 +52,17 @@ def joined(lines):
 
 
 class Texts:
-    """Records what a picture writes (gfx.draw_text) while it draws."""
+    """Records what a picture writes (gfx.draw_text) while it draws, in this thread only (a
+    picture another test left drawing in the background isn't counted)."""
 
     def __enter__(self):
         self.real = gfx.draw_text
         self.texts = []
+        me = threading.get_ident()
 
         def spy(draw, xy, text, fnt, fill, anchor="la", **kw):
-            self.texts.append((text, xy, fill, anchor))
+            if threading.get_ident() == me:
+                self.texts.append((text, xy, fill, anchor))
             return self.real(draw, xy, text, fnt, fill, anchor=anchor, **kw)
         gfx.draw_text = spy
         return self

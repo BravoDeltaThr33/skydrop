@@ -163,7 +163,7 @@ class TestToolbox(unittest.TestCase):
         i = next(k for k, h in heads(out) if h.title == "Product")
         cards, where = ui.cardify(out, 46, ascii_only=True)
         self.assertIn("v Radar", text_of(cards[0]))
-        self.assertTrue(text_of(cards[where[i]]).startswith("-- > Product  Reflectivity --"))
+        self.assertTrue(text_of(cards[where[i]]).startswith("-- > Product  Reflectivity  p P --"))   # and its key
 
     def test_rolled_summaries(self):
         app = FakeApp(radar_rolled="radar,tilt,loop,map,tools", radar_opacity=80, radar_crosshair="on")
@@ -193,16 +193,18 @@ class TestToolbox(unittest.TestCase):
                 self.assertLessEqual(seglen(ln), sw, text_of(ln))
             labels = {a: text_of(out[r])[x0:x1].strip(" ▏▕") for r, x0, x1, a in hits}
             self.assertEqual(labels["panes:4"], "4")
-            self.assertEqual(labels["card:layers"], "Layers…")
-            self.assertEqual(labels["card:data"], "Data…")
-            self.assertIn(labels["toggle:smooth"], ("■ Smooth", "[x] Smooth"))
+            # (since 4.3.0 a control's key follows it, and a click on the key does the same)
+            self.assertEqual(labels["card:layers"], "Layers…  Y")
+            self.assertEqual(labels["card:data"], "Data…  *")
+            self.assertIn(labels["toggle:smooth"], ("■ Smooth o", "[x] Smooth o"))
 
     def test_captions_share_a_column_and_the_steppers_line_up(self):
         out, hits = toolbox(FakeApp())
         at = {a: (r, x0) for r, x0, _x1, a in hits}
         firsts = {at[a][1] for a in ("source:site", "site:prev", "archive:off", "time:begin", "loop:-", "speed:-",
                                      "delay:-", "frames:-", "pbase:prev", "opacity:-", "rotate:left", "panes:1")}
-        self.assertEqual(firsts, {2 + screens2.TOOL_CAP})          # every control column the same
+        # every control column the same: after the captions and their keys (4.3.0: "[ ]" the widest)
+        self.assertEqual(firsts, {2 + screens2.TOOL_CAP + 3})
         self.assertEqual(len({at[a][1] for a in ("loop:+", "speed:+", "delay:+", "frames:+", "opacity:+")}), 1)
         for cap, a in (("Length", "loop:-"), ("Speed", "speed:-"), ("Pause", "delay:-"), ("Frames", "frames:-"),
                        ("Opacity", "opacity:-"), ("Panes", "panes:1")):
@@ -223,7 +225,7 @@ class TestToolbox(unittest.TestCase):
             out, hits = toolbox(app)
             rows = {}
             for r, x0, x1, a in hits:
-                if not a.startswith(("fold:", "toggle:")):         # (the layer switches are a grid)
+                if not a.startswith(("fold:", "toggle:", "inspect", "gps:")):   # (switches are in grids)
                     rows.setdefault(r, []).append((x0, x1, a))
             for r, buttons in rows.items():
                 if len(buttons) == 1:                               # a caption or a fact beside it

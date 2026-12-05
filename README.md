@@ -55,8 +55,10 @@ National Weather Service and other free, open sources cover everything.
 * **TV-style panels and charts**: rounded, titled cards with smooth area charts
   and outlined columns, as pictures where the terminal shows them and in
   eighth-cell blocks elsewhere.
-* **Keyboard and mouse**: everything works from the keyboard; click, drag and
-  scroll work too.
+* **Keyboard and mouse**: everything works from the keyboard (on Maps, Radar
+  and Scenarios each toolbox row shows the key that steps through it); click,
+  drag and scroll work too. `I` there opens a card on the data and technology
+  behind the screen's pictures.
 
 ## Requirements
 
@@ -76,12 +78,12 @@ comes with Windows 11 and is in the Microsoft Store for Windows 10. On a Mac,
 ## Install
 
 Download your system's file from the [release](release) folder (version
-4.2.0). Running an installer again upgrades skydrop and keeps your settings.
+4.3.0). Running an installer again upgrades skydrop and keeps your settings.
 
 ### Debian, Ubuntu and Mint: the .deb
 
 ```bash
-cd ~/Downloads && sudo apt install ./skydrop_4.2.0_all.deb && skydrop --version
+cd ~/Downloads && sudo apt install ./skydrop_4.3.0_all.deb && skydrop --version
 ```
 
 apt adds Pillow, the DejaVu fonts, espeak-ng, an audio player and desktop
@@ -92,7 +94,7 @@ voice. Upgrade with a newer .deb; remove with `sudo apt remove skydrop`.
 ### Any Linux: the installer archive
 
 ```bash
-cd ~/Downloads && tar xzf skydrop-4.2.0-linux.tar.gz && cd skydrop-4.2.0 && ./install.sh && skydrop --version
+cd ~/Downloads && tar xzf skydrop-4.3.0-linux.tar.gz && cd skydrop-4.3.0 && ./install.sh && skydrop --version
 ```
 
 It installs in your home folder (only optional system packages need root): a
@@ -112,11 +114,11 @@ your PATH wins.
 
 ### macOS
 
-Unzip `skydrop-4.2.0-macos.zip` (double-click it if your browser hasn't), then
+Unzip `skydrop-4.3.0-macos.zip` (double-click it if your browser hasn't), then
 in Terminal:
 
 ```bash
-cd ~/Downloads/skydrop-4.2.0-macos && bash install.sh && ~/.local/bin/skydrop --version
+cd ~/Downloads/skydrop-4.3.0-macos && bash install.sh && ~/.local/bin/skydrop --version
 ```
 
 It installs as on Linux, in `~/.local/share/skydrop`, with the command in
@@ -125,13 +127,13 @@ the backup voice and notifications use `afplay`, `say` and Notification Center.
 
 ### Windows: the app
 
-1. Download `skydrop-4.2.0-windows.exe` and put it anywhere: your Desktop,
+1. Download `skydrop-4.3.0-windows.exe` and put it anywhere: your Desktop,
    Documents or a folder of its own.
 2. Double-click it. The app isn't signed with a paid certificate, so
    SmartScreen may say it protected your PC (choose **More info**, then **Run
    anyway**), and some antivirus programs distrust any unsigned PyInstaller
    program (use the installer below instead). To check the file,
-   `certutil -hashfile skydrop-4.2.0-windows.exe SHA256` should print the
+   `certutil -hashfile skydrop-4.3.0-windows.exe SHA256` should print the
    number in `SHA256SUMS.txt`.
 
 It draws skydrop as Ghostty does on Linux (JetBrains Mono, every picture, the
@@ -141,12 +143,12 @@ temporary folder for a second or two (removed when it closes); the window
 reopens at the size and place you left it. Settings > Display sets its font
 (JetBrains Mono or DejaVu Sans Mono) and size; its keys are under [Keys](#keys).
 The one-shot flags work from a Command Prompt or PowerShell
-(`skydrop-4.2.0-windows.exe --now`), but the prompt comes back before the
+(`skydrop-4.3.0-windows.exe --now`), but the prompt comes back before the
 output.
 
 ### Windows: the installer (the terminal version)
 
-1. Download `skydrop-4.2.0-windows.zip`, right-click it and choose **Extract
+1. Download `skydrop-4.3.0-windows.zip`, right-click it and choose **Extract
    All**.
 2. Double-click **install.cmd** in the extracted folder. If SmartScreen stops
    it, choose **More info**, then **Run anyway** (it's a plain script you can
@@ -238,14 +240,17 @@ when the map roams to the next one (on the mosaic they mark home).
 
 The toolbox on the right is a stack of cards. In kitty, Ghostty and the
 Windows window each chip and key in it is a block of its own, with a thin
-outline in its colors. A click on a card's title bar (its `▾`) rolls the card
-up into the bar, which then sums it up, and down again; they stay as you
-leave them (Settings > Radar > Toolbox).
+outline in its colors. Each row's key follows its caption and each switch's
+and button's key its name, in the key layout in use, so the whole toolbox works
+from the keyboard. A click on a card's title bar (its `▾`) rolls the card up
+into the bar, which then sums it up, and down again; they stay as you leave
+them (Settings > Radar > Toolbox).
 
 * **Radar**: site radar or the national mosaic (NOAA's, in cells of about a
-  kilometer, read back to dBZ); the radar (`◀` `▶` step through the nearest;
-  *Auto* follows the one nearest the map's middle; *Home* and the ★ starred
-  ones; the Sites card lists them all), its scan time and VCP.
+  kilometer, read back to dBZ; `m`); the radar (`n` `N` or `◀` `▶` step through
+  the nearest; *Auto* (`g`) follows the one nearest the map's middle; *Home*
+  (`H`) and the ★ starred ones; the Sites card (`S`) lists them all), its scan
+  time and VCP.
 * **Product** (`p` `P`): Level 3's REF reflectivity, VEL velocity, SRM
   storm-relative velocity, SW spectrum width, CC correlation coefficient, ZDR
   differential reflectivity, KDP specific differential phase, HC hydrometeor
@@ -255,18 +260,22 @@ leave them (Settings > Radar > Toolbox).
   scan).
 * **Elevation** (`e` `E`): Level 3's 0.5° to 3.1°, Level 2's every angle.
 * **Loop**: Live or *Archive* (`A`), another time (Level 3 back to 2020, Level 2
-  to the 1990s); play, pause, step and jump (space `,` `.` `<` `>`), loop
-  length, speed (minutes of radar a second), end pause and frames.
-* **Map**: the background, opacity, smoothing and turn, and 1, 2 (side by side
-  or stacked) or 4 linked panes, each with its own product, tilt, background
-  and smoothing.
-* **Layers**: storm tracks (past and forecast), warnings by kind, watches,
-  cities, station temperatures, range rings, radar sites, your markers and
-  placefiles; the Layers card sets their order and which panes show each.
+  to the 1990s; `{` `}` an hour, PgUp PgDn a day); play, pause, step and jump
+  (space `,` `.` `<` `>`), loop length (`[` `]`), speed in minutes of radar a
+  second (`;` `'`), end pause (`:` `"`) and frames (`#`).
+* **Map**: the background (`b` `B`), opacity (`%`), smoothing (`o`) and turn,
+  and 1, 2 (side by side or stacked) or 4 linked panes (`v`), each with its own
+  product, tilt, background and smoothing.
+* **Layers**: storm tracks (`a`; `T` steps past and forecast), warnings by
+  kind, watches, cities, station temperatures, range rings, radar sites, your
+  markers and placefiles; the Layers card sets their order and which panes
+  show each.
 * **Tools**: inspect (`x`, or click the map), the center crosshair, following
   the GPS, copying a place, opening a file (`O`: Level 2 or Level 3, or a
-  saved warning text, from disk or an address) and the guide card (`i`)
-  explaining every color, symbol and key.
+  saved warning text, from disk or an address), the guide card (`i`)
+  explaining every color, symbol and key, and the data and technology card
+  (`I`): where each picture's data comes from, how skydrop decodes it and how
+  the picture is built and sent to the terminal, with what's on screen now.
 
 The map turns (right-drag, `(` `)`, `^` for north up), zooms at the mouse with
 the wheel and pans with a drag; `C` marks its center and `X` copies a place.
@@ -281,13 +290,13 @@ The sidebar, or a box by the mouse (Settings > Radar > Hover text), shows the
 value under the mouse with distance, direction, beam height and the warnings
 it's in; the sidebar also lists tracked storm cells (strength, motion, hail,
 mesocyclone and TVS flags, when one could reach you), warnings in view (click
-one to go there) and a nowcast of when rain will reach you.
+one, or press `!`, to go there) and a nowcast of when rain will reach you.
 
 Cards open over the map: **Sites**, **Layers**, **Alerts** (every storm-based
 warning in the country, nearest first, with its counties, full text and
-updates), **Placefiles**, **Markers**, **Radar data** (each scan's time, source
-and size), **Keys**, **Color tables** and **Warning colors**. Settings >
-Radar has them too.
+updates), **Placefiles** (`f`), **Markers**, **Radar data** (`*`: each scan's
+time, source and size), **Keys**, **Color tables** and **Warning colors**.
+Settings > Radar has them too.
 
 Colors are GRLevelX color tables (`.pal`): pick a file or an address for each
 product on the Color tables card, or put your own `ref.pal`, `vel.pal`,
@@ -326,24 +335,26 @@ ensembles use them.
 * **Outlook**: what the runs bring home (within 10 miles, the ring on the map)
   in the next 12 hours, grouped: "4 of 6 runs bring rain to Dallas, starting
   Saturday between 4 and 6 AM. 2 bring storms, starting around 3 AM." A click
-  on a group shows its newest run at the hour its rain starts.
+  on a group, or `g` `G`, shows its newest run at the hour its rain starts.
 * **The map**: the latest run, the chance of rain or of storms (the share of the
   runs with rain, or storms, within 10 miles of each place), the best or the
-  worst case for home, or any run on its own (↑ ↓). Rain is drawn in greens,
-  storms gold, snow white, sleet pink, freezing rain magenta and a wintry mix
-  violet, from the model's own precipitation type; `t` switches to the Radar
-  screen's dBZ colors. Every map says it's simulated.
+  worst case for home (↑ ↓ step them all, `w` `W` the Show row), or any run on
+  its own (`e` `E`). Rain is drawn in greens, storms gold, snow white, sleet
+  pink, freezing rain magenta and a wintry mix violet, from the model's own
+  precipitation type; `t` switches to the Radar screen's dBZ colors. Every map
+  says it's simulated.
 * **The hours**: the strip under the map shows each hour's chance of rain at
   home, colored by what comes; ← → step, space plays, and the At home card
-  lists them.
+  lists them. `a` steps the view (around home, the region, all of it), and `I`
+  opens a card on the model, its files and how the picture is made.
 
 Each hour is about a megabyte (the model's radar and its precipitation type,
 cut from files of 150 MB). They're fetched in the background and kept on disk
 for two days; at startup the preload fetches every hour of every run (about
 200 MB the first time, kept as 50 MB, then each new run's hours), so the next
 hour or another scenario draws in a tenth of a second or less, and a zoom or a
-drag in a third of a second (Settings > Scenarios > Preload). It's a model's forecast, not an observation: storms in it are
-possibilities, not appointments.
+drag in a third of a second (Settings > Scenarios > Preload). It's a model's
+forecast, not an observation: storms in it are possibilities, not appointments.
 
 ## Warnings crawl and tornado alarm
 
@@ -634,13 +645,16 @@ Windows' own player on Windows.
 | ? | help |
 | q | quit |
 | any key | acknowledges a tornado alarm |
-| Radar | `p` `P` product, `e` `E` elevation, `n` `N` radar site, `H` home radar, `S` radar list, `m` site radar or mosaic, `v` panes, `V` next pane, `+` `-` zoom, arrows pan, `(` `)` turn, `^` north up, `c` center on home, `C` crosshair, space `,` `.` `<` `>` loop, `A` archive (`{` `}` an hour), `O` open a file, `x` inspect, `X` copy the place, `a` storm tracks, `o` smoothing, `l` `t` `w` cities, temperatures, warnings, `d` range rings, `D` radar sites, `M` markers, `@` add one, `F` placefiles, `Y` layers, `W` alerts, `G` follow the GPS, `y` mosaic layer, `b` map background, `i` the radar guide. Settings > Radar > Keys switches to WASD (W A S D pan, Q E turn, `=` `-` zoom, `[` `]` tilt, `` ` `` and 1-0 Level 3 products, F1-F7 Level 2, ← → step, `m` adds a marker, `z` background; Tab changes screens) or sets your own key for any of them |
-| Maps | `m` `M` or ↑ ↓ what to map, ← → the time (Shift a day), Home End the first and last, space plays them, `+` `-` zoom, `c` back home, `n` values, `i` isotherms, `o` counties, `b` wind barbs, `w` hazards (on Radar, where `M` is markers, Tab or a click on the tab gets you here) |
-| Scenarios | ↑ ↓ or `v` `V` the scenario (the latest run, the chance of rain or storms, the best or worst case, each run), ← → the hour (Shift 6 hours), Home End the first and last, space plays them, `t` colors, `+` `-` zoom, `c` back home, `o` counties, `i` roads, `n` towns, `d` the home ring (on Radar, where `F` is placefiles, Tab or a click on the tab gets you here) |
+| Radar | `p` `P` product, `e` `E` elevation, `n` `N` radar site, `g` auto radar, `H` home radar, `S` radar list, `m` site radar or mosaic, `v` panes (1, 2, 2 stacked, 4), `V` next pane, `+` `-` zoom, arrows pan, `(` `)` turn, `^` north up, `c` center on home, `C` crosshair, space `,` `.` `<` `>` loop, `[` `]` its length, `;` `'` its speed, `:` `"` its pause at the end, `#` its frames, `A` archive (`{` `}` an hour, PgUp PgDn a day), `O` open a file, `x` inspect, `X` copy the place, `a` storm tracks, `T` past or forecast tracks, `o` smoothing, `%` opacity, `l` `t` `w` cities, temperatures, warnings, `d` range rings, `D` radar sites, `M` markers, `@` add one, `F` placefiles (`f` their card), `Y` layers, `W` alerts, `!` the next alert in view, `*` the radar data, `G` follow the GPS, `y` mosaic layer, `b` `B` map background, `i` the radar guide, `I` the data and technology. Settings > Radar > Keys switches to WASD (W A S D pan, Q E turn, `=` `-` zoom, `[` `]` tilt, `,` `.` loop length, `` ` `` and 1-0 Level 3 products, F1-F7 Level 2, ← → step, `m` adds a marker, `z` `B` background, `b` auto radar, `\` next alert; Tab changes screens) or sets your own key for any of them, the archive's Now, Set and 10 minutes included |
+| Maps | `m` `M` or ↑ ↓ what to map, `T` `P` `S` `W` `H` `A` step the Temp, Precip, Sky, Wind, Moisture and Alerts rows, ← → the time (Shift a day), Home End the first and last, space plays them, `+` `-` zoom, `a` the area's view, `c` back home, `n` values, `i` isotherms, `o` counties, `d` roads, `b` wind barbs, `w` hazards, `I` the data and technology (on Radar, where `M` is markers, Tab or a click on the tab gets you here) |
+| Scenarios | ↑ ↓ or `v` `V` the scenario (the latest run, the chance of rain or storms, the best or worst case, each run), `w` `W` the Show row, `e` `E` a run, `g` `G` an outlook line, ← → the hour (Shift 6 hours), Home End the first and last, space plays them, `t` colors, `+` `-` zoom, `a` the view, `c` back home, `o` counties, `i` roads, `n` towns, `d` the home ring, `I` the data and technology (on Radar, where `F` is placefiles, Tab or a click on the tab gets you here) |
 | Stations | `f` filter, `o` sort, `+` `-` radius, Enter uses the selected station for current conditions |
 | Settings | ↑ ↓ move, Enter or → on a section's title opens it, Enter or ← closes it, Esc leaves the section you're in, `+` `-` open or close them all, PgUp PgDn previous and next section, Home End first and last, `/` find a setting by name (it opens its section), ← → change a choice, switch or number, Enter edits or toggles, `S` or Ctrl-S save, `T` test connections, `D` `D` discard changes, `R` restore deleted sources, `A` test the tornado alarm, `x` delete a data source, `e` edit its address, `v` show keys |
 | Window | in skydrop's own window: F11 or Alt+Enter full screen, Ctrl+= Ctrl+- font size, Ctrl+0 the size in Settings, drag to select (Shift+drag while skydrop has the mouse), Ctrl+Shift+C or a right-click copies, Ctrl+V or Shift+Insert pastes |
 | CRT effects card | `c` on the Settings screen; see [The CRT effects card](#the-crt-effects-card) |
+
+On Radar, Maps and Scenarios each toolbox row shows its key after its caption
+(and each switch or button after its name), so a setting is a key away.
 
 The mouse works too: click a tab, a row on Hourly, 10-Day or Stations for its
 details, or a section's title on Settings; scroll with the wheel; click or drag
@@ -732,7 +746,7 @@ skydrop --licenses         the licenses of skydrop and of the fonts and code it 
 | `%LOCALAPPDATA%\skydrop\` | the program, its private Python, voices, this README and `uninstall.cmd` |
 | `%LOCALAPPDATA%\skydrop\cache\` | cached data, radar scans, the future radar's hours, speech audio, `skydrop.log` and `watch.log` |
 | `%LOCALAPPDATA%\skydrop\bin\skydrop.cmd` | the command |
-| `skydrop-4.2.0-windows.exe`, wherever you put it | the Windows app; while it runs, it is unpacked in a temporary folder (`%TEMP%\_MEI` and some digits) |
+| `skydrop-4.3.0-windows.exe`, wherever you put it | the Windows app; while it runs, it is unpacked in a temporary folder (`%TEMP%\_MEI` and some digits) |
 | the Run key under `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion` | starts the background tornado watch when you log in (only with Watch when closed on) |
 
 ## Troubleshooting
