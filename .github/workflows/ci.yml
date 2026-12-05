@@ -20,7 +20,7 @@ jobs:
         with:
           python-version: ${{ matrix.python }}
       - name: Install test tools
-        run: python -m pip install pillow pyte pytest tzdata
+        run: python -m pip install pillow pyte pytest tzdata numpy
       - name: Run the tests
         run: python -m pytest -q tests
       - name: Start-up check

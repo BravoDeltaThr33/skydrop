@@ -159,14 +159,14 @@ Architecture: all
 Maintainer: skydrop maintainers <maintainers@skydrop.invalid>
 Installed-Size: {size}
 Depends: python3 (>= 3.8), python3-pil, fonts-dejavu-core
-Recommends: espeak-ng, pipewire-bin | pulseaudio-utils | alsa-utils, libnotify-bin, tzdata
+Recommends: python3-numpy, espeak-ng, pipewire-bin | pulseaudio-utils | alsa-utils, libnotify-bin, tzdata
 Suggests: kitty, python3-tk, python3-pil.imagetk
 Description: retro Weather Channel style weather dashboard for the terminal
  skydrop brings the look of the 1990s Weather Channel "Local on the 8s" to the
- terminal, with serious weather tools: single-site NEXRAD radar, a live
- warnings crawl and county warnings map, a NOAA Weather Radio style tornado
- alarm for your ZIP code, a feed from the weather stations around you, and
- forecasts read aloud.
+ terminal, with serious weather tools: single-site NEXRAD radar, future radar
+ from NOAA's HRRR model, a live warnings crawl and county warnings map, a NOAA
+ Weather Radio style tornado alarm for your ZIP code, a feed from the weather
+ stations around you, and forecasts read aloud.
  .
  It draws real pictures in terminals that can show them (kitty, Ghostty,
  WezTerm, Konsole, foot and other sixel terminals) and a block-character

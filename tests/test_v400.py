@@ -1041,13 +1041,15 @@ class TestFarMoves(unittest.TestCase):
         m._build = lambda view, snap, gen: built.append(view.key())
         m.warm = lambda view, first=False: None
         a = View(39.8, -104.6, 120, 400, 250, source="site", site="KFTG")
-        m.hold(0.1)
+        # margins wide enough for a busy test machine: a stall of most of a second anywhere
+        # here leaves the result the same (0.1 s holds failed now and then on CI's macOS)
+        m.hold(0.8)
         m.get(a, {})
         time.sleep(0.05)
-        m.hold(0.3)                                                 # still moving
-        time.sleep(0.2)
+        m.hold(2.4)                                                 # still moving
+        time.sleep(1.4)                                             # the first hold is long over
         self.assertEqual(built, [])
-        until = time.time() + 2
+        until = time.time() + 4
         while not built and time.time() < until:
             time.sleep(0.01)
         self.assertEqual(built, [a.key()])

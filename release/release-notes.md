@@ -1,15 +1,15 @@
-skydrop 4.1.0 added a **Maps screen**: the National Weather Service's forecast maps for your area, a week ahead; 4.1.1 outlined the bars of its forecast at home, and 4.1.2 makes the map keep up when you drag and zoom it. Since 3.18.0, skydrop's **Radar screen has become a full radar workstation**: Level 2 data, the airport radars, an archive back to the 1990s, a map that turns and redraws in about a second, up to four panes with their own settings, a toolbox of cards that roll up, and cards for radars, layers, alerts, placefiles, markers, color tables and keys.
+skydrop 4.2.0 adds a **Scenarios screen**: future radar from NOAA's HRRR model for your area, hour by hour up to two days ahead, from its last several runs, with the chance of rain and storms at home and when they're likely. 4.1.0 added a **Maps screen**: the National Weather Service's forecast maps for your area, a week ahead, quick to drag and zoom since 4.1.2. Since 3.18.0, skydrop's **Radar screen has become a full radar workstation**: Level 2 data, the airport radars, an archive back to the 1990s, a map that turns and redraws in about a second, up to four panes with their own settings, a toolbox of cards that roll up, and cards for radars, layers, alerts, placefiles, markers, color tables and keys.
 
 ## Downloads
 
 | System | File | Install |
 |---|---|---|
-| Debian, Ubuntu, Mint | `skydrop_4.1.2_all.deb` | `sudo apt install ./skydrop_4.1.2_all.deb` |
-| Any Linux | `skydrop-4.1.2-linux.tar.gz` | `tar xzf skydrop-4.1.2-linux.tar.gz && cd skydrop-4.1.2 && ./install.sh` |
-| macOS | `skydrop-4.1.2-macos.zip` | unzip, then `cd ~/Downloads/skydrop-4.1.2-macos && bash install.sh` |
-| Windows 10 and 11: the app | `skydrop-4.1.2-windows.exe` | download it and double-click it; nothing to install |
-| Windows 10 and 11: in a terminal | `skydrop-4.1.2-windows.zip` | Extract All, then double-click `install.cmd` |
-| Screenshots | `skydrop-4.1.2-screenshots.zip` | every screen, theme, CRT phosphor and drawing mode, sextants included |
+| Debian, Ubuntu, Mint | `skydrop_4.2.0_all.deb` | `sudo apt install ./skydrop_4.2.0_all.deb` |
+| Any Linux | `skydrop-4.2.0-linux.tar.gz` | `tar xzf skydrop-4.2.0-linux.tar.gz && cd skydrop-4.2.0 && ./install.sh` |
+| macOS | `skydrop-4.2.0-macos.zip` | unzip, then `cd ~/Downloads/skydrop-4.2.0-macos && bash install.sh` |
+| Windows 10 and 11: the app | `skydrop-4.2.0-windows.exe` | download it and double-click it; nothing to install |
+| Windows 10 and 11: in a terminal | `skydrop-4.2.0-windows.zip` | Extract All, then double-click `install.cmd` |
+| Screenshots | `skydrop-4.2.0-screenshots.zip` | every screen, theme, CRT phosphor and drawing mode, sextants included |
 
 `SHA256SUMS.txt` has the checksums. skydrop starts with the weather for Dallas,
 TX (75201); press `z` to set your own ZIP code. No account or API key is needed.
@@ -20,6 +20,16 @@ time Windows SmartScreen may say it protected your PC: choose **More info**, the
 
 ## What's new
 
+* **Scenarios** (`F`): future radar from NOAA's High-Resolution Rapid Refresh
+  model: what radar would show in each of the next 18 to 48 hours, simulated on
+  its 3 km grid, rain, storms, snow, sleet and freezing rain each in its color.
+  The model's last six runs are the scenarios: the latest, the chance of rain or
+  of storms, the best and worst case for home, and each run on its own, with an
+  outlook for home ("4 of 6 runs bring rain, starting between 4 and 6 AM").
+  Every hour is preloaded and kept on disk for two days, so the next hour or
+  another scenario shows in under a tenth of a second. `skydrop --scenarios`
+  prints it. The installers add numpy, which decodes the model's downloads
+  faster.
 * **Maps** (`M`): NWS's forecast maps from digital.weather.gov, centered on
   your ZIP code: highs and lows, the hourly temperature, feels like, rain and
   snow chances and amounts, ice, the weather, clouds, wind and gusts, dew

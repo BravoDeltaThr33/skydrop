@@ -149,6 +149,18 @@ DEFAULTS = {
     "maps_hazards": "off",         # watches, warnings and advisories, outlined
     "maps_hover": "on",            # read the forecast under the mouse pointer
     "maps_rolled": "",             # sidebar cards rolled up: map, area, home, layers, mouse, source
+    "scen_view": "latest",         # the Scenarios screen (F): latest, chance, storms, best or worst
+    "scen_span": 450,              # miles across its future radar map
+    "scen_members": 6,             # how many of the HRRR model's latest runs make the scenarios (3 to 8)
+    "scen_radius": 10,             # miles around home the outlook reads
+    "scen_colors": "type",         # type (rain, snow, sleet, freezing rain) | radar (the dBZ color table)
+    "scen_counties": "on",         # county lines
+    "scen_roads": "off",           # interstates and highways
+    "scen_towns": "on",            # town names
+    "scen_ring": "on",             # the circle round home that the outlook reads
+    "scen_hover": "on",            # read the forecast under the mouse pointer
+    "scen_preload": "on",          # at startup, fetch the runs' hours in the background
+    "scen_rolled": "",             # sidebar cards rolled up: outlook, scenario, home, area, layers, mouse, source
     "gps": "off",                  # off | gpsd | serial | windows
     "gps_host": "localhost:2947",  # gpsd's address
     "gps_device": "",              # a serial GPS: /dev/ttyUSB0, /dev/tty.usbserial..., COM3

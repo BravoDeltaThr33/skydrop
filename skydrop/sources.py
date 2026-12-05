@@ -19,6 +19,10 @@ SOURCES = [
            "The Maps screen: highs, lows, temperatures, rain and snow, ice, weather, clouds, wind, humidity, "
            "hazards and the severe outlook on NWS's 2.5 km forecast grid, up to seven days out",
            "none (sends a User-Agent)", "U.S. Government work, public domain", True, "forecast"),
+    Source("hrrr", "NOAA HRRR model on NOAA Open Data (AWS)", "https://noaa-hrrr-bdp-pds.s3.amazonaws.com",
+           "The Scenarios screen: the High-Resolution Rapid Refresh model's simulated radar and precipitation "
+           "type on its 3 km grid, every hour of its last several runs, up to 48 hours ahead",
+           "none", "NOAA Open Data Dissemination, public domain", True, "forecast"),
     Source("owm", "OpenWeather", "https://api.openweathermap.org",
            "One Call 4.0/3.0, current conditions, 3-hour forecast, air pollution, geocoding",
            "API key", "commercial service with a free tier", True, "forecast"),

@@ -19,13 +19,17 @@ National Weather Service and other free, open sources cover everything.
 
 ## Features
 
-* **Ten screens**: now, 48 hours, 10 days, forecast maps, radar, a live station
-  feed, alerts, air quality and UV, sky and almanac, and your NWS office's
-  discussions and weather radio script.
+* **Eleven screens**: now, 48 hours, 10 days, forecast maps, radar, future
+  radar, a live station feed, alerts, air quality and UV, sky and almanac, and
+  your NWS office's discussions and weather radio script.
 * **Forecast maps**: the National Weather Service's own forecast for the week
   as a map of your area (or the whole country): highs and lows, rain, snow and
   ice, the weather, clouds, wind, humidity, hazards and the severe outlook,
   with each town's number.
+* **Future radar**: NOAA's HRRR model's simulated radar for your area, hour by
+  hour up to two days ahead, from its last several runs: the chance of rain and
+  storms at home and when they're likely, the best and worst case, and each
+  run on its own.
 * **Radar**: one NEXRAD or TDWR radar at full resolution, every Level 3
   product and Level 2's own scans, up to four linked panes, a map that turns,
   the archive back to the 1990s, storm tracks, every warning with its text,
@@ -63,19 +67,21 @@ National Weather Service and other free, open sources cover everything.
 | Full pictures | kitty, Ghostty, WezTerm, Konsole, foot | kitty, Ghostty, iTerm2, WezTerm | the app, or Windows Terminal 1.22+ |
 
 Other terminals get pictures in block characters (see
-[Pictures in every terminal](#pictures-in-every-terminal)). Windows Terminal
+[Pictures in every terminal](#pictures-in-every-terminal)). The installers add
+numpy where they can: the future radar's downloads decode about five times
+faster with it, and work without it. Windows Terminal
 comes with Windows 11 and is in the Microsoft Store for Windows 10. On a Mac,
 `brew install --cask kitty` or `brew install --cask ghostty` gets the full look.
 
 ## Install
 
 Download your system's file from the [release](release) folder (version
-4.1.2). Running an installer again upgrades skydrop and keeps your settings.
+4.2.0). Running an installer again upgrades skydrop and keeps your settings.
 
 ### Debian, Ubuntu and Mint: the .deb
 
 ```bash
-cd ~/Downloads && sudo apt install ./skydrop_4.1.2_all.deb && skydrop --version
+cd ~/Downloads && sudo apt install ./skydrop_4.2.0_all.deb && skydrop --version
 ```
 
 apt adds Pillow, the DejaVu fonts, espeak-ng, an audio player and desktop
@@ -86,7 +92,7 @@ voice. Upgrade with a newer .deb; remove with `sudo apt remove skydrop`.
 ### Any Linux: the installer archive
 
 ```bash
-cd ~/Downloads && tar xzf skydrop-4.1.2-linux.tar.gz && cd skydrop-4.1.2 && ./install.sh && skydrop --version
+cd ~/Downloads && tar xzf skydrop-4.2.0-linux.tar.gz && cd skydrop-4.2.0 && ./install.sh && skydrop --version
 ```
 
 It installs in your home folder (only optional system packages need root): a
@@ -106,11 +112,11 @@ your PATH wins.
 
 ### macOS
 
-Unzip `skydrop-4.1.2-macos.zip` (double-click it if your browser hasn't), then
+Unzip `skydrop-4.2.0-macos.zip` (double-click it if your browser hasn't), then
 in Terminal:
 
 ```bash
-cd ~/Downloads/skydrop-4.1.2-macos && bash install.sh && ~/.local/bin/skydrop --version
+cd ~/Downloads/skydrop-4.2.0-macos && bash install.sh && ~/.local/bin/skydrop --version
 ```
 
 It installs as on Linux, in `~/.local/share/skydrop`, with the command in
@@ -119,13 +125,13 @@ the backup voice and notifications use `afplay`, `say` and Notification Center.
 
 ### Windows: the app
 
-1. Download `skydrop-4.1.2-windows.exe` and put it anywhere: your Desktop,
+1. Download `skydrop-4.2.0-windows.exe` and put it anywhere: your Desktop,
    Documents or a folder of its own.
 2. Double-click it. The app isn't signed with a paid certificate, so
    SmartScreen may say it protected your PC (choose **More info**, then **Run
    anyway**), and some antivirus programs distrust any unsigned PyInstaller
    program (use the installer below instead). To check the file,
-   `certutil -hashfile skydrop-4.1.2-windows.exe SHA256` should print the
+   `certutil -hashfile skydrop-4.2.0-windows.exe SHA256` should print the
    number in `SHA256SUMS.txt`.
 
 It draws skydrop as Ghostty does on Linux (JetBrains Mono, every picture, the
@@ -135,12 +141,12 @@ temporary folder for a second or two (removed when it closes); the window
 reopens at the size and place you left it. Settings > Display sets its font
 (JetBrains Mono or DejaVu Sans Mono) and size; its keys are under [Keys](#keys).
 The one-shot flags work from a Command Prompt or PowerShell
-(`skydrop-4.1.2-windows.exe --now`), but the prompt comes back before the
+(`skydrop-4.2.0-windows.exe --now`), but the prompt comes back before the
 output.
 
 ### Windows: the installer (the terminal version)
 
-1. Download `skydrop-4.1.2-windows.zip`, right-click it and choose **Extract
+1. Download `skydrop-4.2.0-windows.zip`, right-click it and choose **Extract
    All**.
 2. Double-click **install.cmd** in the extracted folder. If SmartScreen stops
    it, choose **More info**, then **Run anyway** (it's a plain script you can
@@ -204,6 +210,7 @@ terminal adds a sidebar with radar, stations, almanac and more.
 | 3 | 10-Day | icons, temperature range bars and NWS HeatRisk, the outlook at a glance, a highs-and-lows chart, and each day's NWS text and hours |
 | M | Maps | NWS forecast maps (digital.weather.gov) of 16 kinds, from the highs to the hazards, at every forecast time for about a week; each town's number, isotherms, counties, roads, wind barbs and hazards to lay over them; your home's forecast through the days beside the map, and the forecast under the mouse. Alaska, Hawaii, Puerto Rico and Guam have maps of their own |
 | 4 | Radar | single-site NEXRAD or the national mosaic; see [The radar](#the-radar) |
+| F | Scenarios | future radar: the HRRR model's simulated radar for every hour of the next 18 to 48 hours, from its last several runs; the outlook for home, each hour's chance of rain at home, the chance maps, the best and worst case and each run; see [Future radar](#future-radar) |
 | 5 | Stations | live readings from every station in and around your ZIP code (airport ASOS/AWOS, citizen CWOP, state road sensors, co-op, river and soil networks): a map, each one's last 24 hours, the newest reports |
 | 6 | Alerts | each watch, warning and advisory as What, Where, When, Impacts and What to do; a TV-style map of your state, each county colored by its most serious alert, with a key, the bigger cities and your location (or the regional radar with warning outlines); nearby storm-based warnings, SPC watches and storm reports; the SPC severe and WPC excessive-rain outlooks for your point, the storm risk scale and the Hazardous Weather Outlook |
 | 7 | Air & UV | the US AQI, every pollutant and the AQI and UV scales; the AQI and PM2.5 over the past 24 hours and the AQI over the next 24; the UV index through the day, the daily peaks, sun safety and sunburn time (it fits in about 160 x 45) |
@@ -215,7 +222,7 @@ terminal adds a sidebar with radar, stations, almanac and more.
 ### The Settings screen
 
 Its sections (Location, Display, Tornado alarm, Warnings crawl, Radar, Maps,
-Station feed, Voice and sound, OpenWeather, National Weather Service, Data
+Scenarios, Station feed, Voice and sound, OpenWeather, National Weather Service, Data
 sources)
 start closed, each title counting its settings and unsaved changes; Radar's
 are in 15 groups that open the same way, and its lists (radars, layers,
@@ -305,6 +312,38 @@ https://mesonet.agron.iastate.edu/request/grx/time_mot_loc.txt
 
 Your own markers are on the Markers card: a name, a place, a shape and a
 color, or a picture, each; `@` on the Radar screen adds one at the mouse.
+
+## Future radar
+
+The Scenarios screen (`F`) shows what radar would look like in the hours
+ahead, as NOAA's High-Resolution Rapid Refresh (HRRR) model simulates it on its
+3 km grid over the lower 48 states. A new run starts every hour and reaches 18
+hours ahead (48 for the runs of midnight, 6 AM, noon and 6 PM UTC), and each
+hour is forecast by several runs started at different times: the newest six
+(Settings > Scenarios > Runs) are the scenarios, as NOAA's time-lagged
+ensembles use them.
+
+* **Outlook**: what the runs bring home (within 10 miles, the ring on the map)
+  in the next 12 hours, grouped: "4 of 6 runs bring rain to Dallas, starting
+  Saturday between 4 and 6 AM. 2 bring storms, starting around 3 AM." A click
+  on a group shows its newest run at the hour its rain starts.
+* **The map**: the latest run, the chance of rain or of storms (the share of the
+  runs with rain, or storms, within 10 miles of each place), the best or the
+  worst case for home, or any run on its own (↑ ↓). Rain is drawn in greens,
+  storms gold, snow white, sleet pink, freezing rain magenta and a wintry mix
+  violet, from the model's own precipitation type; `t` switches to the Radar
+  screen's dBZ colors. Every map says it's simulated.
+* **The hours**: the strip under the map shows each hour's chance of rain at
+  home, colored by what comes; ← → step, space plays, and the At home card
+  lists them.
+
+Each hour is about a megabyte (the model's radar and its precipitation type,
+cut from files of 150 MB). They're fetched in the background and kept on disk
+for two days; at startup the preload fetches every hour of every run (about
+200 MB the first time, kept as 50 MB, then each new run's hours), so the next
+hour or another scenario draws in a tenth of a second or less, and a zoom or a
+drag in a third of a second (Settings > Scenarios > Preload). It's a model's forecast, not an observation: storms in it are
+possibilities, not appointments.
 
 ## Warnings crawl and tornado alarm
 
@@ -581,8 +620,8 @@ Windows' own player on Windows.
 
 | Keys | What they do |
 |------|--------------|
-| 1-9, 0, M | jump to a screen (0 is Settings, M the forecast maps) |
-| Tab, ← → | next or previous screen (arrows pan the map on Radar and step through the times on Maps) |
+| 1-9, 0, M, F | jump to a screen (0 is Settings, M the forecast maps, F the future radar). On Radar, M and F are its markers and placefiles keys: Tab goes on to Scenarios, or click a screen's name in the tab row |
+| Tab, ← → | next or previous screen (arrows pan the map on Radar and step through the times on Maps and Scenarios) |
 | ↑ ↓, j k | move the selection or scroll |
 | PgUp PgDn, g G | page, top, bottom |
 | J K | scroll the detail pane or sidebar |
@@ -597,6 +636,7 @@ Windows' own player on Windows.
 | any key | acknowledges a tornado alarm |
 | Radar | `p` `P` product, `e` `E` elevation, `n` `N` radar site, `H` home radar, `S` radar list, `m` site radar or mosaic, `v` panes, `V` next pane, `+` `-` zoom, arrows pan, `(` `)` turn, `^` north up, `c` center on home, `C` crosshair, space `,` `.` `<` `>` loop, `A` archive (`{` `}` an hour), `O` open a file, `x` inspect, `X` copy the place, `a` storm tracks, `o` smoothing, `l` `t` `w` cities, temperatures, warnings, `d` range rings, `D` radar sites, `M` markers, `@` add one, `F` placefiles, `Y` layers, `W` alerts, `G` follow the GPS, `y` mosaic layer, `b` map background, `i` the radar guide. Settings > Radar > Keys switches to WASD (W A S D pan, Q E turn, `=` `-` zoom, `[` `]` tilt, `` ` `` and 1-0 Level 3 products, F1-F7 Level 2, ← → step, `m` adds a marker, `z` background; Tab changes screens) or sets your own key for any of them |
 | Maps | `m` `M` or ↑ ↓ what to map, ← → the time (Shift a day), Home End the first and last, space plays them, `+` `-` zoom, `c` back home, `n` values, `i` isotherms, `o` counties, `b` wind barbs, `w` hazards (on Radar, where `M` is markers, Tab or a click on the tab gets you here) |
+| Scenarios | ↑ ↓ or `v` `V` the scenario (the latest run, the chance of rain or storms, the best or worst case, each run), ← → the hour (Shift 6 hours), Home End the first and last, space plays them, `t` colors, `+` `-` zoom, `c` back home, `o` counties, `i` roads, `n` towns, `d` the home ring (on Radar, where `F` is placefiles, Tab or a click on the tab gets you here) |
 | Stations | `f` filter, `o` sort, `+` `-` radius, Enter uses the selected station for current conditions |
 | Settings | ↑ ↓ move, Enter or → on a section's title opens it, Enter or ← closes it, Esc leaves the section you're in, `+` `-` open or close them all, PgUp PgDn previous and next section, Home End first and last, `/` find a setting by name (it opens its section), ← → change a choice, switch or number, Enter edits or toggles, `S` or Ctrl-S save, `T` test connections, `D` `D` discard changes, `R` restore deleted sources, `A` test the tornado alarm, `x` delete a data source, `e` edit its address, `v` show keys |
 | Window | in skydrop's own window: F11 or Alt+Enter full screen, Ctrl+= Ctrl+- font size, Ctrl+0 the size in Settings, drag to select (Shift+drag while skydrop has the mouse), Ctrl+Shift+C or a right-click copies, Ctrl+V or Shift+Insert pastes |
@@ -608,9 +648,9 @@ the scroll bar of Hourly's table. On Radar, click the toolbox buttons (or a
 card's title to roll it up), click the map to inspect a point, drag to pan,
 scroll or double-click to zoom (a right double-click zooms out), right-drag to
 turn, middle-click for the nearest NEXRAD, drag a pane divider, and click a
-warning in the sidebar to go to it. On Maps, point at the map to read the
-forecast there, drag it, scroll to zoom, right-click to center it, and click
-the time strip, a chip or a card's title.
+warning in the sidebar to go to it. On Maps and Scenarios, point at the map to
+read the forecast there, drag it, scroll to zoom, right-click to center it, and
+click the time strip, a chip, an outlook line or a card's title.
 
 ## Data sources
 
@@ -624,6 +664,7 @@ key.
 |--------|----------|-------|
 | National Weather Service API (api.weather.gov) | forecasts, hourly and gridpoint data, observations, alerts, office products, NOAA Weather Radio scripts, station, radar and county lists | U.S. Government, public domain |
 | NWS National Digital Forecast Database (digital.weather.gov) | the forecast maps | U.S. Government, public domain |
+| NOAA HRRR model on NOAA Open Data (AWS) | the future radar: simulated radar and precipitation type, every hour of its last several runs | NOAA Open Data Dissemination, public domain |
 | NEXRAD Level 3 on NOAA Open Data (AWS) | single-site radar: every product and tilt, with history for loops | NOAA Open Data Dissemination, public domain |
 | NEXRAD Level 2 archive and real-time feed on NOAA Open Data (AWS) | Level 2 products: every tilt at full resolution, back to the 1990s | NOAA Open Data Dissemination, public domain |
 | TDWR list (api.weather.gov) | the airport radars | U.S. Government, public domain |
@@ -650,10 +691,11 @@ Placefiles you add are fetched from the addresses you give.
 skydrop                    the full-screen app
 skydrop --window           the app in a window of its own, drawn as Ghostty draws it (skydrop.exe always is)
 skydrop --local8s          start in Local on the 8s
-skydrop --screen M         start on a screen: 1-9, 0 (Settings) or M (Maps)
+skydrop --screen M         start on a screen: 1-9, 0 (Settings), M (Maps) or F (Scenarios)
 skydrop --zip 90210        another place for this run only ("City, ST" works too)
 skydrop --now              print current conditions and exit
-                            (also --hourly --daily --maps --radar --stations --alerts --air --sky --office)
+                            (also --hourly --daily --maps --radar --scenarios --stations --alerts --air --sky
+                            --office)
 skydrop --json             the merged data as JSON
 skydrop --speak [screen]   read a forecast aloud
 skydrop --test-alarm       play the tornado alarm as it will sound
@@ -679,7 +721,7 @@ skydrop --licenses         the licenses of skydrop and of the fonts and code it 
 | `~/.config/skydrop/palettes/` | your own radar color tables (optional) |
 | `~/.config/autostart/skydrop-watch.desktop` (Linux), `~/Library/LaunchAgents/skydrop.watch.plist` (macOS) | starts the background tornado watch when you log in (only with Watch when closed on) |
 | `~/.local/share/skydrop/` | the program, its private Python, voices, this README and `uninstall.sh` |
-| `~/.cache/skydrop/` | cached data, map tiles, radar scans, speech audio, `skydrop.log` and `watch.log` |
+| `~/.cache/skydrop/` | cached data, map tiles, radar scans, the future radar's hours, speech audio, `skydrop.log` and `watch.log` |
 | `~/.local/bin/skydrop` | the command |
 | `/usr/lib/skydrop/`, `/usr/bin/skydrop` | the program and the command, when installed from the .deb |
 
@@ -688,9 +730,9 @@ skydrop --licenses         the licenses of skydrop and of the fonts and code it 
 | `%APPDATA%\skydrop\config.json` | your settings and keys |
 | `%APPDATA%\skydrop\palettes\` | your own radar color tables (optional) |
 | `%LOCALAPPDATA%\skydrop\` | the program, its private Python, voices, this README and `uninstall.cmd` |
-| `%LOCALAPPDATA%\skydrop\cache\` | cached data, radar scans, speech audio, `skydrop.log` and `watch.log` |
+| `%LOCALAPPDATA%\skydrop\cache\` | cached data, radar scans, the future radar's hours, speech audio, `skydrop.log` and `watch.log` |
 | `%LOCALAPPDATA%\skydrop\bin\skydrop.cmd` | the command |
-| `skydrop-4.1.2-windows.exe`, wherever you put it | the Windows app; while it runs, it is unpacked in a temporary folder (`%TEMP%\_MEI` and some digits) |
+| `skydrop-4.2.0-windows.exe`, wherever you put it | the Windows app; while it runs, it is unpacked in a temporary folder (`%TEMP%\_MEI` and some digits) |
 | the Run key under `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion` | starts the background tornado watch when you log in (only with Watch when closed on) |
 
 ## Troubleshooting
@@ -768,8 +810,9 @@ Ghostty does (MIT License, Mitchell Hashimoto and Ghostty contributors), in
 JetBrains Mono (SIL Open Font License 1.1) or DejaVu Sans Mono, with the 💧 from
 Noto Color Emoji (SIL Open Font License 1.1); the licenses are in
 `skydrop/fonts`.
-skydrop.exe is built with PyInstaller and carries Python, Tcl/Tk, Pillow and
-tzdata, each under its own license (`skydrop.exe --licenses` prints them all).
+skydrop.exe is built with PyInstaller and carries Python, Tcl/Tk, Pillow, numpy
+and tzdata, each under its own license (`skydrop.exe --licenses` prints them
+all).
 The look is a tribute to The Weather Channel's WeatherSTAR 4000; skydrop isn't
 affiliated with The Weather Channel, Ghostty, Gibson Ridge or any data
 provider.
