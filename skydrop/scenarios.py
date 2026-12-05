@@ -189,7 +189,7 @@ def run_story(plan, stats, cycle, hours):
 def outlook(plan, stats, hours=WINDOW_H):
     """The scenarios for home over the outlook's hours, grouped: {n: the runs counted, known:
     how many of their hours are read, need: how many there are, groups: [{kind, runs, first,
-    last, peak_vt, rep}] most runs first (then the worst), later: (vt, wet, storms, members)
+    last, peak_vt, rep, rep_first}] most runs first (then the worst), later: (vt, wet, storms, members)
     of the wettest hour after it, or None}. A run counts when it reaches most of the hours."""
     win = plan.window(hours)
     out = {"n": 0, "known": 0, "need": 0, "groups": [], "later": None, "window": (win[0], win[-1]) if win else None}
@@ -217,7 +217,7 @@ def outlook(plan, stats, hours=WINDOW_H):
     for kind, cs in by_kind.items():
         if kind == "dry":
             groups.append({"kind": kind, "runs": sorted(cs, reverse=True), "first": None, "last": None,
-                           "peak_vt": None, "rep": max(cs)})
+                           "peak_vt": None, "rep": max(cs), "rep_first": None})
             continue
         cs = sorted(cs, key=lambda c: (stories[c][1], -c))
         part = [cs[0]]
@@ -238,10 +238,12 @@ def outlook(plan, stats, hours=WINDOW_H):
 
 
 def _group(kind, cycles, stories):
+    """Runs that bring the same kind at about the same time: when the first and the last of them
+    start (first, last), and the newest run (rep) with the hour its own rain starts (rep_first)."""
     firsts = [stories[c][1] for c in cycles]
     peaks = [stories[c][4] for c in cycles if stories[c][4] is not None]
     return {"kind": kind, "runs": sorted(cycles, reverse=True), "first": min(firsts), "last": max(firsts),
-            "peak_vt": min(peaks) if peaks else None, "rep": max(cycles)}
+            "peak_vt": min(peaks) if peaks else None, "rep": max(cycles), "rep_first": stories[max(cycles)][1]}
 
 
 def pick(plan, stats, view, vt, story_hours=WINDOW_H):

@@ -78,12 +78,12 @@ comes with Windows 11 and is in the Microsoft Store for Windows 10. On a Mac,
 ## Install
 
 Download your system's file from the [release](release) folder (version
-4.3.0). Running an installer again upgrades skydrop and keeps your settings.
+4.3.1). Running an installer again upgrades skydrop and keeps your settings.
 
 ### Debian, Ubuntu and Mint: the .deb
 
 ```bash
-cd ~/Downloads && sudo apt install ./skydrop_4.3.0_all.deb && skydrop --version
+cd ~/Downloads && sudo apt install ./skydrop_4.3.1_all.deb && skydrop --version
 ```
 
 apt adds Pillow, the DejaVu fonts, espeak-ng, an audio player and desktop
@@ -94,7 +94,7 @@ voice. Upgrade with a newer .deb; remove with `sudo apt remove skydrop`.
 ### Any Linux: the installer archive
 
 ```bash
-cd ~/Downloads && tar xzf skydrop-4.3.0-linux.tar.gz && cd skydrop-4.3.0 && ./install.sh && skydrop --version
+cd ~/Downloads && tar xzf skydrop-4.3.1-linux.tar.gz && cd skydrop-4.3.1 && ./install.sh && skydrop --version
 ```
 
 It installs in your home folder (only optional system packages need root): a
@@ -114,11 +114,11 @@ your PATH wins.
 
 ### macOS
 
-Unzip `skydrop-4.3.0-macos.zip` (double-click it if your browser hasn't), then
+Unzip `skydrop-4.3.1-macos.zip` (double-click it if your browser hasn't), then
 in Terminal:
 
 ```bash
-cd ~/Downloads/skydrop-4.3.0-macos && bash install.sh && ~/.local/bin/skydrop --version
+cd ~/Downloads/skydrop-4.3.1-macos && bash install.sh && ~/.local/bin/skydrop --version
 ```
 
 It installs as on Linux, in `~/.local/share/skydrop`, with the command in
@@ -127,13 +127,13 @@ the backup voice and notifications use `afplay`, `say` and Notification Center.
 
 ### Windows: the app
 
-1. Download `skydrop-4.3.0-windows.exe` and put it anywhere: your Desktop,
+1. Download `skydrop-4.3.1-windows.exe` and put it anywhere: your Desktop,
    Documents or a folder of its own.
 2. Double-click it. The app isn't signed with a paid certificate, so
    SmartScreen may say it protected your PC (choose **More info**, then **Run
    anyway**), and some antivirus programs distrust any unsigned PyInstaller
    program (use the installer below instead). To check the file,
-   `certutil -hashfile skydrop-4.3.0-windows.exe SHA256` should print the
+   `certutil -hashfile skydrop-4.3.1-windows.exe SHA256` should print the
    number in `SHA256SUMS.txt`.
 
 It draws skydrop as Ghostty does on Linux (JetBrains Mono, every picture, the
@@ -143,12 +143,12 @@ temporary folder for a second or two (removed when it closes); the window
 reopens at the size and place you left it. Settings > Display sets its font
 (JetBrains Mono or DejaVu Sans Mono) and size; its keys are under [Keys](#keys).
 The one-shot flags work from a Command Prompt or PowerShell
-(`skydrop-4.3.0-windows.exe --now`), but the prompt comes back before the
+(`skydrop-4.3.1-windows.exe --now`), but the prompt comes back before the
 output.
 
 ### Windows: the installer (the terminal version)
 
-1. Download `skydrop-4.3.0-windows.zip`, right-click it and choose **Extract
+1. Download `skydrop-4.3.1-windows.zip`, right-click it and choose **Extract
    All**.
 2. Double-click **install.cmd** in the extracted folder. If SmartScreen stops
    it, choose **More info**, then **Run anyway** (it's a plain script you can
@@ -249,8 +249,9 @@ them (Settings > Radar > Toolbox).
 * **Radar**: site radar or the national mosaic (NOAA's, in cells of about a
   kilometer, read back to dBZ; `m`); the radar (`n` `N` or `◀` `▶` step through
   the nearest; *Auto* (`g`) follows the one nearest the map's middle; *Home*
-  (`H`) and the ★ starred ones; the Sites card (`S`) lists them all), its scan
-  time and VCP.
+  (`H`) goes to your home radar; the Sites card (`S`) lists them all, your
+  starred ones ★ first: `*` there stars one, `s` shows only those, `h` makes
+  one your home radar), its scan time and VCP.
 * **Product** (`p` `P`): Level 3's REF reflectivity, VEL velocity, SRM
   storm-relative velocity, SW spectrum width, CC correlation coefficient, ZDR
   differential reflectivity, KDP specific differential phase, HC hydrometeor
@@ -258,7 +259,8 @@ them (Settings > Radar > Toolbox).
   and rain rate, base or composite, and TDWR's own; or Level 2, the radar's
   whole scan: REF, VEL, SW, ZDR, PHI, RHO and CFP at every tilt (4 to 20 MB a
   scan).
-* **Elevation** (`e` `E`): Level 3's 0.5° to 3.1°, Level 2's every angle.
+* **Elevation** (`e` `E`): Level 3's 0.5° to 3.1° (and X, Y and Z, the tilts
+  below 0.5° some radars send), Level 2's every angle.
 * **Loop**: Live or *Archive* (`A`), another time (Level 3 back to 2020, Level 2
   to the 1990s; `{` `}` an hour, PgUp PgDn a day); play, pause, step and jump
   (space `,` `.` `<` `>`), loop length (`[` `]`), speed in minutes of radar a
@@ -615,10 +617,12 @@ software, the heaviest case.
 ## Read aloud
 
 Press `s` on any screen with a forecast (Now, Hourly, 10-Day, Maps, Radar,
-Stations, Alerts, Air, Sky, NWS & Radio and every page of Local on the 8s). The sentence
+Scenarios, Stations, Alerts, Air, Sky, NWS & Radio and every page of Local on
+the 8s). The sentence
 being read is highlighted at the bottom; `[` and `]` go back and forward a
 sentence, and `s` or Esc stops. `skydrop --speak` reads current conditions,
-`skydrop --speak daily` the forecast.
+`skydrop --speak daily` the forecast (any screen's name works: now, hourly,
+daily, maps, radar, scenarios, stations, alerts, air, sky, office).
 
 The voice is Piper, offline on your computer: pick a voice and speed in
 Settings > Voice and sound, then Download voice. Without Piper, skydrop uses
@@ -632,24 +636,27 @@ Windows' own player on Windows.
 | Keys | What they do |
 |------|--------------|
 | 1-9, 0, M, F | jump to a screen (0 is Settings, M the forecast maps, F the future radar). On Radar, M and F are its markers and placefiles keys: Tab goes on to Scenarios, or click a screen's name in the tab row |
-| Tab, ← → | next or previous screen (arrows pan the map on Radar and step through the times on Maps and Scenarios) |
+| Tab, ← →, h l | next or previous screen, Shift-Tab back (arrows pan the map on Radar and step through the times on Maps and Scenarios) |
 | ↑ ↓, j k | move the selection or scroll |
-| PgUp PgDn, g G | page, top, bottom |
+| PgUp PgDn, space | page up and down |
+| Home End, g G | top and bottom |
 | J K | scroll the detail pane or sidebar |
-| s | read this screen aloud (again to stop) |
+| s | read this screen aloud (again, or Esc, to stop) |
 | [ ] | previous / next sentence while reading |
-| L | Local on the 8s (← → change pages, space pauses, n turns narration on or off) |
+| L | Local on the 8s (← → change pages, space pauses, n turns narration on or off, s reads the page, Esc leaves) |
 | z | switch to another ZIP code or place (it's saved; `skydrop --zip` tries one without saving) |
-| r | refresh now |
+| r, F5 | refresh now |
 | u | switch between °F and °C |
-| ? | help |
+| ? | help (↑ ↓ scroll it where it doesn't fit) |
+| Ctrl-L | redraw the screen |
+| Ctrl-Z | suspend skydrop; `fg` brings it back (Linux and macOS) |
 | q | quit |
 | any key | acknowledges a tornado alarm |
-| Radar | `p` `P` product, `e` `E` elevation, `n` `N` radar site, `g` auto radar, `H` home radar, `S` radar list, `m` site radar or mosaic, `v` panes (1, 2, 2 stacked, 4), `V` next pane, `+` `-` zoom, arrows pan, `(` `)` turn, `^` north up, `c` center on home, `C` crosshair, space `,` `.` `<` `>` loop, `[` `]` its length, `;` `'` its speed, `:` `"` its pause at the end, `#` its frames, `A` archive (`{` `}` an hour, PgUp PgDn a day), `O` open a file, `x` inspect, `X` copy the place, `a` storm tracks, `T` past or forecast tracks, `o` smoothing, `%` opacity, `l` `t` `w` cities, temperatures, warnings, `d` range rings, `D` radar sites, `M` markers, `@` add one, `F` placefiles (`f` their card), `Y` layers, `W` alerts, `!` the next alert in view, `*` the radar data, `G` follow the GPS, `y` mosaic layer, `b` `B` map background, `i` the radar guide, `I` the data and technology. Settings > Radar > Keys switches to WASD (W A S D pan, Q E turn, `=` `-` zoom, `[` `]` tilt, `,` `.` loop length, `` ` `` and 1-0 Level 3 products, F1-F7 Level 2, ← → step, `m` adds a marker, `z` `B` background, `b` auto radar, `\` next alert; Tab changes screens) or sets your own key for any of them, the archive's Now, Set and 10 minutes included |
-| Maps | `m` `M` or ↑ ↓ what to map, `T` `P` `S` `W` `H` `A` step the Temp, Precip, Sky, Wind, Moisture and Alerts rows, ← → the time (Shift a day), Home End the first and last, space plays them, `+` `-` zoom, `a` the area's view, `c` back home, `n` values, `i` isotherms, `o` counties, `d` roads, `b` wind barbs, `w` hazards, `I` the data and technology (on Radar, where `M` is markers, Tab or a click on the tab gets you here) |
-| Scenarios | ↑ ↓ or `v` `V` the scenario (the latest run, the chance of rain or storms, the best or worst case, each run), `w` `W` the Show row, `e` `E` a run, `g` `G` an outlook line, ← → the hour (Shift 6 hours), Home End the first and last, space plays them, `t` colors, `+` `-` zoom, `a` the view, `c` back home, `o` counties, `i` roads, `n` towns, `d` the home ring, `I` the data and technology (on Radar, where `F` is placefiles, Tab or a click on the tab gets you here) |
+| Radar | `p` `P` product, `e` `E` elevation, `n` `N` radar site, `g` auto radar, `H` home radar, `S` radar list, `m` site radar or mosaic, `v` panes (1, 2, 2 stacked, 4), `V` next pane, `+` `-` zoom, arrows pan, `(` `)` turn, `^` north up, `c` center on home, `C` crosshair, space `,` `.` `<` `>` loop, `[` `]` its length, `;` `'` its speed, `:` `"` its pause at the end, `#` its frames, `A` archive (`{` `}` an hour, PgUp PgDn a day), `O` open a file, `x` inspect, `X` copy the place, `a` storm tracks, `T` past or forecast tracks, `o` smoothing, `%` opacity, `l` `t` `w` cities, temperatures, warnings, `d` range rings, `D` radar sites, `M` markers, `@` add one, `F` placefiles (`f` their card), `Y` layers, `W` alerts, `!` the next alert in view, `*` the radar data, `G` follow the GPS, `y` mosaic layer, `b` `B` map background, `i` the radar guide, `I` the data and technology. Settings > Radar > Keys switches to WASD (W A S D pan, Q E turn, `=` `-` zoom, `[` `]` tilt, `,` `.` loop length, `` ` `` and 1-0 Level 3 products, F1-F7 Level 2, ← → step, Shift+← → first and last frame, `g` site radar or mosaic, `b` auto radar, `m` adds a marker, `z` `B` background, `k` storm tracks, `R` range rings, `W` warnings, `!` alerts card, `\` next alert; Tab changes screens) or sets your own key for any of them, the archive's Now, Set and 10 minutes included |
+| Maps | `m` `M` or ↑ ↓ what to map, `T` `P` `S` `W` `H` `A` step the Temp, Precip, Sky, Wind, Moisture and Alerts rows, ← → the time (Shift a day), Home End the first and last, space plays them (Esc stops), `+` `-` zoom, `a` the area's view, `c` back home, `n` values, `i` isotherms, `o` counties, `d` roads, `b` wind barbs, `w` hazards, `I` the data and technology (on Radar, where `M` is markers, Tab or a click on the tab gets you here) |
+| Scenarios | ↑ ↓ or `v` `V` the scenario (the latest run, the chance of rain or storms, the best or worst case, each run), `w` `W` the Show row, `e` `E` a run, `g` `G` an outlook line, ← → the hour (Shift 6 hours), Home End the first and last, space plays them (Esc stops), `t` colors, `+` `-` zoom, `a` the view, `c` back home, `o` counties, `i` roads, `n` towns, `d` the home ring, `I` the data and technology (on Radar, where `F` is placefiles, Tab or a click on the tab gets you here) |
 | Stations | `f` filter, `o` sort, `+` `-` radius, Enter uses the selected station for current conditions |
-| Settings | ↑ ↓ move, Enter or → on a section's title opens it, Enter or ← closes it, Esc leaves the section you're in, `+` `-` open or close them all, PgUp PgDn previous and next section, Home End first and last, `/` find a setting by name (it opens its section), ← → change a choice, switch or number, Enter edits or toggles, `S` or Ctrl-S save, `T` test connections, `D` `D` discard changes, `R` restore deleted sources, `A` test the tornado alarm, `x` delete a data source, `e` edit its address, `v` show keys |
+| Settings | ↑ ↓ move, Enter or → on a section's title opens it, Enter or ← closes it, Esc leaves the section you're in, `+` `-` open or close them all, PgUp PgDn previous and next section, Home End first and last, `/` find a setting by name (it opens its section), ← → change a choice, switch or number, Enter edits or toggles, `S` or Ctrl-S save, `T` test connections, `D` `D` discard changes, `R` restore deleted sources, `A` test the tornado alarm, `x` delete a data source, `e` edit its address, `v` shows the API keys |
 | Window | in skydrop's own window: F11 or Alt+Enter full screen, Ctrl+= Ctrl+- font size, Ctrl+0 the size in Settings, drag to select (Shift+drag while skydrop has the mouse), Ctrl+Shift+C or a right-click copies, Ctrl+V or Shift+Insert pastes |
 | CRT effects card | `c` on the Settings screen; see [The CRT effects card](#the-crt-effects-card) |
 
@@ -663,8 +670,9 @@ card's title to roll it up), click the map to inspect a point, drag to pan,
 scroll or double-click to zoom (a right double-click zooms out), right-drag to
 turn, middle-click for the nearest NEXRAD, drag a pane divider, and click a
 warning in the sidebar to go to it. On Maps and Scenarios, point at the map to
-read the forecast there, drag it, scroll to zoom, right-click to center it, and
-click the time strip, a chip, an outlook line or a card's title.
+read the forecast there, drag it, scroll or double-click to zoom (a right
+double-click zooms out), right-click to center it, and click the time strip, a
+chip, an outlook line or a card's title.
 
 ## Data sources
 
@@ -711,7 +719,11 @@ skydrop --now              print current conditions and exit
                             (also --hourly --daily --maps --radar --scenarios --stations --alerts --air --sky
                             --office)
 skydrop --json             the merged data as JSON
-skydrop --speak [screen]   read a forecast aloud
+skydrop --raw              the raw API responses as JSON
+skydrop --width 100        the width of the one-shot printouts
+skydrop --no-color         plain one-shot printouts (and the app without the CRT effect)
+skydrop --speak [screen]   read a forecast aloud (now, hourly, daily, maps, radar, scenarios, stations,
+                            alerts, air, sky or office)
 skydrop --test-alarm       play the tornado alarm as it will sound
 skydrop --watch            watch for tornado warnings without a window (Settings starts this for you)
 skydrop --watch-stop       stop the background watch
@@ -725,6 +737,7 @@ skydrop --crt [PHOSPHOR]   CRT mode for this run: on, off, color, green, amber o
 skydrop --units metric     units for this run
 skydrop --set KEY=VALUE    change a setting without opening the app
 skydrop --licenses         the licenses of skydrop and of the fonts and code it includes
+skydrop --version          the version
 ```
 
 ## Files
@@ -746,7 +759,7 @@ skydrop --licenses         the licenses of skydrop and of the fonts and code it 
 | `%LOCALAPPDATA%\skydrop\` | the program, its private Python, voices, this README and `uninstall.cmd` |
 | `%LOCALAPPDATA%\skydrop\cache\` | cached data, radar scans, the future radar's hours, speech audio, `skydrop.log` and `watch.log` |
 | `%LOCALAPPDATA%\skydrop\bin\skydrop.cmd` | the command |
-| `skydrop-4.3.0-windows.exe`, wherever you put it | the Windows app; while it runs, it is unpacked in a temporary folder (`%TEMP%\_MEI` and some digits) |
+| `skydrop-4.3.1-windows.exe`, wherever you put it | the Windows app; while it runs, it is unpacked in a temporary folder (`%TEMP%\_MEI` and some digits) |
 | the Run key under `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion` | starts the background tornado watch when you log in (only with Watch when closed on) |
 
 ## Troubleshooting

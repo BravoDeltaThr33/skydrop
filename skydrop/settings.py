@@ -155,7 +155,8 @@ FIELDS = [
      "auto follows the radar nearest the map center; type an ID such as KFWS (or a TDWR such as TDAL) to stay "
      "on one radar."),
     ("fld", "radar_home_site", "Home radar", "radarsite0",
-     "The radar the Home button (and the h key in the radar list) goes to. Empty means the one nearest home."),
+     "The radar the Home button (H on the Radar screen) goes to; h in the radar list (S) makes the radar "
+     "picked there your home radar. Empty means the one nearest home."),
     ("fld", "radar_presets", "Starred radars", "sites",
      "Radars to keep at hand, such as KFWS, KDYX: they head the radar list (s there shows only them). * in "
      "the list stars or unstars one."),
@@ -189,8 +190,9 @@ FIELDS = [
      "was; enter copies an address, o opens one."),
     ("sub", "Map"),
     ("fld", "radar_basemap", "Background", "choice:classic,imagery,topo,plain,osm,custom",
-     "classic draws Census map lines on blue; imagery and topo use USGS; plain is the theme's own color; osm "
-     "needs the OpenStreetMap source turned on in Data sources; custom uses Custom map below."),
+     "classic draws Census map lines (water, counties, roads, states) on the theme's map colors; plain is "
+     "those colors with only the state lines; imagery and topo use USGS; osm needs the OpenStreetMap source "
+     "turned on in Data sources; custom uses Custom map below."),
     ("fld", "radar_map_url", "Custom map", "tileurl",
      "For Background custom: any map tile address with {z}, {x} and {y} in it, such as "
      "https://tile.example.com/{z}/{x}/{y}.png (a keyed one of your own works too)."),
@@ -271,8 +273,8 @@ FIELDS = [
      "on or off, its own name and zoom thresholds, in drawing order."),
     ("sub", "Markers"),
     ("card", "markers", "Markers", None,
-     "Your own map markers: a name, a place, a shape, a color or a picture each. On the Radar screen M adds "
-     "one where the mouse is."),
+     "Your own map markers: a name, a place, a shape, a color or a picture each. On the Radar screen @ adds "
+     "one where the mouse is (m with the WASD keys), and M shows or hides them."),
     ("sub", "Color tables"),
     ("card", "tables", "Color tables", None,
      "Each product's colors: built in, or a GRLevelX color table from a file or an address, with a preview."),
@@ -312,9 +314,11 @@ FIELDS = [
     ("sub", "Keys"),
     ("fld", "radar_keys", "Key layout", "choice:skydrop,wasd",
      "skydrop's own radar keys, or wasd: W A S D pan, Q E turn, = - zoom, [ ] tilt, ` and 1 to 0 Level 3 "
-     "products, F1 to F7 Level 2, arrows step the loop, , and . its length, Space plays, m adds a marker, z "
-     "and B change the background, b the radar's Auto. With wasd those keys are the radar's on the Radar "
-     "screen: Tab and the tabs change screens, and q (quit) and s (read aloud) work from the other screens."),
+     "products, F1 to F7 Level 2, arrows step the loop (Shift: its first and last frames), , and . its length, "
+     "Space plays, g site radar or mosaic, b the radar's Auto, m adds a marker, z and B change the background, k "
+     "storm tracks, R range rings, W warnings, ! the alerts card and \\ the next alert. With wasd those keys are "
+     "the radar's on the Radar screen: Tab and the tabs change screens, and q (quit) and s (read aloud) work from "
+     "the other screens."),
     ("card", "keys", "Radar keys", None, "Every radar action and its key: enter sets your own, x clears it, u puts "
                                         "the layout's back."),
     ("sec", "Maps"),
@@ -561,7 +565,7 @@ SHORTCUTS = {"S": "save", "\x13": "save", "T": "test", "t": "test", "D": "revert
              "A": "test_alarm"}
 KEY_LEGEND = [("↑↓", "move"), ("Enter", "open · edit"), ("←→", "change"), ("PgUp PgDn", "sections"),
               ("+ -", "open or close all"), ("/", "find"), ("S", "save"), ("T", "test"), ("D", "discard"),
-              ("R", "restore sources"), ("A", "test alarm"), ("v", "show keys"), ("x", "delete source"),
+              ("R", "restore sources"), ("A", "test alarm"), ("v", "show API keys"), ("x", "delete source"),
               ("e", "edit address"), ("Esc", "close · cancel")]
 
 
@@ -1413,7 +1417,8 @@ class Settings:
         cfg, app = self.app.cfg, self.app
         if which == "sites":
             stars = [x for x in str(cfg.get("radar_presets") or "").split(",") if x.strip()]
-            return f"every radar, nearest first · {len(stars)} starred" if stars else "every radar, nearest first"
+            return f"every radar, your {len(stars)} starred first, then the nearest" if stars else \
+                "every radar, nearest first"
         if which == "placefiles":
             from .placefile import entries
             got = entries(cfg)
@@ -1422,7 +1427,11 @@ class Settings:
         if which == "markers":
             from .model import marker_entries
             n = len(marker_entries(cfg))
-            return f"{n} marker{'s' if n != 1 else ''}" if n else "none yet (M on the Radar screen adds one)"
+            if n:
+                return f"{n} marker{'s' if n != 1 else ''}"
+            from .radarcards import marker_key
+            k = marker_key(app)
+            return f"none yet ({k} on the Radar screen adds one)" if k else "none yet"
         if which == "tables":
             mine = cfg.get("radar_tables") if isinstance(cfg.get("radar_tables"), dict) else {}
             n = sum(1 for v in mine.values() if v)

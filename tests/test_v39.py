@@ -114,7 +114,7 @@ class TestWords(unittest.TestCase):
     def test_help_lists_every_key(self):
         from skydrop.app import HELP
         joined = " ".join(w for _k, w in HELP)
-        for word in ("y mosaic layer", "b map background", "e edit its address", "v show keys", "i the radar guide"):
+        for word in ("y mosaic layer", "b map background", "e edit its address", "v show API keys", "i the radar guide"):
             self.assertIn(word, joined)
 
 

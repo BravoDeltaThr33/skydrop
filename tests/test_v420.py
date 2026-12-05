@@ -1631,6 +1631,12 @@ class TestScreen(CacheCase):
                 self.assertEqual(mw + 1 + out["side_w"], W)
 
     def test_the_hour_fits_the_timeline(self):
+        # every made-up run reaches two days out, whatever the time of day: the hourly runs
+        # reach 18 hours, and at 2 hours in 6 none of the four runs is a long (00, 06, 12, 18 UTC) one
+        with mock.patch.object(hrrr, "run_hours", lambda cycle: hrrr.LONG_HOURS):
+            self._the_hour_fits_the_timeline()
+
+    def _the_hour_fits_the_timeline(self):
         for W, H in ((193, 53), (120, 40), (110, 40), (100, 36), (92, 36), (80, 30)):
             a = FakeApp(src=FakeSource(hours=49))
             a.draw(W, H)

@@ -1,15 +1,15 @@
-skydrop 4.3.0 gives **every row of the toolbox a key** on the Scenarios, Maps and Radar screens, shown beside it, and adds **`I`**, a card on the data and technology behind each of those screens' pictures. 4.2.0 added a **Scenarios screen**: future radar from NOAA's HRRR model for your area, hour by hour up to two days ahead, from its last several runs, with the chance of rain and storms at home and when they're likely. 4.1.0 added a **Maps screen**: the National Weather Service's forecast maps for your area, a week ahead, quick to drag and zoom since 4.1.2. Since 3.18.0, skydrop's **Radar screen has become a full radar workstation**: Level 2 data, the airport radars, an archive back to the 1990s, a map that turns and redraws in about a second, up to four panes with their own settings, a toolbox of cards that roll up, and cards for radars, layers, alerts, placefiles, markers, color tables and keys.
+skydrop 4.3.1 is a **check of every key, click and command-line option** against what it does, with fixes where they didn't match, and a help (`?`) that scrolls and lists every key. 4.3.0 gave **every row of the toolbox a key** on the Scenarios, Maps and Radar screens, shown beside it, and added **`I`**, a card on the data and technology behind each of those screens' pictures. 4.2.0 added a **Scenarios screen**: future radar from NOAA's HRRR model for your area, hour by hour up to two days ahead, from its last several runs, with the chance of rain and storms at home and when they're likely. 4.1.0 added a **Maps screen**: the National Weather Service's forecast maps for your area, a week ahead, quick to drag and zoom since 4.1.2. Since 3.18.0, skydrop's **Radar screen has become a full radar workstation**: Level 2 data, the airport radars, an archive back to the 1990s, a map that turns and redraws in about a second, up to four panes with their own settings, a toolbox of cards that roll up, and cards for radars, layers, alerts, placefiles, markers, color tables and keys.
 
 ## Downloads
 
 | System | File | Install |
 |---|---|---|
-| Debian, Ubuntu, Mint | `skydrop_4.3.0_all.deb` | `sudo apt install ./skydrop_4.3.0_all.deb` |
-| Any Linux | `skydrop-4.3.0-linux.tar.gz` | `tar xzf skydrop-4.3.0-linux.tar.gz && cd skydrop-4.3.0 && ./install.sh` |
-| macOS | `skydrop-4.3.0-macos.zip` | unzip, then `cd ~/Downloads/skydrop-4.3.0-macos && bash install.sh` |
-| Windows 10 and 11: the app | `skydrop-4.3.0-windows.exe` | download it and double-click it; nothing to install |
-| Windows 10 and 11: in a terminal | `skydrop-4.3.0-windows.zip` | Extract All, then double-click `install.cmd` |
-| Screenshots | `skydrop-4.3.0-screenshots.zip` | every screen, theme, CRT phosphor and drawing mode, sextants included |
+| Debian, Ubuntu, Mint | `skydrop_4.3.1_all.deb` | `sudo apt install ./skydrop_4.3.1_all.deb` |
+| Any Linux | `skydrop-4.3.1-linux.tar.gz` | `tar xzf skydrop-4.3.1-linux.tar.gz && cd skydrop-4.3.1 && ./install.sh` |
+| macOS | `skydrop-4.3.1-macos.zip` | unzip, then `cd ~/Downloads/skydrop-4.3.1-macos && bash install.sh` |
+| Windows 10 and 11: the app | `skydrop-4.3.1-windows.exe` | download it and double-click it; nothing to install |
+| Windows 10 and 11: in a terminal | `skydrop-4.3.1-windows.zip` | Extract All, then double-click `install.cmd` |
+| Screenshots | `skydrop-4.3.1-screenshots.zip` | every screen, theme, CRT phosphor and drawing mode, sextants included |
 
 `SHA256SUMS.txt` has the checksums. skydrop starts with the weather for Dallas,
 TX (75201); press `z` to set your own ZIP code. No account or API key is needed.
@@ -20,6 +20,14 @@ time Windows SmartScreen may say it protected your PC: choose **More info**, the
 
 ## What's new
 
+* **4.3.1, checked and put right**: `skydrop --daily` prints the forecast
+  again; the help (`?`) scrolls where it doesn't fit and lists the keys it
+  left out; on Radar, `e` `E` step the tilts in the toolbox's order, your
+  starred radars head the Sites list, a click under the toolbox no longer
+  presses a row scrolled out of view, and the Plain background shows only
+  the state lines; the Scenarios outlook says "starting between now and
+  5 PM" when its runs start at different hours. The radar guide, Settings,
+  the info card and `skydrop --help` match the app.
 * **A key for every toolbox row** on Scenarios, Maps and Radar, shown right
   after the row's caption (and after each switch and button), so a setting is a
   key away instead of a click. Scenarios: `g` `G` the outlook's lines, `w` `W`

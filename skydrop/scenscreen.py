@@ -195,11 +195,41 @@ def headline(o, F, home, hours=SC.WINDOW_H):
 
 
 def _starting(o, F, g, lead):
-    if g.get("first") is None:
+    when = group_when(o, F, g)
+    return lead + when if when else ""
+
+
+def _from_now(o, g):
+    """For a group whose first run is wet in the outlook's first hour: True when they all are
+    (it starts now), False when the others start later; None when the first starts later."""
+    w0 = (o.get("window") or (None,))[0]
+    if w0 is None or g.get("first") is None or g["first"] > w0:
+        return None
+    return g.get("last") is None or g["last"] <= w0
+
+
+def group_when(o, F, g):
+    """When an outlook line's rain starts: 'now', 'between now and 5 PM', 'around 4 PM', 'between
+    4 and 7 PM' ('' for a dry line). Its runs can start at different hours: the first and last."""
+    if g.get("kind") == "dry" or g.get("first") is None:
         return ""
-    if o.get("window") and g["first"] <= o["window"][0]:
-        return lead + "now"
-    return lead + span_words(F, g["first"], g["last"])
+    now = _from_now(o, g)
+    if now is None:
+        return span_words(F, g["first"], g["last"])
+    if now:
+        return "now"
+    day = day_word(F, g["last"])
+    return f"between now and {F.hour(g['last'])}" + (f" {day}" if day else "")
+
+
+def group_when_short(o, F, g):
+    """The same, short, for a card or a message: 'now', 'now-5 PM', '4-7 PM', '~3 AM'."""
+    if g.get("kind") == "dry" or g.get("first") is None:
+        return ""
+    now = _from_now(o, g)
+    if now is None:
+        return span_short(F, g["first"], g["last"])
+    return "now" if now else "now-" + day_hour(F, g["last"])
 
 
 def later_text(o, F):
@@ -453,11 +483,7 @@ def sidebar(v, m, st, ctx, side_w, height):
         if text:
             c.out.extend(wrap(text, c.width, "text", 2))
         for i, g in enumerate(o.get("groups") or []):
-            when = ""
-            if g["kind"] != "dry":
-                when = span_short(F, g["first"], g["last"])
-                if g["first"] is not None and o.get("window") and g["first"] <= o["window"][0]:
-                    when = "now"
+            when = group_when_short(o, F, g)
             count = f"{len(g['runs'])} run{'s' if len(g['runs']) != 1 else ''}"
             name = SC.KIND_TITLES[g["kind"]]
             shown = what == "run" and run == g["rep"]
@@ -808,7 +834,7 @@ def print_scenarios(m, v, W, st):
     for ln in wrap(text, min(W, 100) - 2, "text", 2):
         out.append(ln)
     for g in o.get("groups") or []:
-        when = span_words(F, g["first"], g["last"]) if g["kind"] != "dry" else ""
+        when = group_when(o, F, g)
         out.append([("    " + SC.KIND_TITLES[g["kind"]].ljust(14), SC.KIND_STYLES.get(g["kind"], "value")),
                     (when.ljust(26), "text"), (f"{len(g['runs'])} of {o['n']} runs", "dim")])
     lt = later_text(o, F)
@@ -949,9 +975,10 @@ class ScenariosScreen:
         """g / G: the next (previous) line of the outlook, the way a click on it shows it."""
         st = self.scen_state
         plan = st.get("_plan")
-        groups = []
+        o = {}
         if plan is not None and self.scen is not None:
-            groups = (self.scen.outlook(plan) or {}).get("groups") or []
+            o = self.scen.outlook(plan) or {}
+        groups = o.get("groups") or []
         if not groups:
             self.flash("No outlook yet")
             return
@@ -961,7 +988,7 @@ class ScenariosScreen:
         i = (cur + step) % len(groups) if cur is not None else (0 if step > 0 else len(groups) - 1)
         self.scen_group(str(i))
         g = groups[i]
-        when = span_short(self.fmt, g["first"], g["last"]) if g["kind"] != "dry" else ""
+        when = group_when_short(o, self.fmt, g)
         n = len(g["runs"])
         self.flash(f"Outlook {i + 1} of {len(groups)}: {SC.KIND_TITLES[g['kind']]}"
                    + (f", {when}" if when else "") + f" ({n} run{'s' if n != 1 else ''})")
@@ -1009,7 +1036,7 @@ class ScenariosScreen:
         self.scen_action("view_area:" + new)
 
     def scen_group(self, arg):
-        """A group of the outlook: its newest run, at the hour its rain starts."""
+        """A group of the outlook: its newest run, at the hour that run's rain starts."""
         st = self.scen_state
         plan = st.get("_plan")
         o = None
@@ -1020,8 +1047,9 @@ class ScenariosScreen:
         except (ValueError, IndexError):
             return
         st["what"], st["run"], st["playing"] = "run", g["rep"], False
-        if g.get("first") is not None:
-            st["vt"] = g["first"]
+        start = g.get("rep_first") or g.get("first")
+        if start is not None:
+            st["vt"] = start
 
     def scen_step(self, arg):
         st = self.scen_state
@@ -1239,7 +1267,7 @@ def speech_lines(m, v):
             out.append(f"{len(g['runs'])} of {o['n']} runs stay dry.")
         else:
             out.append(f"{len(g['runs'])} of {o['n']} runs: {SC.KIND_WORDS[g['kind']]}, starting "
-                       f"{span_words(F, g['first'], g['last'])}.")
+                       f"{group_when(o, F, g)}.")
     lt = later_text(o, F)
     if lt:
         out.append(lt)

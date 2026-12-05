@@ -569,8 +569,8 @@ def timeline_line(v, res, width, row):
 
 
 TOOL_CAP = 9                        # the toolbox's caption column: "Level 3" and two spaces (and the keys)
-KEY_SHORT = {"Space": "Spc", "Ctrl+←": "C-←", "Ctrl+→": "C-→"}
-ASCII_KEYS = {"↑": "up", "↓": "dn", "←": "lt", "→": "rt", "C-←": "C-lt", "C-→": "C-rt"}
+KEY_SHORT = {"Space": "Spc", "Shift+←": "S-←", "Shift+→": "S-→"}
+ASCII_KEYS = {"↑": "up", "↓": "dn", "←": "lt", "→": "rt", "S-←": "S-lt", "S-→": "S-rt"}
 
 
 def row_key(v, *actions):

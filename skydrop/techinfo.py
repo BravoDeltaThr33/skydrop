@@ -71,9 +71,13 @@ RADAR = [
                     "water, counties, states and roads, each downloaded as transparent PNG pieces of 512 by 512 "
                     "pixels (the ArcGIS REST export) and tinted in the theme's colors. City names and the ZIP "
                     "code outline come from TIGERweb's place and ZCTA layers."),
+        ("Plain", "the same gradient with only the state lines on it."),
         ("Imagery, Topo", "USGS The National Map tiles."),
         ("OpenStreetMap", "OpenStreetMap's tiles, once switched on in Settings (off at first, as the OSM tile "
                           "policy asks)."),
+        ("Custom", "map tiles from an address of your own (Settings > Radar > Custom map, with {z}, {x} and {y} "
+                   "in it), tinted like the others. Every tile background gets the county, road and state "
+                   "lines on top."),
         ("Projection", "every layer is Web Mercator (EPSG:3857), so they line up. The map's pieces snap to one "
                        "of 32 scales per doubling, so a moved or zoomed map reuses the pieces it has and "
                        "downloads only the new ones, 16 at a time, kept on the disk for 30 days."),

@@ -72,6 +72,11 @@ class PrintView:
     def ascii(self):
         return self.gmode == "ascii"
 
+    def meter_look(self):
+        """How every meter is drawn (Settings, Display, Meters), as the app has it."""
+        from . import crt as C
+        return C.meter_style(self.cfg)
+
 
 def to_ansi(line, theme, color, mode="256"):
     if not color:
@@ -529,8 +534,8 @@ def main(argv=None):
     modes.add_argument("--probe", action="store_true",
                        help="show which terminal this is and what it supports, and exit")
     modes.add_argument("--speak", nargs="?", const="now", metavar="SCREEN",
-                       help="read a forecast aloud and exit (now, hourly, daily, maps, radar, scenarios, alerts, "
-                            "office)")
+                       help="read a forecast aloud and exit (now, hourly, daily, maps, radar, scenarios, stations, "
+                            "alerts, air, sky, office)")
     modes.add_argument("--get-voice", nargs="?", const="", metavar="VOICE",
                        help="download a Piper voice and use it (default: the one chosen in Settings), then exit")
     modes.add_argument("--watch", action="store_true",
@@ -541,7 +546,8 @@ def main(argv=None):
     modes.add_argument("--watch-sync", action="store_true", help=argparse.SUPPRESS)
     modes.add_argument("--write-icon", metavar="FILE", help=argparse.SUPPRESS)
     modes.add_argument("--voice-check", action="store_true", help=argparse.SUPPRESS)
-    modes.add_argument("--set", nargs="+", metavar="KEY=VALUE", help=argparse.SUPPRESS)
+    modes.add_argument("--set", nargs="+", metavar="KEY=VALUE",
+                       help="change settings without opening the app (the names in config.json), then exit")
     modes.add_argument("--licenses", action="store_true",
                        help="print the licenses of skydrop and of the fonts and code it includes")
     modes.add_argument("--snapshot", metavar="FILE", help=argparse.SUPPRESS)   # the window, as a PNG

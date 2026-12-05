@@ -448,6 +448,8 @@ class SitesCard(ListCard):
             return []
         near = nexrad.nearest_sites(sites, lat, lon, n=len(sites), kind=None)
         stars = self.presets()
+        # your starred radars first (nearest first), then every other one
+        near = [s for s in near if s["id"] in stars] + [s for s in near if s["id"] not in stars]
         home = str(app.cfg.get("radar_home_site") or "").strip().upper()
         shown = self.shown_site()
         out = []
@@ -531,6 +533,8 @@ class SitesCard(ListCard):
             cfg["radar_presets"] = ",".join(stars)
             self.save("radar_presets")
             self.note = f"{sid} {'starred' if sid in stars else 'unstarred'}"
+            # the starred ones head the list: the cursor goes with the radar
+            self.cursor = next((i for i, r in enumerate(self.visible()) if r["site"]["id"] == sid), self.cursor)
             return True
         if k == "h":
             home = str(cfg.get("radar_home_site") or "").strip().upper()
@@ -1288,6 +1292,13 @@ MARKER_COLORS = [("", "standard"), ("#f03c78", "pink"), ("#ff4040", "red"), ("#f
                  ("#b36bff", "purple"), ("#ffffff", "white"), ("#202020", "black")]
 
 
+def marker_key(app):
+    """The key that adds a marker at the mouse on the radar map, in the layout in use ('' if none)."""
+    from .radarapp import key_name
+    keys = sorted(key_name(k) for k in app.keys_of("marker:add")) if hasattr(app, "keys_of") else []
+    return keys[0] if keys else ""
+
+
 class MarkersCard(ListCard):
     title = "Markers"
     width = 88
@@ -1319,7 +1330,9 @@ class MarkersCard(ListCard):
         return out
 
     def empty_text(self):
-        return "No markers yet: a adds one at the mouse (or the map's center); so does m on the map."
+        k = marker_key(self.app)
+        return "No markers yet: a adds one at the mouse (or the map's center)" + \
+            (f"; so does {k} on the map." if k else ".")
 
     def detail(self, row):
         m = row["m"]
