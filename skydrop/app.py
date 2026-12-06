@@ -249,7 +249,8 @@ class App(RadarScreen, MapsScreen, ScenariosScreen):
         self.scen_state = scenscreen.new_state(cfg)
         self.scen_preload_at = time.time() + 12.0   # after the radar's preload (see scen_preload_tick)
         self.guide = None      # radar guide card (or an info card): scroll offset while open
-        self.guide_kind = "radar"   # which: the radar guide, or "info:<screen>" (I on Maps, Radar, Scenarios)
+        self.guide_kind = "radar"   # which: the radar guide, "info:<screen>" (I on Maps, Radar, Scenarios)
+        #                             or "credits" (c on the help card, Settings > About)
         self.card = None       # a card over the Radar screen (sites, layers, alerts...)
         self.prompt = None     # a line of text being typed (Open file, the archive's time)
         self.gps = None        # the GPS reader, when Settings > Radar > Location has one
@@ -904,6 +905,8 @@ class App(RadarScreen, MapsScreen, ScenariosScreen):
             if self.help_page and self.help_key(k):
                 return True                      # the help scrolls where it doesn't fit
             self.help = False
+            if k in ("c", "C"):
+                self.open_credits()              # c: the credits, in place of the keys
             return True
         if self.local8s is not None:
             if k in (LV.KEY, LV.MUTE_KEY):
@@ -1286,9 +1289,14 @@ class App(RadarScreen, MapsScreen, ScenariosScreen):
         """The info card over the screen: the data and the technology behind its pictures."""
         self.guide, self.guide_kind = 0, "info:" + screen
 
+    def open_credits(self):
+        """The credits card over the screen: everyone whose data, maps, fonts, code, voices and
+        programs skydrop uses, and their terms (c on the help card, Settings > About > Credits)."""
+        self.guide, self.guide_kind = 0, "credits"
+
     def guide_key(self, k):
         page = max(1, self.term.size()[1] - 10)
-        if k in (KEY_ESC, "i", "I", "q", "Q", "?", KEY_ENTER):
+        if k in (KEY_ESC, "i", "I", "q", "Q", "?", KEY_ENTER) or (k in ("c", "C") and self.guide_kind == "credits"):
             self.guide = None
         elif k in (KEY_DOWN, "j"):
             self.guide += 1
@@ -1545,8 +1553,8 @@ class App(RadarScreen, MapsScreen, ScenariosScreen):
             if s.fresh("owm_onecall", 3600) and not s.err("owm_onecall"):
                 out.append(("OpenWeather", "stgood"))
             elif not s.is_off("owm_current"):
-                badge("OWM free", ("owm_current",))
-        badge("Open-Meteo", ("om_forecast",))
+                badge("OpenWeather free", ("owm_current",))
+        badge("Open-Meteo.com", ("om_forecast",))     # the credit Open-Meteo asks for wherever its data show
         badge("IEM", ("iem_currents", "iem_outlook"))
         badge("ACIS", ("acis",))
         return out
@@ -2015,6 +2023,10 @@ class App(RadarScreen, MapsScreen, ScenariosScreen):
             from .techinfo import TITLES, info_lines
             lines = info_lines(self, kind[5:], inner, self.ascii)
             title, closer = " " + TITLES.get(kind[5:], "Data and technology").upper() + " ", "I"
+        elif kind == "credits":
+            from .credits import TITLE, card_lines
+            lines = card_lines(inner, self.ascii)
+            title, closer = f" {APP.upper()} {TITLE.upper()} ", "c"
         else:
             from .guide import guide_lines
             cfg = getattr(self, "cfg", None) or {}
@@ -2086,10 +2098,11 @@ class App(RadarScreen, MapsScreen, ScenariosScreen):
         self.help_top = top
         self.help_page = room if len(body) > room else 0     # the keys scroll it (0: it all fits)
         shown = body[top:top + room]
-        note = f"{APP} {VERSION} · any key closes this"
+        note = f"{APP} {VERSION} · c credits · any other key closes this"
         if self.help_page:
             where = f"{top + 1}-{top + len(shown)} of {len(body)}, {'up/down' if self.ascii else '↑ ↓'} scroll"
-            note = where + ", other keys close" if len(where) + 20 <= bw - 12 else where
+            note = next((where + tail for tail in (", c credits, other keys close", ", c credits")
+                         if len(where) + len(tail) + 2 <= bw - 12), where)
         box = card("Keys", shown, bw, note, self.ascii)
         bh = len(box)
         y0, x0 = max(0, (H - bh) // 2), max(0, (W - bw) // 2)

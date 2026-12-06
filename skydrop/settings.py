@@ -5,6 +5,7 @@ import re
 import threading
 import time
 
+from . import APP, VERSION
 from . import crt as C
 from . import sources as S
 from . import ui
@@ -205,7 +206,9 @@ FIELDS = [
      "With several panes, a cursor in the others where the mouse is in one: off, while Ctrl is held, or always."),
     ("fld", "radar_cursor_size", "Cursor size", "int:1:5", "How big that cursor is drawn (1 to 5)."),
     ("fld", "radar_text_size", "Map text", "choice:small,normal,large", "The size of names and labels in the map."),
-    ("fld", "radar_attribution", "Map credit", ONOFF, "The credit for the map and radar data in the corner."),
+    ("fld", "radar_attribution", "Map credit", ONOFF,
+     "The credit for the map and radar data in the corner. Off hides it, all but OpenStreetMap's and "
+     "RainViewer's: their providers ask for those on the map whenever their tiles or radar show."),
     ("fld", "radar_labels", "City names", ONOFF, "Label towns on the map."),
     ("fld", "radar_stations", "Station temps", ONOFF, "Show live station temperatures on the map."),
     ("fld", "radar_site_span", "Radar icons", "int:50:5000",
@@ -387,7 +390,10 @@ FIELDS = [
     ("sec", "Voice and sound"),
     ("fld", "voice_engine", "Speech engine", "choice:" + ",".join(ENGINE_CHOICES), engines_help()),
     ("fld", "voice", "Piper voice", "choice:" + ",".join(VOICE_CHOICES),
-     "Natural voices from the Piper project (about 60 MB each). Use Download voice after changing it."),
+     "Natural voices from the Piper project (about 60 MB each). Use Download voice after changing it. Each "
+     "comes under its recordings' license: ryan (the default) and the hfc voices are non-commercial, lessac is "
+     "for research, alan not for commercial use, amy under Mycroft AI's terms; joe, kristin, norman and john come "
+     "from public-domain recordings. About > Credits has them all."),
     ("fld", "voice_rate", "Speaking rate", "int:50:200", "Percent of normal speed."),
     ("fld", "audio_player", "Audio player", "choice:" + ",".join(PLAYER_CHOICES), "Program used to play sound."),
     ("fld", "narrate", "Narrate Local 8s", ONOFF, "Read each page aloud in Local on the 8s mode (L)."),
@@ -450,6 +456,10 @@ FIELDS = [
 ] + [("src", s.id) for s in S.SOURCES] + [
     ("btn", "restore", "Restore deleted sources", None,
      "Bring back every data source you deleted. Key: R, from anywhere on this screen."),
+    ("sec", "About"),
+    ("btn", "credits", "Credits", None,
+     "Everyone whose data, maps, fonts, code, voices and programs skydrop uses, with the credit each asks "
+     "for and its terms. c on the help card (?) shows them too, and skydrop --credits prints them."),
     ("btn", "save", "Save and refresh", None,
      "Save these values and pull fresh data with them. Key: S or Ctrl-S, from anywhere on this screen."),
     ("btn", "test", "Test connections", None,
@@ -558,6 +568,8 @@ SECTION_HELP = {
                                 "address.",
     "Data sources": "Every data source skydrop reads, each on or off, with its address; deleted ones can be "
                     "restored here.",
+    "About": "skydrop's version and license (MIT), and the credits for the data, maps, fonts, code, voices "
+             "and programs it uses.",
 }
 SUB_HELP = {
     "Site and products": "The radar source and site, the Home radar and starred radars, the radar list, the "
@@ -594,7 +606,7 @@ SCEN_KEYS = {"scen_view", "scen_span"}
 LIVE_KEYS = {"live_channel", "live_play", "live_size", "live_fps", "live_quality", "live_volume", "live_mpv_path",
              "live_ytdlp_path", "live_ffmpeg_path"}
 PLACE_RE = re.compile(r"[^\W\d_][\w .'-]*(,\s*[^\W\d_][\w .'-]*){0,2}")  # any alphabet: Zürich, Montréal
-BUTTON_ROWS = [("test_alarm",), ("voice_dl", "voice_test"), ("restore",), ("save", "test", "revert")]
+BUTTON_ROWS = [("test_alarm",), ("voice_dl", "voice_test"), ("restore",), ("credits",), ("save", "test", "revert")]
 # keyboard shortcuts for the buttons (shown on them), and the keys that also work
 BUTTON_KEYS = {"save": "S", "test": "T", "revert": "D", "restore": "R", "test_alarm": "A"}
 SHORTCUTS = {"S": "save", "\x13": "save", "T": "test", "t": "test", "D": "revert", "R": "restore",
@@ -1609,7 +1621,8 @@ class Settings:
             return
         if it[0] == "btn":
             {"save": self.save, "test": self.start_test, "revert": self.revert, "restore": self.restore,
-             "voice_dl": self.voice_dl, "voice_test": self.voice_test, "test_alarm": self.test_alarm}[it[1]]()
+             "voice_dl": self.voice_dl, "voice_test": self.voice_test, "test_alarm": self.test_alarm,
+             "credits": self.app.open_credits}[it[1]]()
             return
         if it[0] == "src":
             key = f"src:{it[1]}:on"
@@ -1922,6 +1935,8 @@ class Settings:
                 srcs = [x for x in rows if x[0] == "src" and x[1] not in removed]
                 on_n = sum(1 for x in srcs if self.draft.get(f"src:{x[1]}:on") == "on")
                 line.append((f"  {len(srcs)} sources, {on_n} on", "dim"))
+            elif not rows:                   # About: no settings, the version and the credits
+                line.append((f"  {APP} {VERSION} · MIT License · credits", "dim"))
             else:
                 subs = sum(1 for x in FIELDS if SECTION_OF.get(x) == title and x[0] == "sub")
                 line.append((f"  {len(rows)} setting{'s' if len(rows) != 1 else ''}" +
@@ -2162,7 +2177,9 @@ class Settings:
         if it and it[0] == "sec":
             n = sum(1 for x in FIELDS if SECTION_OF.get(x) == it[1] and x[0] not in ("btn", "sub"))
             what = "sources" if it[1] == "Data sources" else "settings"
-            helptext = (SECTION_HELP.get(it[1], "") + (f" Enter or ← closes its {n} {what}."
+            helptext = (SECTION_HELP.get(it[1], "") + (" Enter or ← closes it." if not n and it[1] in self.open
+                                                       else " Enter or → opens it." if not n
+                                                       else f" Enter or ← closes its {n} {what}."
                                                        if it[1] in self.open else f" Enter or → opens its {n} {what}."))
         elif it and it[0] == "sub":
             n = sum(1 for x in FIELDS if SUB_OF.get(x) == it[1])
