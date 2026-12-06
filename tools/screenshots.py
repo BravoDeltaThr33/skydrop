@@ -12,7 +12,8 @@ The warnings-map picture shows a made-up severe weather day, and now-precipitati
 made-up hours of rain turning to ice and snow; both say so. The Scenarios pictures show
 NOAA's HRRR model's simulated radar for the hours ahead, as the screen itself says. The
 live stream's pop-up (&) plays a made-up test picture that says so, never a real channel's:
-no channel's page is fetched and no player runs.
+no channel's page is fetched and no player runs. The background music (Local on the 8s)
+shows its first track playing, but nothing plays: no player runs and nothing is heard.
 
 Needs Linux with Pillow and pyte; the lettering is skydrop's own DejaVu Sans Mono (skydrop/fonts).
 """
@@ -224,6 +225,47 @@ def simulate_live_stream():
     LV.LiveStream = SimulatedStream
 
 
+def simulate_music():
+    """The background music (~, Local on the 8s) "plays" through a stand-in for mpv that plays
+    nothing: no player runs and nothing is heard, but the screens show the track as they would."""
+    from skydrop import music as MU
+
+    class QuietMusic:
+        name = "mpv"
+        live_volume = True
+        offset = True
+
+        def __init__(self, exe):
+            self.path, self.paused = None, False
+
+        def play(self, path, volume, offset=0.0):
+            self.path, self.paused = path, False
+
+        def poll(self):
+            return "playing" if self.path else "ended"
+
+        def why(self):
+            return ""
+
+        def position(self):
+            return 0.0
+
+        def pause(self, on):
+            self.paused = bool(on)
+
+        def volume(self, value):
+            return True
+
+        def stop(self):
+            self.path = None
+
+    class SimulatedMusic(MU.Music):
+        def __init__(self, cfg, notify=None, **kw):
+            kw.update(chooser=lambda cfg_, finder=None: ("mpv", "mpv", ""), backends={"mpv": QuietMusic})
+            super().__init__(cfg, notify, **kw)
+    MU.Music = SimulatedMusic
+
+
 def contact_sheet(out, names, labels, cols=4, width=420):
     tiles = []
     for name in names:
@@ -290,11 +332,11 @@ def main():
             snap(name, label, WAIT.get(key, 2.0))
         press("1")
         press("L")
-        snap("local8s", "Local on the 8s (L)", 6.0)
+        snap("local8s", "Local on the 8s (L), its music playing", 3.5)
         press("L")
         press("?")
         press("c")
-        snap("credits", "Credits (? then c): the data, maps, fonts, code and voices skydrop uses", 1.5)
+        snap("credits", "Credits (? then c): the data, maps, fonts, code, music and voices skydrop uses", 1.5)
         press("c")
     if "demo" in groups:
         press("6")
@@ -350,9 +392,11 @@ def main():
     # and no warnings crawl: on a stormy day it lists every county of each watch within 100 miles, the next
     # states' too
     base = {"graphics": "kitty", "zip": args.zip, "location_name": "", "refresh_seconds": 3600,
-            "maps_span": 240, "scen_span": 240, "alert_ticker": "off", "sources": {"owm": {"enabled": False}}}
+            "maps_span": 240, "scen_span": 240, "alert_ticker": "off", "music_shuffle": "off",
+            "sources": {"owm": {"enabled": False}}}
     take_steps_between_frames()
     simulate_live_stream()
+    simulate_music()
     app, _term, errors = run_app(base, cols, rows, script, home=home, shots_dir=args.out,
                                  term=GfxTerm(cols, rows, "kitty", cell=(9, 18)), wait_data=40)
     failed = app.store.errors()
@@ -378,7 +422,8 @@ def main():
                  "to ice and snow, to show the Next 12 hours chart's colors. The scenarios pictures\n"
                  "show NOAA's HRRR model's simulated radar (a forecast) at the hour, of the next 12,\n"
                  "when the most of its runs bring rain to the ZIP code. The live stream's pop-up\n"
-                 "plays a made-up test picture, not a real broadcast.\n\n" % args.zip)
+                 "plays a made-up test picture, not a real broadcast. In local8s.png the background\n"
+                 "music shows its first track, but nothing played while the pictures were taken.\n\n" % args.zip)
         for name in names:
             fh.write(f"{name}.png  {labels[name]}\n")
         fh.write("index.png  all of them on one sheet\n")

@@ -7,8 +7,8 @@ APP_FOLDER holds the installed skydrop package: the installers put it in
 ~/.local/share/skydrop/app (Linux, macOS) or %LOCALAPPDATA%\\skydrop\\app
 (Windows), and PYTHON is skydrop's private Python beside it (venv/bin/python,
 or venv\\Scripts\\python.exe). The copy passes when it is VERSION, every one of
-its modules imports, and Pillow draws the labels in pictures with the DejaVu
-fonts that come with skydrop. CI runs this after installing the macOS and
+its modules imports, Pillow draws the labels in pictures with the DejaVu
+fonts that come with skydrop, and skydrop's own music is there. CI runs this after installing the macOS and
 Windows downloads from release/ on a Mac and on a Windows PC.
 """
 
@@ -48,6 +48,16 @@ def problems(app, version):
             importlib.import_module(f"skydrop.{name}")
         except Exception as exc:      # whatever goes wrong, report it and go on to the next
             found.append(f"skydrop.{name} doesn't import: {exc!r}")
+    try:
+        from skydrop import music
+        for file, title, _artist, _page in music.TRACKS:
+            path = os.path.join(music.OWN_DIR, file)
+            if not os.path.isfile(path):
+                found.append(f"skydrop's music has no {file}")
+            elif music.tags(path)[0] != title:
+                found.append(f"skydrop/music/{file} isn't {title}: it was cut short or changed")
+    except Exception:
+        pass                          # reported above
     try:
         from skydrop import gfx
     except Exception:

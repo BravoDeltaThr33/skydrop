@@ -457,15 +457,16 @@ def play_wav(path):
 
 
 def licenses_text():
-    """skydrop's license, then those of the fonts and code it includes: the files in
-    skydrop/fonts and, in skydrop.exe, those of Python, Tcl/Tk, Pillow, tzdata and
-    PyInstaller's bootloader (tools/build_exe.py puts them in)."""
+    """skydrop's license, then those of the fonts, code and music it includes: the files in
+    skydrop/fonts and skydrop/music and, in skydrop.exe, those of Python, Tcl/Tk, Pillow,
+    tzdata and PyInstaller's bootloader (tools/build_exe.py puts them in)."""
     here = os.path.dirname(os.path.abspath(__file__))
     paths = [p for p in (os.path.join(here, "LICENSE.txt"), os.path.join(os.path.dirname(here), "LICENSE"))
              if os.path.isfile(p)][:1]
-    fonts = os.path.join(here, "fonts")
-    if os.path.isdir(fonts):
-        paths += [os.path.join(fonts, n) for n in sorted(os.listdir(fonts)) if n.endswith(".txt")]
+    for sub in ("fonts", "music"):
+        where = os.path.join(here, sub)
+        if os.path.isdir(where):
+            paths += [os.path.join(where, n) for n in sorted(os.listdir(where)) if n.endswith(".txt")]
     paths.append(os.path.join(here, "THIRD-PARTY.txt"))
     parts = []
     for path in paths:
@@ -475,6 +476,15 @@ def licenses_text():
         except OSError:
             continue
     return ("\n\n" + "=" * 78 + "\n\n").join(parts) + "\n"
+
+
+def print_safely(text):
+    """Print text; a console that can't show a character (·, …) gets a stand-in."""
+    try:
+        print(text)
+    except UnicodeEncodeError:
+        enc = getattr(sys.stdout, "encoding", None) or "ascii"
+        print(text.replace("·", "-").replace("…", "...").encode(enc, "replace").decode(enc, "replace"))
 
 
 def print_credits(width=None, ascii_only=False):
@@ -546,6 +556,9 @@ def main(argv=None):
     modes.add_argument("--live", action="store_true",
                        help="whether the live stream (& in the app: Ryan Hall, Y'all unless Settings names another "
                             "channel) is on the air now, and what plays it here; then exit")
+    modes.add_argument("--music", action="store_true",
+                       help="when the background music plays (~ in the app), the player found here, your music "
+                            "folder and the tracks it plays; then exit")
     modes.add_argument("--probe", action="store_true",
                        help="show which terminal this is and what it supports, and exit")
     modes.add_argument("--speak", nargs="?", const="now", metavar="SCREEN",
@@ -597,8 +610,8 @@ def main(argv=None):
         return 0
     if args.credits:
         return print_credits(args.width, args.graphics == "ascii")
-    one_off = (args.once is not None or args.json or args.raw or args.check or args.live or args.speak or
-               args.get_voice is not None or args.watch or args.watch_stop or args.test_alarm or
+    one_off = (args.once is not None or args.json or args.raw or args.check or args.live or args.music or
+               args.speak or args.get_voice is not None or args.watch or args.watch_stop or args.test_alarm or
                args.watch_sync or args.write_icon or args.voice_check or args.set or args.snapshot)
     in_window = (args.window or frozen()) and not one_off
     if in_window and isinstance(sys.stdout, Console):
@@ -675,6 +688,11 @@ def main(argv=None):
     if args.live:
         from .live import print_live
         print(print_live(cfg, lambda url: store.http.fetch(url, ttl=0, min_age=0, keep=False)))
+        return 0
+
+    if args.music:
+        from .music import print_music
+        print_safely(print_music(cfg))
         return 0
 
     if args.speak:

@@ -2,7 +2,8 @@
 Remove skydrop from Windows.
 
   uninstall.cmd           remove the program; keep your settings
-  uninstall.cmd -Purge    also delete your settings (ZIP code, keys)
+  uninstall.cmd -Purge    also delete your settings (ZIP code, keys); your music
+                          folder stays if it holds music
 
 Python itself, if the installer added it, stays: other programs may use it.
 #>
@@ -66,7 +67,18 @@ if (Test-Path $Data) {
 }
 
 if ($Purge) {
-  if (Test-Path $ConfDir) { Remove-Item -Recurse -Force $ConfDir; Say "deleted your settings" }
+  # your own music stays: anything in the music folder but skydrop's README.txt
+  $Music = Join-Path $ConfDir "music"
+  $Mine = @(Get-ChildItem -Path $Music -Recurse -File -Force -ErrorAction SilentlyContinue |
+            Where-Object { $_.Name -ne "README.txt" })
+  if ($Mine.Count -gt 0) {
+    Get-ChildItem -Path $ConfDir -Force | Where-Object { $_.Name -ne "music" } |
+      Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
+    Remove-Item -Force (Join-Path $Music "README.txt") -ErrorAction SilentlyContinue
+    Say "deleted your settings; kept your music in $Music"
+  } elseif (Test-Path $ConfDir) {
+    Remove-Item -Recurse -Force $ConfDir; Say "deleted your settings"
+  }
 } elseif (Test-Path $ConfDir) {
   Say "kept your settings in $ConfDir (run uninstall.cmd -Purge to delete them)"
 }

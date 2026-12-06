@@ -6,8 +6,8 @@
 
 Makes OUT/skydrop-VERSION-windows.exe with PyInstaller: one file that opens skydrop's
 window and no console window, with the raindrop icon and skydrop's version on it, and
-inside it Python, Tk, Pillow, numpy, tzdata, the fonts in skydrop/fonts and every one of
-their licenses (skydrop.exe --licenses prints them). Double-clicked, it opens the
+inside it Python, Tk, Pillow, numpy, tzdata, the fonts in skydrop/fonts, the music in
+skydrop/music and every one of their licenses (skydrop.exe --licenses prints them). Double-clicked, it opens the
 window; from a Command Prompt or PowerShell, skydrop's one-shot flags (--now,
 --version, ...) print there as they do anywhere else.
 
@@ -116,6 +116,7 @@ def pyinstaller_args(work, ver):
     icons.raindrop_icon(256).save(icon, sizes=[(16, 16), (24, 24), (32, 32), (48, 48), (64, 64), (128, 128),
                                               (256, 256)])
     fonts = os.path.join(ROOT, "skydrop", "fonts")
+    music = os.path.join(ROOT, "skydrop", "music")
     notices = os.path.join(work, "THIRD-PARTY.txt")
     with open(notices, "w", encoding="utf-8") as fh:
         fh.write(third_party())
@@ -130,6 +131,7 @@ def pyinstaller_args(work, ver):
             "--version-file", vfile,
             "--paths", ROOT,
             "--add-data", f"{fonts}{os.pathsep}skydrop/fonts",
+            "--add-data", f"{music}{os.pathsep}skydrop/music",      # the tracks and their license
             "--add-data", f"{license_txt}{os.pathsep}skydrop",      # skydrop's own license
             "--add-data", f"{notices}{os.pathsep}skydrop",          # and the others' (--licenses)
             "--hidden-import", "PIL.ImageTk",    # imported by name (skydrop.window)

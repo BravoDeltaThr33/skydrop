@@ -19,7 +19,7 @@ param(
   [switch]$Yes
 )
 
-$Version = "4.5.0"
+$Version = "4.6.0"
 $ErrorActionPreference = "Continue"
 try { [Console]::OutputEncoding = [System.Text.Encoding]::UTF8 } catch {}
 

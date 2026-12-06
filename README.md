@@ -52,6 +52,9 @@ National Weather Service and other free, open sources cover everything.
   `skydrop --window` opens the same window on Linux and macOS.
 * **Local on the 8s**, a full-screen WeatherSTAR-style show with optional
   narration, and **read aloud** (`s`) in an offline Piper voice.
+* **Background music** in Local on the 8s, or on any screen with `~`:
+  skydrop's own public-domain tracks, or the MP3s you put in your music
+  folder (see [Music](#music)).
 * **Five themes**, and **CRT mode**: a power-on, a POST screen, phosphor colors
   and, in kitty or Ghostty, real glass, with 21 adjustable effects and
   bitmap-style fonts.
@@ -75,19 +78,20 @@ Other terminals get pictures in block characters (see
 [Pictures in every terminal](#pictures-in-every-terminal)). The installers add
 numpy where they can: the future radar's downloads decode about five times
 faster with it, and work without it. The live stream needs yt-dlp and mpv (see
-[Live stream](#live-stream)). Windows Terminal
+[Live stream](#live-stream)), the music a player such as mpv (see
+[Music](#music)). Windows Terminal
 comes with Windows 11 and is in the Microsoft Store for Windows 10. On a Mac,
 `brew install --cask kitty` or `brew install --cask ghostty` gets the full look.
 
 ## Install
 
 Download your system's file from the [release](release) folder (version
-4.5.0). Running an installer again upgrades skydrop and keeps your settings.
+4.6.0). Running an installer again upgrades skydrop and keeps your settings.
 
 ### Debian, Ubuntu and Mint: the .deb
 
 ```bash
-cd ~/Downloads && sudo apt install ./skydrop_4.5.0_all.deb && skydrop --version
+cd ~/Downloads && sudo apt install ./skydrop_4.6.0_all.deb && skydrop --version
 ```
 
 apt adds Pillow, the DejaVu fonts, espeak-ng, an audio player and desktop
@@ -98,7 +102,7 @@ voice. Upgrade with a newer .deb; remove with `sudo apt remove skydrop`.
 ### Any Linux: the installer archive
 
 ```bash
-cd ~/Downloads && tar xzf skydrop-4.5.0-linux.tar.gz && cd skydrop-4.5.0 && ./install.sh && skydrop --version
+cd ~/Downloads && tar xzf skydrop-4.6.0-linux.tar.gz && cd skydrop-4.6.0 && ./install.sh && skydrop --version
 ```
 
 It installs in your home folder (only optional system packages need root): a
@@ -118,11 +122,11 @@ your PATH wins.
 
 ### macOS
 
-Unzip `skydrop-4.5.0-macos.zip` (double-click it if your browser hasn't), then
+Unzip `skydrop-4.6.0-macos.zip` (double-click it if your browser hasn't), then
 in Terminal:
 
 ```bash
-cd ~/Downloads/skydrop-4.5.0-macos && bash install.sh && ~/.local/bin/skydrop --version
+cd ~/Downloads/skydrop-4.6.0-macos && bash install.sh && ~/.local/bin/skydrop --version
 ```
 
 It installs as on Linux, in `~/.local/share/skydrop`, with the command in
@@ -131,13 +135,13 @@ the backup voice and notifications use `afplay`, `say` and Notification Center.
 
 ### Windows: the app
 
-1. Download `skydrop-4.5.0-windows.exe` and put it anywhere: your Desktop,
+1. Download `skydrop-4.6.0-windows.exe` and put it anywhere: your Desktop,
    Documents or a folder of its own.
 2. Double-click it. The app isn't signed with a paid certificate, so
    SmartScreen may say it protected your PC (choose **More info**, then **Run
    anyway**), and some antivirus programs distrust any unsigned PyInstaller
    program (use the installer below instead). To check the file,
-   `certutil -hashfile skydrop-4.5.0-windows.exe SHA256` should print the
+   `certutil -hashfile skydrop-4.6.0-windows.exe SHA256` should print the
    number in `SHA256SUMS.txt`.
 
 It draws skydrop as Ghostty does on Linux (JetBrains Mono, every picture, the
@@ -147,12 +151,12 @@ temporary folder for a second or two (removed when it closes); the window
 reopens at the size and place you left it. Settings > Display sets its font
 (JetBrains Mono or DejaVu Sans Mono) and size; its keys are under [Keys](#keys).
 The one-shot flags work from a Command Prompt or PowerShell
-(`skydrop-4.5.0-windows.exe --now`), but the prompt comes back before the
+(`skydrop-4.6.0-windows.exe --now`), but the prompt comes back before the
 output.
 
 ### Windows: the installer (the terminal version)
 
-1. Download `skydrop-4.5.0-windows.zip`, right-click it and choose **Extract
+1. Download `skydrop-4.6.0-windows.zip`, right-click it and choose **Extract
    All**.
 2. Double-click **install.cmd** in the extracted folder. If SmartScreen stops
    it, choose **More info**, then **Run anyway** (it's a plain script you can
@@ -223,14 +227,14 @@ terminal adds a sidebar with radar, stations, almanac and more.
 | 8 | Sky & Almanac | sunrise, sunset, twilight and the day's light; the moon, its phases (to the minute) and tonight's moon drawn; NOAA normals and records, the week ahead and this month's highs against the normal; the sun's path, the next solstice and clock change, daylight through the year |
 | 9 | NWS & Radio | the NOAA Weather Radio script, your NWS office's briefing, stories and headlines, the Hazardous Weather Outlook and the Area Forecast Discussion, in newspaper columns on a wide window |
 | 0 | Settings | every setting, the data sources, connection tests and Active errors |
-| L | Local on the 8s | full-screen WeatherSTAR-style pages; `n` narrates them |
+| L | Local on the 8s | full-screen WeatherSTAR-style pages with background music; `n` narrates them |
 | & | Live stream | a pop-up over the top-left corner of any screen, playing Ryan Hall, Y'all's live coverage (or another YouTube channel's) with its sound; see [Live stream](#live-stream) |
 
 ### The Settings screen
 
 Its sections (Location, Display, Tornado alarm, Warnings crawl, Radar, Maps,
-Scenarios, Station feed, Voice and sound, Live stream, OpenWeather, National
-Weather Service, Data sources, About)
+Scenarios, Station feed, Voice and sound, Live stream, Music, OpenWeather,
+National Weather Service, Data sources, About)
 start closed, each title counting its settings and unsaved changes; Radar's
 are in 15 groups that open the same way, and its lists (radars, layers,
 placefiles, markers, colors, keys) open as cards. About shows the version and
@@ -444,6 +448,27 @@ title, and the programs found. Settings > Live stream sets the channel, where
 it plays (the pop-up, mpv's own window or the browser), the pop-up's size, the
 quality and frames a second, the volume, and where the programs are if skydrop
 doesn't find them.
+
+## Music
+
+Local on the 8s plays background music, and `~` plays it, or stops it, on any
+screen. Four tracks come with skydrop, all in the public domain (CC0): Midnight
+Cruiser and Apple Cider by Zane Little, Elevator Music 2 and Blue Rain by Alex
+McCulloch, from OpenGameArt.org. Put your own MP3s in your music folder
+(`~/.config/skydrop/music`, or `%APPDATA%\skydrop\music` on Windows; Settings >
+Music > *Open music folder* makes it and opens it) and skydrop plays them
+instead, shuffled. They stay on your computer; skydrop never sends or copies
+them.
+
+Windows' own player plays it on Windows. Elsewhere mpv does where it's
+installed, else afplay on a Mac, or on Linux mpg123, ffplay, or PipeWire's or
+PulseAudio's player where it reads MP3s (`sudo apt install mpv` if none does).
+Other formats (OGG, FLAC, M4A) play where the player can. The music pauses
+for an alarm and for the live stream, and with mpv or Windows' own player it
+goes quieter while skydrop reads aloud. Settings > Music sets when it plays (in
+Local on the 8s, always, or only with `~`), the volume, which tracks (yours,
+skydrop's or both), shuffle, another folder and the player; `skydrop --music`
+says what it found.
 
 ## Pictures in every terminal
 
@@ -687,7 +712,8 @@ Windows' own player on Windows.
 | J K | scroll the detail pane or sidebar |
 | s | read this screen aloud (again, or Esc, to stop) |
 | [ ] | previous / next sentence while reading |
-| L | Local on the 8s (← → change pages, space pauses, n turns narration on or off, s reads the page, Esc leaves) |
+| L | Local on the 8s (← → change pages, space pauses, n turns narration on or off, s reads the page, ~ music, Esc leaves) |
+| ~ | plays the background music, or stops it, on any screen (Local on the 8s plays it by itself) |
 | & | the live stream's pop-up, on any screen (`&` again closes it) |
 | \| | mutes the live stream, and turns its sound back on |
 | z | switch to another ZIP code or place (it's saved; `skydrop --zip` tries one without saving) |
@@ -781,6 +807,7 @@ skydrop --watch-stop       stop the background watch
 skydrop --get-voice NAME   download a Piper voice and use it
 skydrop --check            test every data source
 skydrop --live             whether the live stream's channel is on the air, and what plays it here
+skydrop --music            when the music plays, the player found here, your music folder and its tracks
 skydrop --probe            show which terminal this is and what it supports
 skydrop --graphics MODE    auto, kitty, sixel, iterm, blocks or ascii for this run
 skydrop --block-art ART    auto, sextants or halves (pictures in block characters) for this run
@@ -788,8 +815,8 @@ skydrop --theme NAME       weatherstar, midnight, retro8s, star4000 or magnetic 
 skydrop --crt [PHOSPHOR]   CRT mode for this run: on, off, color, green, amber or white
 skydrop --units metric     units for this run
 skydrop --set KEY=VALUE    change a setting without opening the app
-skydrop --licenses         the licenses of skydrop and of the fonts and code it includes
-skydrop --credits          the credits: the data, maps, fonts, code, voices and programs it uses, and their terms
+skydrop --licenses         the licenses of skydrop and of the fonts, code and music it includes
+skydrop --credits          the credits: the data, maps, fonts, code, music, voices and programs it uses, and their terms
 skydrop --version          the version
 ```
 
@@ -799,6 +826,7 @@ skydrop --version          the version
 |------|------|
 | `~/.config/skydrop/config.json` | your settings and keys (readable only by you); edit them on the Settings screen |
 | `~/.config/skydrop/palettes/` | your own radar color tables (optional) |
+| `~/.config/skydrop/music/` | your own music for the background music (optional) |
 | `~/.config/autostart/skydrop-watch.desktop` (Linux), `~/Library/LaunchAgents/skydrop.watch.plist` (macOS) | starts the background tornado watch when you log in (only with Watch when closed on) |
 | `~/.local/share/skydrop/` | the program, its private Python, voices, this README, the credits and `uninstall.sh` |
 | `~/.cache/skydrop/` | cached data, map tiles, radar scans, the future radar's hours, speech audio, `skydrop.log` and `watch.log` |
@@ -809,10 +837,11 @@ skydrop --version          the version
 |------|------|
 | `%APPDATA%\skydrop\config.json` | your settings and keys |
 | `%APPDATA%\skydrop\palettes\` | your own radar color tables (optional) |
+| `%APPDATA%\skydrop\music\` | your own music for the background music (optional) |
 | `%LOCALAPPDATA%\skydrop\` | the program, its private Python, voices, this README, the credits and `uninstall.cmd` |
 | `%LOCALAPPDATA%\skydrop\cache\` | cached data, radar scans, the future radar's hours, speech audio, `skydrop.log` and `watch.log` |
 | `%LOCALAPPDATA%\skydrop\bin\skydrop.cmd` | the command |
-| `skydrop-4.5.0-windows.exe`, wherever you put it | the Windows app; while it runs, it is unpacked in a temporary folder (`%TEMP%\_MEI` and some digits) |
+| `skydrop-4.6.0-windows.exe`, wherever you put it | the Windows app; while it runs, it is unpacked in a temporary folder (`%TEMP%\_MEI` and some digits) |
 | the Run key under `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion` | starts the background tornado watch when you log in (only with Watch when closed on) |
 
 ## Troubleshooting
@@ -880,13 +909,14 @@ macOS), `sudo apt remove skydrop` (the .deb), or
 `%LOCALAPPDATA%\skydrop\uninstall.cmd` on Windows (or double-click it there).
 Each stops the background tornado watch and removes its login entry, and keeps
 your settings (`~/.config/skydrop`, or `%APPDATA%\skydrop`) unless you add
-`--purge` (`-Purge` on Windows). `kitty.conf` is left alone: delete its
+`--purge` (`-Purge` on Windows), which keeps the music you put in its music
+folder. `kitty.conf` is left alone: delete its
 `# BEGIN skydrop font` block to go back to your own font.
 
 ## Credits
 
-[CREDITS.md](CREDITS.md) names everyone whose data, maps, fonts, code, voices
-and programs skydrop uses, with the credit each asks for and its terms; the app
+[CREDITS.md](CREDITS.md) names everyone whose data, maps, fonts, code, music,
+voices and programs skydrop uses, with the credit each asks for and its terms; the app
 shows it too (`?` then `c`, or Settings > About), and `skydrop --credits`
 prints it. In short: weather data from the U.S. National Weather Service, NOAA,
 the Iowa Environmental Mesonet of Iowa State University, Open-Meteo.com (CC BY
@@ -898,7 +928,8 @@ skydrop's window works out its cell and draws box lines, blocks and braille the
 way Ghostty does (MIT License, Mitchell Hashimoto and Ghostty contributors), in
 JetBrains Mono (SIL Open Font License 1.1) or DejaVu Sans Mono, with the 💧 from
 Noto Color Emoji (SIL Open Font License 1.1); the licenses are in
-`skydrop/fonts`.
+`skydrop/fonts`. The music is by Zane Little and Alex McCulloch (Pro Sensory)
+from OpenGameArt.org, in the public domain (CC0 1.0, in `skydrop/music`).
 skydrop.exe is built with PyInstaller and carries Python, Tcl/Tk, Pillow, numpy
 and tzdata, each under its own license (`skydrop.exe --licenses` prints them
 all).

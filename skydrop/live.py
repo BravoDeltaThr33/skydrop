@@ -430,7 +430,7 @@ class _Ipc:
     """mpv's JSON commands: through a socket pair it inherits (Linux and macOS: mpv quits when
     skydrop goes), or through a named pipe it serves (Windows)."""
 
-    def __init__(self):
+    def __init__(self, name="live"):
         self.sock = None
         self.child = None
         self.pipe_name = ""
@@ -441,7 +441,7 @@ class _Ipc:
             except OSError:
                 self.sock = self.child = None
         elif osdeps.WINDOWS:
-            self.pipe_name = rf"\\.\pipe\skydrop-live-{os.getpid()}-{int(time.time() * 1000) % 100000}"
+            self.pipe_name = rf"\\.\pipe\skydrop-{name}-{os.getpid()}-{int(time.time() * 1000) % 100000}"
 
     def args(self):
         if self.child is not None:
@@ -1026,6 +1026,15 @@ class LiveStream:
         p = self.player
         if p is not None and p.can_mute:
             p.volume(value)
+
+    def sounding(self):
+        """Is the stream's sound playing? (The music pauses for it.)"""
+        p = self.player
+        if p is None or self.state not in ("starting", "playing", "window"):
+            return False
+        if p.kind == "ffmpeg" and not getattr(self.tools, "ffmpeg_sound", None):
+            return False                      # ffmpeg with no way to play sound here (Windows)
+        return not (self.muted and p.can_mute)
 
     def link(self):
         """The address the browser opens: the stream, or the channel's live page."""

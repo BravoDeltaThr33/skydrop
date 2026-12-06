@@ -7,12 +7,14 @@ import time
 
 from . import APP, VERSION
 from . import crt as C
+from . import music as MU
+from . import osdeps
 from . import sources as S
 from . import ui
 from .config import DEFAULT_NWS_BASE, DEFAULT_OWM_BASE, DEFAULTS, save_config
 from .errlog import LOG
 from .net import Http
-from .paths import CONFIG_PATH, pretty_path
+from .paths import CONFIG_PATH, MUSIC_DIR, pretty_path
 from .speech import (ENGINE_CHOICES, PLAYER_CHOICES, VOICE_CHOICES, engine_status, engines_help, find_player,
                      no_player_hint, voice_path)
 from .store import FALLBACK_COORDS, ONECALL_MSG, check_connections, geocode
@@ -431,6 +433,30 @@ FIELDS = [
     ("fld", "live_ffmpeg_path", "ffmpeg", "text",
      "The ffmpeg program, if skydrop doesn't find it on its own. Used when mpv isn't there: the pictures in the "
      "pop-up, and the sound through PulseAudio or ALSA (Linux) or AudioToolbox (macOS); none on Windows."),
+    ("sec", "Music"),
+    ("fld", "music_play", "Play music", "choice:" + ",".join(MU.MODES),
+     "When the music plays on its own. local8s: while Local on the 8s (L) runs. always: whenever skydrop is "
+     "open. off: only when you press ~. ~ plays or stops it on any screen; Local on the 8s starting or ending "
+     "hands it back to this setting."),
+    ("fld", "music_volume", "Volume", "int:0:100",
+     "The music's volume, in percent. With mpv and Windows' own player it changes at once and goes quieter "
+     "while skydrop reads aloud; with the other players the next track has it. The music pauses while an "
+     "alarm sounds or the live stream plays."),
+    ("fld", "music_tracks", "Tracks", "choice:" + ",".join(MU.TRACK_SETS),
+     "mine: the music in your music folder, and skydrop's own four tracks while it has none. all: yours and "
+     "skydrop's together. skydrop: skydrop's own only. Their composers put skydrop's tracks in the public "
+     "domain; About > Credits names them."),
+    ("fld", "music_shuffle", "Shuffle", ONOFF, "Play the tracks in a random order; off: in the order of their names."),
+    ("fld", "music_folder", "Music folder", "text",
+     "Where your own music is: MP3 files, and folders of them (mpv and ffplay play Ogg, FLAC, M4A and WAV files "
+     "too). Empty: the music folder beside skydrop's settings (" + pretty_path(MUSIC_DIR) + "), which skydrop "
+     "makes. skydrop only reads it, and never copies or sends your music anywhere."),
+    ("fld", "music_player", "Player", "choice:" + ",".join(MU.PLAYER_CHOICES),
+     "The program that plays the music. " + MU.player_help()),
+    ("btn", "music_now", "Play or stop", None, "Play the music now, or stop it: ~ does the same on any screen."),
+    ("btn", "music_next", "Next track", None, "Skip to the next track while the music plays."),
+    ("btn", "music_open", "Open music folder", None,
+     "Show your music folder in the file manager, to put your MP3s in (skydrop makes it if it isn't there)."),
     ("sec", "OpenWeather (optional)"),
     ("fld", "owm_api_key", "API key", "secret",
      "Optional: your own free key from openweathermap.org (My API keys). NWS and Open-Meteo cover "
@@ -562,6 +588,9 @@ SECTION_HELP = {
     "Live stream": "The live stream that & plays in a pop-up over the top-left corner: the channel (Ryan Hall, "
                    "Y'all unless you name another), where it plays, the pop-up's size, quality, frames a second "
                    "and volume, and where yt-dlp, mpv and ffmpeg are. skydrop --live checks it all.",
+    "Music": "Background music: when it plays on its own (in Local on the 8s unless you say otherwise), its "
+             "volume, skydrop's own tracks or yours, shuffled or not, your music folder and the player. ~ plays "
+             "or stops it on any screen, and skydrop --music checks it all.",
     "OpenWeather (optional)": "Your own OpenWeather key, the One Call version, a daily cap on billed calls and "
                               "the API address.",
     "National Weather Service": "The User-Agent and key sent with NWS requests, feature flags and the API "
@@ -605,8 +634,11 @@ MAPS_KEYS = {"maps_element", "maps_span"}
 SCEN_KEYS = {"scen_view", "scen_span"}
 LIVE_KEYS = {"live_channel", "live_play", "live_size", "live_fps", "live_quality", "live_volume", "live_mpv_path",
              "live_ytdlp_path", "live_ffmpeg_path"}
+MUSIC_KEYS = {"music_play", "music_volume", "music_tracks", "music_shuffle", "music_folder", "music_player",
+              "live_mpv_path", "live_ffmpeg_path"}
 PLACE_RE = re.compile(r"[^\W\d_][\w .'-]*(,\s*[^\W\d_][\w .'-]*){0,2}")  # any alphabet: Zürich, Montréal
-BUTTON_ROWS = [("test_alarm",), ("voice_dl", "voice_test"), ("restore",), ("credits",), ("save", "test", "revert")]
+BUTTON_ROWS = [("test_alarm",), ("voice_dl", "voice_test"), ("music_now", "music_next", "music_open"), ("restore",),
+               ("credits",), ("save", "test", "revert")]
 # keyboard shortcuts for the buttons (shown on them), and the keys that also work
 BUTTON_KEYS = {"save": "S", "test": "T", "revert": "D", "restore": "R", "test_alarm": "A"}
 SHORTCUTS = {"S": "save", "\x13": "save", "T": "test", "t": "test", "D": "revert", "R": "restore",
@@ -1622,7 +1654,8 @@ class Settings:
         if it[0] == "btn":
             {"save": self.save, "test": self.start_test, "revert": self.revert, "restore": self.restore,
              "voice_dl": self.voice_dl, "voice_test": self.voice_test, "test_alarm": self.test_alarm,
-             "credits": self.app.open_credits}[it[1]]()
+             "credits": self.app.open_credits, "music_now": self.music_now, "music_next": self.music_next,
+             "music_open": self.music_open}[it[1]]()
             return
         if it[0] == "src":
             key = f"src:{it[1]}:on"
@@ -1785,6 +1818,9 @@ class Settings:
                 app.open_live()
             elif "live_volume" in changed:
                 live.set_volume(live.volume_setting())
+        music = getattr(app, "music", None)
+        if music is not None and changed & MUSIC_KEYS:
+            music.reconfigure()                   # the volume at once, the rest from the next track
         watch_msg = ""
         if "background_watch" in changed and store.persist_enabled:
             from . import watch
@@ -1841,6 +1877,27 @@ class Settings:
             self.say(f"Downloading {name}…", "accent")
         else:
             self.say(f"Couldn't start the download: {(sp.download or ('', 0, 0, 'busy'))[3]}", "bad")
+
+    def music_now(self):
+        self.app.music_key()
+        self.say(self.app.flash_msg, "good")
+
+    def music_next(self):
+        if getattr(self.app, "music", None) is None or not self.app.music.want:
+            self.say(f"The music isn't playing: Play or stop (or {MU.KEY}) starts it.", "dim")
+            return
+        self.app.music.next()
+        self.say("Next track…", "good")
+
+    def music_open(self):
+        where = MU.make_folder(self.app.cfg)
+        if not os.path.isdir(where):
+            self.say(f"Your music folder isn't there: {pretty_path(where)} (Music folder).", "bad")
+        elif osdeps.open_folder(where):
+            self.say(f"Opened {pretty_path(where)}: put MP3 files there, and skydrop plays them (Tracks: mine).",
+                     "good")
+        else:
+            self.say(f"No file manager to open it with: your music folder is {pretty_path(where)}.", "warn")
 
     def voice_test(self):
         sp = self.app.speech
@@ -2255,6 +2312,16 @@ class Settings:
             elif done:
                 S_.append(ui.kv("Download", f"{name} ready", sw, 9, "good"))
         S_.append([])
+        mu = getattr(app, "music", None)
+        if mu is not None:
+            S_.append(ui.section("Music", sw))
+            S_ += labeled_wrap("Playing", mu.describe(), sw, lw=9,
+                               style="value" if mu.state == "playing" else "bad" if mu.state in ("needs", "error")
+                               else "dim", indent=2)
+            name, _exe, _note = mu.player_info()
+            S_.append(ui.kv("Player", MU.NAMES.get(name, "none found"), sw, 9, "value" if name else "bad"))
+            S_ += labeled_wrap("Folder", pretty_path(MU.folder(cfg)), sw, lw=9, style="value", indent=2)
+            S_.append([])
         S_.append(ui.section("Status", sw))
         loc = store.get("loc") or {}
         pts = store.get("nws_points") or {}

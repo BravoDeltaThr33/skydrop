@@ -170,6 +170,12 @@ DEFAULTS = {
     "live_mpv_path": "",           # mpv, yt-dlp and ffmpeg, where they aren't found on their own
     "live_ytdlp_path": "",
     "live_ffmpeg_path": "",
+    "music_play": "local8s",       # background music (~): off | local8s (in Local on the 8s) | always
+    "music_volume": 60,            # 0 to 100
+    "music_tracks": "mine",        # mine (your folder's; skydrop's while it's empty) | all | skydrop
+    "music_shuffle": "on",
+    "music_folder": "",            # your music: empty is the music folder beside config.json
+    "music_player": "auto",        # auto | mpv | windows | afplay | mpg123 | ffplay | pw-play | paplay
     "gps": "off",                  # off | gpsd | serial | windows
     "gps_host": "localhost:2947",  # gpsd's address
     "gps_device": "",              # a serial GPS: /dev/ttyUSB0, /dev/tty.usbserial..., COM3
