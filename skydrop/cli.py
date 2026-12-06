@@ -539,6 +539,77 @@ def run_window(args, cfg, store):
     return window.run(cfg, store, start_screen(args), args.units, args.local8s)
 
 
+PROGRAMS_HELP = "How to install them: the README, Install > Programs skydrop uses"
+
+
+def _module_here(name):
+    """Can Python import this module here (without importing it)?"""
+    import importlib.util
+    try:
+        return importlib.util.find_spec(name) is not None
+    except (ImportError, ValueError):       # the package itself isn't here
+        return False
+
+
+def program_lines(cfg, system=None, find=None, choose=None, sound=None, module=None, venv=None,
+                  app=None):
+    """skydrop --check: for each feature, the programs it uses beyond Python and Pillow that it
+    found here, and the command that installs what it lacks (from skydrop/programs.py, which the
+    README's table follows). The voice has its own line; skydrop --probe tells about pictures."""
+    from . import live, music, programs, speech
+    system = system or programs.here()
+    find = find or live.find_program
+    choose = choose or music.choose
+    sound = sound or speech.find_player
+    module = module or _module_here
+    venv = (sys.prefix != getattr(sys, "base_prefix", sys.prefix)) if venv is None else venv
+    app = frozen() if app is None else app
+    lines, short = [], []
+
+    def needs(names):
+        short.extend(names)
+        how = [(n, programs.install_command(n, system)) for n in names]
+        return "; ".join(f"{n}: {cmd}" if cmd else n for n, cmd in how)
+
+    player = sound(cfg.get("audio_player") or "auto")
+    if not player:
+        player = ("needs " + needs(["aplay"]) if system == "linux" else
+                  "none answered (try Settings > Voice and sound > Audio player: auto)")
+    lines.append("Sound (the voice, the alarm): " + player)
+    name, _exe, note = choose(cfg)
+    if name:
+        lines.append(f"Music (~): {music.NAMES.get(name, name)}" + (f" ({note})" if note else ""))
+    else:
+        lines.append("Music (~): no player; needs " + needs(["mpv"]))
+    if system == "linux":
+        pops = "notify-send" if find("notify-send") else "needs " + needs(["notify-send"])
+        lines.append("Desktop pop-ups: " + pops)
+    else:
+        lines.append("Desktop pop-ups: " + ("osascript" if system == "macos" else "PowerShell") + ", built in")
+    have = {"yt-dlp": find("yt-dlp", cfg.get("live_ytdlp_path")), "deno": find("deno"),
+            "mpv": find("mpv", cfg.get("live_mpv_path")), "ffmpeg": find("ffmpeg", cfg.get("live_ffmpeg_path"))}
+    lack = [n for n in ("yt-dlp", "deno") if not have[n]] + ([] if have["mpv"] or have["ffmpeg"] else ["mpv"])
+    found = ", ".join(n for n in have if have[n])
+    text = "Live stream (&): " + (found or "none of its programs")
+    lines.append(text + ("; needs " + needs(lack) if lack else ""))
+    if not app:
+        lack = [n for n, mod in (("tkinter", "tkinter"), ("ImageTk", "PIL._imagingtk")) if not module(mod)]
+        if lack and system == "windows":
+            text = "needs " + needs(lack).replace("; ", " and ") + " (skydrop.exe, the app, has them)"
+        else:
+            text = "needs " + needs(lack) if lack else "tkinter, ImageTk"
+        lines.append("skydrop --window: " + text)
+        if module("numpy"):
+            lines.append("Future radar: numpy (it decodes about five times faster)")
+        else:
+            short.append("numpy")
+            how = "run skydrop's installer again" if venv else programs.install_command("numpy", system)
+            lines.append(f"Future radar: no numpy, so it decodes about five times slower; to add it: {how}")
+    if short:
+        lines.append(PROGRAMS_HELP)
+    return lines
+
+
 def main(argv=None):
     if frozen() and (sys.stdout is None or sys.stderr is None):
         sys.stdout = sys.stdout or Console(0)
@@ -552,7 +623,7 @@ def main(argv=None):
     modes.add_argument("--history", dest="once", action="store_const", const="stations", help=argparse.SUPPRESS)
     modes.add_argument("--json", action="store_true", help="print the merged data as JSON")
     modes.add_argument("--raw", action="store_true", help="print the raw API responses as JSON")
-    modes.add_argument("--check", action="store_true", help="test every enabled data source and exit")
+    modes.add_argument("--check", action="store_true", help="test every enabled data source, say what each feature found here, and exit")
     modes.add_argument("--live", action="store_true",
                        help="whether the live stream (& in the app: Ryan Hall, Y'all unless Settings names another "
                             "channel) is on the air now, and what plays it here; then exit")
@@ -671,18 +742,23 @@ def main(argv=None):
         return get_voice(cfg, args.get_voice or None)
 
     if args.check:
+        def programs_here():      # what each feature found, even without a location
+            from .speech import Speaker
+            print(f"info  Voice: {Speaker(cfg).describe()}")
+            print(f"info  Pillow (pixel graphics): {'yes' if gfx.HAVE_PIL else 'no - radar and icons fall back to text'}")
+            for line in program_lines(cfg):
+                print_safely(f"info  {line}")
         loc = store._location(dict(cfg))
         if not loc:
             print(store.err("loc"))
+            programs_here()
             return 1
         print(f"Location: {loc['lat']:.4f}, {loc['lon']:.4f} ({loc['how']})")
         bad = 0
         for name, ok, msg in check_connections(cfg, loc["lat"], loc["lon"], store.usage):
             bad += 1 if ok is False else 0
             print(f"{'ok  ' if ok else 'off ' if ok is None else 'FAIL'}  {name}: {msg}")
-        from .speech import Speaker
-        print(f"info  Voice: {Speaker(cfg).describe()}")
-        print(f"info  Pillow (pixel graphics): {'yes' if gfx.HAVE_PIL else 'no - radar and icons fall back to text'}")
+        programs_here()
         return 1 if bad else 0
 
     if args.live:

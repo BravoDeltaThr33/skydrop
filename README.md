@@ -179,15 +179,16 @@ look, use the app.
 ### Programs skydrop uses
 
 skydrop needs only Python and Pillow, which every download brings or installs.
-These programs make each feature work; the installers add Piper and numpy, and
-skydrop says what's missing where a feature needs it (`skydrop --live` for the
-live stream).
+These programs make each feature work; the installers add Piper and numpy.
+`skydrop --check` says what each feature found and the command that installs
+what it lacks (`skydrop --live` and `skydrop --music` say more).
 
 | For | Debian, Ubuntu, Mint (`sudo apt install`) | macOS (`brew install`) | Windows (`winget install`) |
 |---|---|---|---|
 | Pictures | kitty (`kitty`), or Ghostty (`ghostty`, Ubuntu 26.04 and later) | kitty or Ghostty (`--cask kitty`, `--cask ghostty`) | the app, or Windows Terminal 1.22+ (`Microsoft.WindowsTerminal`) |
 | Read aloud | Piper (the installer archive adds it); else espeak-ng (`espeak-ng`), pico2wave (`libttspico-utils`), festival's text2wave (`festival`) or spd-say (`speech-dispatcher`) | Piper (the installer); else `say`, built in, or espeak-ng (`espeak-ng`) | Piper (the installer); else Windows' voices, built in |
 | Sound | pw-play (`pipewire-bin`), paplay (`pulseaudio-utils`), aplay (`alsa-utils`) or ffplay (`ffmpeg`) | afplay, built in, or ffplay (`ffmpeg`) | winsound, built in, or ffplay (`Gyan.FFmpeg`) |
+| [Music](#music) | mpv (`mpv`), mpg123 (`mpg123`) or ffplay (`ffmpeg`); pw-play or paplay where libsndfile is 1.1 or later (Ubuntu 24.04, Debian 12) | afplay, built in, or mpv (`mpv`), ffplay (`ffmpeg`) or mpg123 (`mpg123`) | Windows' own player, built in, or mpv (`shinchiro.mpv`) or ffplay (`Gyan.FFmpeg`) |
 | Desktop pop-ups | notify-send (`libnotify-bin`) | osascript, built in | PowerShell, built in |
 | [Live stream](#live-stream) | yt-dlp and deno (their own downloads, below), mpv 0.36+ (`mpv`) or ffmpeg (`ffmpeg`); xdotool (`xdotool`) places mpv's own window | yt-dlp, deno, mpv or ffmpeg (`yt-dlp`, `deno`, `mpv`, `ffmpeg`) | yt-dlp (`yt-dlp.yt-dlp`), deno (`DenoLand.Deno`), mpv (`shinchiro.mpv`) or ffmpeg (`Gyan.FFmpeg`) |
 | GPS | gpsd (`gpsd`) | gpsd (`gpsd`) | Windows location, built in |
@@ -482,7 +483,8 @@ them.
 
 Windows' own player plays it on Windows. Elsewhere mpv does where it's
 installed, else afplay on a Mac, or on Linux mpg123, ffplay, or PipeWire's or
-PulseAudio's player where it reads MP3s (`sudo apt install mpv` if none does).
+PulseAudio's player where it reads MP3s (`sudo apt install mpv` if none does;
+see [Programs skydrop uses](#programs-skydrop-uses)).
 Other formats (OGG, FLAC, M4A) play where the player can. The music pauses
 for an alarm and for the live stream, and with mpv or Windows' own player it
 goes quieter while skydrop reads aloud. Settings > Music sets when it plays (in
@@ -824,7 +826,7 @@ skydrop --test-alarm       play the tornado alarm as it will sound
 skydrop --watch            watch for tornado warnings without a window (Settings starts this for you)
 skydrop --watch-stop       stop the background watch
 skydrop --get-voice NAME   download a Piper voice and use it
-skydrop --check            test every data source
+skydrop --check            test every data source, and say what each feature found here
 skydrop --live             whether the live stream's channel is on the air, and what plays it here
 skydrop --music            when the music plays, the player found here, your music folder and its tracks
 skydrop --probe            show which terminal this is and what it supports

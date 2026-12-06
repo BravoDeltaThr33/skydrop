@@ -75,11 +75,12 @@ def player_help():
 
 
 def install_hint():
+    from .programs import install_command
     if osdeps.WINDOWS:
-        return "Windows' own player didn't answer; install mpv (winget install mpv) and pick it."
+        return f"Windows' own player didn't answer; install mpv ({install_command('mpv', 'windows')}) and pick it."
     if osdeps.MACOS:
-        return "afplay is missing; install mpv (brew install mpv)."
-    return "install mpv or mpg123 (sudo apt install mpv)."
+        return f"afplay is missing; install mpv ({install_command('mpv', 'macos')})."
+    return f"install mpv or mpg123 ({install_command('mpv', 'linux')})."
 
 
 # -- settings -------------------------------------------------------------------------------------

@@ -25,6 +25,11 @@ Background music, as the old Local on the 8s had, and a folder for your own.
 * The credits (`?` then `c`, `skydrop --credits`, CREDITS.md) name the tracks
   and their composers, `skydrop --licenses` prints their CC0 dedication, and
   the .deb's copyright file lists them.
+* `skydrop --check` now also says what each feature found here (the sound
+  player, the music's, desktop pop-ups, the live stream's programs, the
+  window's and numpy) and the command that installs what it lacks; the
+  installers' last words point to it, and to your music folder. The README's
+  *Programs skydrop uses* has a row for the music.
 * On a Mac, the installer and the uninstaller now show the folders in your
   home folder as `~/...`, not `\~/...`.
 

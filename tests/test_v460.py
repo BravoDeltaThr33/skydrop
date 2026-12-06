@@ -1157,6 +1157,141 @@ class TestCommandLine(unittest.TestCase):
         self.assertEqual(raw.getvalue().decode("ascii").strip(), "? Blue Rain - Alex ... done")
 
 
+# ---------------------------------------------------------------------------- programs for every feature
+def install_part():
+    readme = read("README.md")
+    start = readme.index("### Programs skydrop uses")
+    return readme[start:re.compile(r"\n#{2,3} ").search(readme, start + 10).start()]
+
+
+def nothing_here(system, **kw):
+    """skydrop --check's program lines on a system where none of the programs is found."""
+    args = dict(system=system, find=lambda name, configured="": None, choose=lambda cfg: (None, None, "x"),
+                sound=lambda pref: None, module=lambda name: False, venv=False, app=False)
+    args.update(kw)
+    return cli.program_lines(cfg_with(), **args)
+
+
+class TestProgramsForEveryFeature(unittest.TestCase):
+    """2026-12-06: the install instructions name every program a feature needs. The music's
+    players are in skydrop/programs.py and the README's table, skydrop --check says what each
+    feature found and how to install the rest, and the installers point to it."""
+
+    def test_every_music_player_is_listed(self):
+        from skydrop import programs as PR
+        music = {p.name for p in PR.PROGRAMS if p.feature == "Music"}
+        want = {"Windows' own player" if name == "windows" else name for name in MU.BACKENDS}
+        self.assertEqual(music, want)
+        self.assertEqual(PR.FEATURES.index("Music"), PR.FEATURES.index("Sound") + 1)
+        for p in PR.PROGRAMS:          # the same program installs the same way for every feature
+            twin = next(q for q in PR.PROGRAMS if q.name == p.name)
+            self.assertEqual((p.linux, p.macos, p.windows), (twin.linux, twin.macos, twin.windows), p.name)
+
+    def test_install_commands(self):
+        from skydrop import programs as PR
+        for name, system, cmd in (("mpv", "windows", "winget install shinchiro.mpv"),
+                                  ("mpg123", "linux", "sudo apt install mpg123"),
+                                  ("mpg123", "macos", "brew install mpg123"),
+                                  ("mpg123", "windows", ""),
+                                  ("kitty", "macos", "brew install --cask kitty"),
+                                  ("afplay", "macos", ""),
+                                  ("espeak", "linux", "sudo apt install espeak-ng"),
+                                  ("piper", "linux", "run skydrop's installer again"),
+                                  ("deno", "linux", "curl -fsSL https://deno.land/install.sh | sh"),
+                                  ("nothing-like-it", "linux", "")):
+            self.assertEqual(PR.install_command(name, system), cmd, (name, system))
+        block = install_part()
+        for how in PR.packages("linux"):
+            if how[0] == "web":                        # the same commands as the README's block
+                self.assertIn(PR.web_command(how[1]) + "\n", block)
+        self.assertIn(PR.here(), ("linux", "macos", "windows"))
+
+    def test_the_readme_has_a_music_row(self):
+        part = install_part()
+        row = next(line for line in part.splitlines() if line.startswith("| [Music](#music) |"))
+        for words in ("mpg123 (`mpg123`)", "libsndfile is 1.1 or later", "afplay, built in",
+                      "Windows' own player, built in", "mpv (`shinchiro.mpv`)"):
+            self.assertIn(words, row)
+        self.assertIn("`skydrop --check` says what each feature found", flat(part))
+        readme = read("README.md")
+        music = readme[readme.index("## Music"):]
+        self.assertIn("(#programs-skydrop-uses)", music[:music.index("\n## ", 5)])
+        self.assertIn("skydrop --check            test every data source, and say what each feature found here",
+                      readme)
+
+    def test_check_when_everything_is_here(self):
+        lines = cli.program_lines(cfg_with(), system="linux", find=lambda name, configured="": "/usr/bin/" + name,
+                                  choose=lambda cfg: ("mpv", "/usr/bin/mpv", ""), sound=lambda pref: "pw-play",
+                                  module=lambda name: True, venv=True, app=False)
+        self.assertEqual(lines, ["Sound (the voice, the alarm): pw-play", "Music (~): mpv",
+                                 "Desktop pop-ups: notify-send", "Live stream (&): yt-dlp, deno, mpv, ffmpeg",
+                                 "skydrop --window: tkinter, ImageTk",
+                                 "Future radar: numpy (it decodes about five times faster)"])
+
+    def test_check_when_nothing_is_here(self):
+        linux = "\n".join(nothing_here("linux"))
+        for words in ("Sound (the voice, the alarm): needs aplay: sudo apt install alsa-utils",
+                      "Music (~): no player; needs mpv: sudo apt install mpv",
+                      "Desktop pop-ups: needs notify-send: sudo apt install libnotify-bin",
+                      "deno: curl -fsSL https://deno.land/install.sh | sh; mpv: sudo apt install mpv",
+                      "ImageTk: sudo apt install python3-pil.imagetk",
+                      "to add it: sudo apt install python3-numpy"):
+            self.assertIn(words, linux)
+        self.assertEqual(linux.splitlines()[-1], cli.PROGRAMS_HELP)
+        self.assertIn("to add it: run skydrop's installer again", "\n".join(nothing_here("linux", venv=True)))
+        mac = "\n".join(nothing_here("macos"))
+        for words in ("needs mpv: brew install mpv", "Desktop pop-ups: osascript, built in",
+                      "needs yt-dlp: brew install yt-dlp; deno: brew install deno", "tkinter: brew install python-tk"):
+            self.assertIn(words, mac)
+        win = "\n".join(nothing_here("windows"))
+        for words in ("needs mpv: winget install shinchiro.mpv", "Desktop pop-ups: PowerShell, built in",
+                      "needs tkinter and ImageTk (skydrop.exe, the app, has them)",
+                      "Sound (the voice, the alarm): none answered"):
+            self.assertIn(words, win)
+        app = "\n".join(nothing_here("windows", app=True))
+        self.assertNotIn("--window", app)
+        self.assertNotIn("numpy", app)
+
+    def test_live_stream_needs_one_player(self):
+        found = {"yt-dlp", "deno", "ffmpeg"}
+        lines = nothing_here("linux", find=lambda name, configured="": name if name in found else None)
+        self.assertIn("Live stream (&): yt-dlp, deno, ffmpeg", lines)
+        note = "mpv isn't here, so ffplay plays"
+        lines = nothing_here("linux", choose=lambda cfg: ("ffplay", "/usr/bin/ffplay", note))
+        self.assertIn("Music (~): ffplay (mpv isn't here, so ffplay plays)", lines)
+
+    def test_check_says_it_without_a_location_too(self):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), \
+                mock.patch.object(cli.DataStore, "_location", lambda self, cfg: None), \
+                mock.patch.object(cli, "program_lines", lambda cfg: ["Music (~): mpv"]):
+            self.assertEqual(cli.main(["--check"]), 1)
+        self.assertIn("info  Music (~): mpv", out.getvalue())
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), mock.patch.dict(os.environ, {"COLUMNS": "200"}), \
+                self.assertRaises(SystemExit):
+            cli.main(["--help"])
+        self.assertIn("say what each feature found here", flat(out.getvalue()))
+
+    def test_the_music_hint_uses_the_list(self):
+        with mock.patch.object(osdeps, "WINDOWS", True), mock.patch.object(osdeps, "MACOS", False):
+            self.assertIn("winget install shinchiro.mpv", MU.install_hint())
+
+    def test_the_installers_point_to_it(self):
+        sh = read("install.sh")
+        self.assertIn("""'  Music:      press %s~%s on any screen; your own MP3s go in %s\\n' "$B" "$N" """
+                      """"$(tilde "$CONF_DIR")/music\"""", sh)
+        self.assertIn("%sskydrop --check%s says what each feature found here", sh)
+        self.assertIn('under "Programs skydrop uses"', sh)
+        with open(os.path.join(ROOT, "install.ps1"), "rb") as fh:
+            ps1 = fh.read()
+        self.assertEqual(ps1.count(b"\n"), ps1.count(b"\r\n"))
+        ps1.decode("ascii")
+        self.assertIn(b"your own MP3s go in $(Tilde $ConfDir)\\music", ps1)
+        self.assertIn(b"skydrop --check says what each feature found here", ps1)
+        self.assertIn(b'under ""Programs skydrop uses"""', ps1)
+
+
 # ---------------------------------------------------------------------------- the release files
 class TestArchives(unittest.TestCase):
     def test_gzip_with_stored_parts(self):

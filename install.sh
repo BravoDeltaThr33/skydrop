@@ -63,7 +63,7 @@ ok()   { printf '  %s✓%s %s\n' "$G" "$N" "$*"; }
 note() { printf '  %s•%s %s\n' "$C" "$N" "$*"; }
 warn() { printf '  %s!%s %s\n' "$R" "$N" "$*"; }
 die()  { printf '\n%sskydrop install stopped:%s %s\n' "$R" "$N" "$*" >&2; exit 1; }
-tilde() { case "$1" in "$HOME"/*) printf '~%s' "${1#"$HOME"}" ;; *) printf '%s' "$1" ;; esac; }  # (macOS's bash 3.2 keeps the backslash in a ${var/...} replacement of an escaped ~)
+tilde() { case "$1" in "$HOME"/*) printf '~%s' "${1#"$HOME"}" ;; *) printf '%s' "$1" ;; esac; }  # (macOS's bash 3.2 keeps an escaped ~'s backslash in a ${var/...} replacement)
 ask() {  # ask "question?" -> success for yes (the default)
   [ "$ASSUME_YES" = 1 ] && return 0
   [ -t 0 ] || return 0
@@ -372,5 +372,8 @@ printf '  Settings:   key %s0%s; %sEnter%s opens a section, %s/%s finds a settin
 printf '  Radar:      key %s4%s: one NEXRAD site at full resolution; press %si%s there for the guide card\n' "$B" "$N" "$B" "$N"
 printf '  Alarm:      a new Tornado Warning for your ZIP code sounds the NOAA alarm; test it with %sskydrop --test-alarm%s\n' "$B" "$N"
 printf '  Read aloud: press %ss%s on any forecast screen      TV mode: press %sL%s for Local on the 8s\n' "$B" "$N" "$B" "$N"
+printf '  Music:      press %s~%s on any screen; your own MP3s go in %s\n' "$B" "$N" "$(tilde "$CONF_DIR")/music"
+printf '  Programs:   %sskydrop --check%s says what each feature found here (sound, music, live stream...) and\n' "$B" "$N"
+printf '              how to install the rest; the README has them all, under "Programs skydrop uses"\n'
 printf '  Help:       press %s?%s inside the app, or see %s\n' "$B" "$N" "$(tilde "$DATA")/README.md"
 printf '  Uninstall:  %s\n\n' "$(tilde "$DATA")/uninstall.sh"

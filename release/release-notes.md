@@ -32,6 +32,8 @@ install instructions under *Programs skydrop uses*.
   or Windows' own player goes quieter while skydrop reads aloud. Windows plays
   it with its own player; mpv, afplay, mpg123, ffplay, PipeWire or PulseAudio
   play it elsewhere, and `skydrop --music` says which one it found.
+  `skydrop --check` now says what each feature found and how to install
+  the rest.
 * **4.5.0, the credits**: everyone whose data, maps, fonts, code, voices and
   programs skydrop uses, with the credit each asks for and the terms it comes
   under, on a card over any screen (`?` then `c`, or Settings > About), from
