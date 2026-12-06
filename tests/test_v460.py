@@ -1299,7 +1299,7 @@ class TestUninstall(unittest.TestCase):
             sh = read(name)
             self.assertNotIn("/\\~}", sh, name)
             self.assertIn("""tilde() { case "$1" in "$HOME"/*) printf '~%s' "${1#"$HOME"}" ;;""", sh, name)
-        if shutil.which("bash"):
+        if not osdeps.WINDOWS and shutil.which("bash"):      # Windows' bash.exe is WSL's, if any
             fn = read("uninstall.sh").split("\n")
             line = next(ln for ln in fn if ln.startswith("tilde() {"))
             run = subprocess.run(["bash", "-c", line + '; tilde "$HOME/.config/skydrop"; echo; tilde /etc/x'],
