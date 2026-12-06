@@ -60,14 +60,16 @@ def plain(line):
     return "".join(t for t, _ in line)
 
 
-def wrap(text, width, style="text", indent=2):
+def wrap(text, width, style="text", indent=2, hyphens=True):
+    """Styled lines of text wrapped to width (hyphens=False: never at a hyphen, so file names
+    stay whole)."""
     out = []
     if not text:
         return out
     paras = re.split(r"\n\s*\n", safe_text(str(text)).strip())
     for i, para in enumerate(paras):
         flat = " ".join(para.split())
-        for piece in textwrap.wrap(flat, max(10, width - indent - 1)) or [""]:
+        for piece in textwrap.wrap(flat, max(10, width - indent - 1), break_on_hyphens=hyphens) or [""]:
             out.append([(" " * indent + piece, style)])
         if i < len(paras) - 1:
             out.append([])

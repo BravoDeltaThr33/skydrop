@@ -33,7 +33,7 @@ import time
 import zipfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-DOCS = ("README.md", "LICENSE", "CHANGELOG.md")
+DOCS = ("README.md", "LICENSE", "CHANGELOG.md", "CREDITS.md")
 UNIX_SCRIPTS = ("install.sh", "uninstall.sh")
 WINDOWS_SCRIPTS = ("install.cmd", "install.ps1", "uninstall.cmd", "uninstall.ps1")
 
@@ -212,13 +212,53 @@ Categories=Utility;
 Keywords=weather;forecast;radar;terminal;
 """
 
+# the .deb's copyright file (Debian's machine-readable format): skydrop's own license, and the
+# fonts and code from others it carries (its DejaVu fonts come from fonts-dejavu-core)
 COPYRIGHT = """Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
 Upstream-Name: skydrop
+Source: https://github.com/BravoDeltaThr33/skydrop
+Comment: Everyone skydrop credits, and the terms of the data, maps and voices it
+ uses: /usr/share/doc/skydrop/CREDITS.md.gz (skydrop --credits prints it).
 
 Files: *
+Copyright: 2026 BravoDeltaThr33
 License: MIT
-{license}
+
+Files: skydrop/fonts/JetBrainsMono-Regular.ttf skydrop/fonts/JetBrainsMono-Bold.ttf
+Copyright: 2020 The JetBrains Mono Project Authors (https://github.com/JetBrains/JetBrainsMono)
+License: OFL-1.1
+Comment: JetBrains Mono 2.304, unchanged.
+
+Files: skydrop/fonts/emoji-1f4a7.png
+Copyright: 2022 Google Inc.
+License: OFL-1.1
+Comment: The droplet emoji from Noto Color Emoji 2.047, unchanged.
+
+Files: skydrop/paint.py
+Copyright: 2026 BravoDeltaThr33
+ 2024 Mitchell Hashimoto, Ghostty contributors
+License: MIT
+Comment: The cell size and the box-drawing, block and braille characters follow
+ Ghostty's font code (https://github.com/ghostty-org/ghostty), rewritten in Python.
+
+License: MIT
+{mit}
+
+License: OFL-1.1
+{ofl}
 """
+
+
+def copyright_file():
+    """The .deb's copyright file, its license texts taken from LICENSE and skydrop/fonts."""
+    def field(text):                      # a field's lines: each indented, a blank one as " ."
+        return "\n".join(" " + (line.rstrip() if line.strip() else ".") for line in text.strip().splitlines())
+
+    mit = read(os.path.join(ROOT, "LICENSE")).decode("utf-8")
+    mit = mit[mit.index("Permission is hereby granted"):]            # the terms, without whose copyright
+    ofl = read(os.path.join(ROOT, "skydrop", "fonts", "OFL-JetBrainsMono.txt")).decode("utf-8")
+    ofl = ofl[ofl.index("SIL OPEN FONT LICENSE Version 1.1"):]
+    return COPYRIGHT.format(mit=field(mit), ofl=field(ofl))
 
 
 def icon_png(size=256):
@@ -250,11 +290,9 @@ def build_deb(out_dir, ver):
         files.append(put("usr/bin/skydrop", LAUNCHER.encode(), 0o755))
         files.append(put("usr/share/applications/skydrop.desktop", DESKTOP.encode()))
         files.append(put("usr/share/icons/hicolor/256x256/apps/skydrop.png", icon_png(256)))
-        with open(os.path.join(ROOT, "LICENSE"), encoding="utf-8") as fh:
-            lic = "\n".join(" " + (line if line.strip() else ".") for line in fh.read().strip().splitlines())
-        files.append(put("usr/share/doc/skydrop/copyright", COPYRIGHT.format(license=lic).encode()))
-        files.append(put("usr/share/doc/skydrop/README.md.gz",
-                         gzip.compress(read(os.path.join(ROOT, "README.md")), mtime=0)))
+        files.append(put("usr/share/doc/skydrop/copyright", copyright_file().encode()))
+        for doc in ("README.md", "CREDITS.md"):
+            files.append(put(f"usr/share/doc/skydrop/{doc}.gz", gzip.compress(read(os.path.join(ROOT, doc)), mtime=0)))
         size_kb = sum((os.path.getsize(f) + 1023) // 1024 for f in files)
         md5 = []
         for f in sorted(files):

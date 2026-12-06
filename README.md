@@ -82,12 +82,12 @@ comes with Windows 11 and is in the Microsoft Store for Windows 10. On a Mac,
 ## Install
 
 Download your system's file from the [release](release) folder (version
-4.4.0). Running an installer again upgrades skydrop and keeps your settings.
+4.5.0). Running an installer again upgrades skydrop and keeps your settings.
 
 ### Debian, Ubuntu and Mint: the .deb
 
 ```bash
-cd ~/Downloads && sudo apt install ./skydrop_4.4.0_all.deb && skydrop --version
+cd ~/Downloads && sudo apt install ./skydrop_4.5.0_all.deb && skydrop --version
 ```
 
 apt adds Pillow, the DejaVu fonts, espeak-ng, an audio player and desktop
@@ -98,7 +98,7 @@ voice. Upgrade with a newer .deb; remove with `sudo apt remove skydrop`.
 ### Any Linux: the installer archive
 
 ```bash
-cd ~/Downloads && tar xzf skydrop-4.4.0-linux.tar.gz && cd skydrop-4.4.0 && ./install.sh && skydrop --version
+cd ~/Downloads && tar xzf skydrop-4.5.0-linux.tar.gz && cd skydrop-4.5.0 && ./install.sh && skydrop --version
 ```
 
 It installs in your home folder (only optional system packages need root): a
@@ -118,11 +118,11 @@ your PATH wins.
 
 ### macOS
 
-Unzip `skydrop-4.4.0-macos.zip` (double-click it if your browser hasn't), then
+Unzip `skydrop-4.5.0-macos.zip` (double-click it if your browser hasn't), then
 in Terminal:
 
 ```bash
-cd ~/Downloads/skydrop-4.4.0-macos && bash install.sh && ~/.local/bin/skydrop --version
+cd ~/Downloads/skydrop-4.5.0-macos && bash install.sh && ~/.local/bin/skydrop --version
 ```
 
 It installs as on Linux, in `~/.local/share/skydrop`, with the command in
@@ -131,13 +131,13 @@ the backup voice and notifications use `afplay`, `say` and Notification Center.
 
 ### Windows: the app
 
-1. Download `skydrop-4.4.0-windows.exe` and put it anywhere: your Desktop,
+1. Download `skydrop-4.5.0-windows.exe` and put it anywhere: your Desktop,
    Documents or a folder of its own.
 2. Double-click it. The app isn't signed with a paid certificate, so
    SmartScreen may say it protected your PC (choose **More info**, then **Run
    anyway**), and some antivirus programs distrust any unsigned PyInstaller
    program (use the installer below instead). To check the file,
-   `certutil -hashfile skydrop-4.4.0-windows.exe SHA256` should print the
+   `certutil -hashfile skydrop-4.5.0-windows.exe SHA256` should print the
    number in `SHA256SUMS.txt`.
 
 It draws skydrop as Ghostty does on Linux (JetBrains Mono, every picture, the
@@ -147,12 +147,12 @@ temporary folder for a second or two (removed when it closes); the window
 reopens at the size and place you left it. Settings > Display sets its font
 (JetBrains Mono or DejaVu Sans Mono) and size; its keys are under [Keys](#keys).
 The one-shot flags work from a Command Prompt or PowerShell
-(`skydrop-4.4.0-windows.exe --now`), but the prompt comes back before the
+(`skydrop-4.5.0-windows.exe --now`), but the prompt comes back before the
 output.
 
 ### Windows: the installer (the terminal version)
 
-1. Download `skydrop-4.4.0-windows.zip`, right-click it and choose **Extract
+1. Download `skydrop-4.5.0-windows.zip`, right-click it and choose **Extract
    All**.
 2. Double-click **install.cmd** in the extracted folder. If SmartScreen stops
    it, choose **More info**, then **Run anyway** (it's a plain script you can
@@ -230,10 +230,11 @@ terminal adds a sidebar with radar, stations, almanac and more.
 
 Its sections (Location, Display, Tornado alarm, Warnings crawl, Radar, Maps,
 Scenarios, Station feed, Voice and sound, Live stream, OpenWeather, National
-Weather Service, Data sources)
+Weather Service, Data sources, About)
 start closed, each title counting its settings and unsaved changes; Radar's
 are in 15 groups that open the same way, and its lists (radars, layers,
-placefiles, markers, colors, keys) open as cards. *Save and refresh*, *Test
+placefiles, markers, colors, keys) open as cards. About shows the version and
+opens the [credits](CREDITS.md). *Save and refresh*, *Test
 connections* and *Discard changes* stay at the foot. Its keys are under
 [Keys](#keys).
 
@@ -692,7 +693,7 @@ Windows' own player on Windows.
 | z | switch to another ZIP code or place (it's saved; `skydrop --zip` tries one without saving) |
 | r, F5 | refresh now |
 | u | switch between °F and °C |
-| ? | help (↑ ↓ scroll it where it doesn't fit) |
+| ? | help (↑ ↓ scroll it where it doesn't fit); `c` there opens the credits |
 | Ctrl-L | redraw the screen |
 | Ctrl-Z | suspend skydrop; `fg` brings it back (Linux and macOS) |
 | q | quit |
@@ -739,22 +740,23 @@ key.
 | TDWR list (api.weather.gov) | the airport radars | U.S. Government, public domain |
 | NWS tgftp radar products | the latest storm tracks, hail, mesocyclone and TVS detections; backup for site radar | U.S. Government, public domain |
 | NOAA MRMS radar (opengeo.ncep.noaa.gov) | the national radar mosaic | U.S. Government, public domain |
-| Open-Meteo forecast | 16-day hourly and daily model forecasts, UV index | open source (AGPL-3.0), data CC BY 4.0 |
-| Open-Meteo air quality | US AQI and pollutants from CAMS | open source (AGPL-3.0), data CC BY 4.0 |
+| Open-Meteo forecast | 16-day hourly and daily model forecasts, UV index | open source (AGPL-3.0), data CC BY 4.0 ("Weather data by Open-Meteo.com"); the free API is non-commercial |
+| Open-Meteo air quality | US AQI and pollutants from CAMS | open source (AGPL-3.0), data CC BY 4.0, with modified Copernicus (CAMS) information; the free API is non-commercial |
 | Iowa Environmental Mesonet | live station networks, SPC/WPC outlooks for your point, storm reports, warning polygons and texts, storm attributes, the NWS office list, radar backup | Iowa State University open data, open-source code |
 | NOAA RCC ACIS | normals, records, month and year precipitation | NOAA Regional Climate Centers, public |
 | U.S. Census TIGERweb | radar map lines, city names, ZIP code outlines, county outlines for the warnings map | U.S. Government, public domain |
 | Zippopotam.us | ZIP code lookup without a key | open source (MIT), GeoNames data CC BY 4.0 |
-| RainViewer | radar backup outside the U.S. | free for personal use |
-| NASA GIBS | GOES infrared satellite layer | NASA open data |
+| RainViewer | radar backup outside the U.S. | free for personal and educational use ("Weather data by RainViewer", kept on the map) |
+| NASA GIBS | GOES infrared satellite layer | NASA open data, acknowledged as GIBS asks |
 | USGS The National Map | imagery and topo map backgrounds | U.S. Government, public domain |
-| OpenStreetMap tiles | street-map background (off unless you turn it on) | © OpenStreetMap contributors, ODbL |
-| Piper voices on Hugging Face | downloading voices | MIT code, per-voice licenses |
-| OpenWeather (optional, your own key) | extra current conditions, air quality and, with a One Call subscription, minute-by-minute rain | commercial service with a free tier |
+| OpenStreetMap tiles | street-map background (off unless you turn it on) | © OpenStreetMap contributors, ODbL; the credit stays on the map |
+| Piper voices on Hugging Face | downloading voices | each voice under its recordings' license, some non-commercial or research only |
+| OpenWeather (optional, your own key) | extra current conditions, air quality and, with a One Call subscription, minute-by-minute rain | commercial service with a free tier; data ODbL ("Weather data provided by OpenWeather") |
 
 Placefiles you add are fetched from the addresses you give. The live stream
 reaches YouTube only while its pop-up is open: the channel's live page, then
-the stream through yt-dlp and the player.
+the stream through yt-dlp and the player. [CREDITS.md](CREDITS.md) gives the
+credit each source asks for, and each voice's license.
 
 ## Command line
 
@@ -787,6 +789,7 @@ skydrop --crt [PHOSPHOR]   CRT mode for this run: on, off, color, green, amber o
 skydrop --units metric     units for this run
 skydrop --set KEY=VALUE    change a setting without opening the app
 skydrop --licenses         the licenses of skydrop and of the fonts and code it includes
+skydrop --credits          the credits: the data, maps, fonts, code, voices and programs it uses, and their terms
 skydrop --version          the version
 ```
 
@@ -797,7 +800,7 @@ skydrop --version          the version
 | `~/.config/skydrop/config.json` | your settings and keys (readable only by you); edit them on the Settings screen |
 | `~/.config/skydrop/palettes/` | your own radar color tables (optional) |
 | `~/.config/autostart/skydrop-watch.desktop` (Linux), `~/Library/LaunchAgents/skydrop.watch.plist` (macOS) | starts the background tornado watch when you log in (only with Watch when closed on) |
-| `~/.local/share/skydrop/` | the program, its private Python, voices, this README and `uninstall.sh` |
+| `~/.local/share/skydrop/` | the program, its private Python, voices, this README, the credits and `uninstall.sh` |
 | `~/.cache/skydrop/` | cached data, map tiles, radar scans, the future radar's hours, speech audio, `skydrop.log` and `watch.log` |
 | `~/.local/bin/skydrop` | the command |
 | `/usr/lib/skydrop/`, `/usr/bin/skydrop` | the program and the command, when installed from the .deb |
@@ -806,10 +809,10 @@ skydrop --version          the version
 |------|------|
 | `%APPDATA%\skydrop\config.json` | your settings and keys |
 | `%APPDATA%\skydrop\palettes\` | your own radar color tables (optional) |
-| `%LOCALAPPDATA%\skydrop\` | the program, its private Python, voices, this README and `uninstall.cmd` |
+| `%LOCALAPPDATA%\skydrop\` | the program, its private Python, voices, this README, the credits and `uninstall.cmd` |
 | `%LOCALAPPDATA%\skydrop\cache\` | cached data, radar scans, the future radar's hours, speech audio, `skydrop.log` and `watch.log` |
 | `%LOCALAPPDATA%\skydrop\bin\skydrop.cmd` | the command |
-| `skydrop-4.4.0-windows.exe`, wherever you put it | the Windows app; while it runs, it is unpacked in a temporary folder (`%TEMP%\_MEI` and some digits) |
+| `skydrop-4.5.0-windows.exe`, wherever you put it | the Windows app; while it runs, it is unpacked in a temporary folder (`%TEMP%\_MEI` and some digits) |
 | the Run key under `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion` | starts the background tornado watch when you log in (only with Watch when closed on) |
 
 ## Troubleshooting
@@ -882,13 +885,17 @@ your settings (`~/.config/skydrop`, or `%APPDATA%\skydrop`) unless you add
 
 ## Credits
 
-Weather data from the U.S. National Weather Service, NOAA, the Iowa
-Environmental Mesonet, Open-Meteo, NASA, the U.S. Census Bureau, USGS,
-RainViewer, OpenStreetMap contributors and GeoNames, and OpenWeather with your
-own key. The color tables and placefiles follow the GRLevelX formats by Gibson
-Ridge Software. Voices by the Piper project (Open Home Foundation). skydrop's
-window works out its cell and draws box lines, blocks and braille the way
-Ghostty does (MIT License, Mitchell Hashimoto and Ghostty contributors), in
+[CREDITS.md](CREDITS.md) names everyone whose data, maps, fonts, code, voices
+and programs skydrop uses, with the credit each asks for and its terms; the app
+shows it too (`?` then `c`, or Settings > About), and `skydrop --credits`
+prints it. In short: weather data from the U.S. National Weather Service, NOAA,
+the Iowa Environmental Mesonet of Iowa State University, Open-Meteo.com (CC BY
+4.0), NASA, the U.S. Census Bureau, USGS, RainViewer, © OpenStreetMap
+contributors and GeoNames, and OpenWeather with your own key. The color tables
+and placefiles follow the GRLevelX formats by Gibson Ridge Software. Voices by
+the Piper project (Open Home Foundation), each under its recordings' license.
+skydrop's window works out its cell and draws box lines, blocks and braille the
+way Ghostty does (MIT License, Mitchell Hashimoto and Ghostty contributors), in
 JetBrains Mono (SIL Open Font License 1.1) or DejaVu Sans Mono, with the 💧 from
 Noto Color Emoji (SIL Open Font License 1.1); the licenses are in
 `skydrop/fonts`.

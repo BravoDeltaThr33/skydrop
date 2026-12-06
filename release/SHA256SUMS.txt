@@ -1,6 +1,4 @@
-a5e54fb11d2214bb4b26cf3a6f74923a1f6b878f40e6f4edef27b6f554d3196a  skydrop-4.4.0-linux.tar.gz
-cfed60b810dadb5058a34bb7f92820de3bfdce008a2bc708317175a7ae7d458d  skydrop_4.4.0_all.deb
-6ab4af27ce3e8a812f39bbb5d390e1eda773a2e75330e3946c1ce0bd5e2ccc56  skydrop-4.4.0-macos.zip
-37f82a1e577a603d08c8fd3340e2ff76e7bd33f045f6c6ed899a74b5d362fafb  skydrop-4.4.0-windows.zip
-6f9c6a8cbe7d09ab4d69053d24724015eef24211ebbd1dc62a76177a86fa463c  skydrop-4.4.0-windows.exe
-c1d8f9d2730caab21da847047d0d4f7b6ceaf43fbbc629393475704ecfbb17b0  skydrop-4.4.0-screenshots.zip
+d6bd4e9372dbf188787130111c3ce80e240189ac7fbfacfa929eb93d62a4990a  skydrop-4.5.0-linux.tar.gz
+800f1350617492d6daae4b772f5db103fbcc5d419615a329e6a16494df8c3388  skydrop_4.5.0_all.deb
+fd8a59a02aa8fa44bb523e58b7b641215102ab8c86c776c19d7aadbfef11b76e  skydrop-4.5.0-macos.zip
+cf7190d48a7c120b80f802eb251fd3528a1df00ac488b5e92fe905d8538c8ccc  skydrop-4.5.0-windows.zip

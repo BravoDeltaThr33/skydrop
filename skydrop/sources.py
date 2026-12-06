@@ -25,13 +25,16 @@ SOURCES = [
            "none", "NOAA Open Data Dissemination, public domain", True, "forecast"),
     Source("owm", "OpenWeather", "https://api.openweathermap.org",
            "One Call 4.0/3.0, current conditions, 3-hour forecast, air pollution, geocoding",
-           "API key", "commercial service with a free tier", True, "forecast"),
+           "API key", "commercial service with a free tier; data ODbL, credited as \"Weather data provided by "
+           "OpenWeather\"", True, "forecast"),
     Source("openmeteo", "Open-Meteo forecast", "https://api.open-meteo.com",
            "16-day hourly and daily model forecasts, UV index, works anywhere",
-           "none", "open source (AGPL-3.0); data CC BY 4.0", True, "forecast"),
+           "none", "open source (AGPL-3.0); data CC BY 4.0, credited as \"Weather data by Open-Meteo.com\"; the "
+           "free API is for non-commercial use", True, "forecast"),
     Source("openmeteo_aq", "Open-Meteo air quality", "https://air-quality-api.open-meteo.com",
            "US AQI and pollutant forecast from CAMS, used when OpenWeather isn't available",
-           "none", "open source (AGPL-3.0); data CC BY 4.0", True, "air"),
+           "none", "open source (AGPL-3.0); data CC BY 4.0, with modified Copernicus Atmosphere Monitoring "
+           "Service information; the free API is for non-commercial use", True, "air"),
     Source("nexrad_aws", "NEXRAD Level 3 on NOAA Open Data (AWS)", "https://unidata-nexrad-level3.s3.amazonaws.com",
            "Single-site radar: reflectivity, velocity, dual-pol, echo tops, VIL and rainfall at every tilt, "
            "with history for loops",
@@ -68,19 +71,22 @@ SOURCES = [
            "none", "open source (MIT); GeoNames data CC BY 4.0", True, "geo"),
     Source("rainviewer", "RainViewer", "https://api.rainviewer.com",
            "Worldwide radar fallback (coarser, zoom 7 max)",
-           "none", "free for personal use", True, "radar"),
+           "none", "free for personal and educational use, credited as \"Weather data by RainViewer\"", True,
+           "radar"),
     Source("gibs", "NASA GIBS (GOES satellite)", "https://gibs.earthdata.nasa.gov",
            "Infrared satellite cloud layer for the radar map",
-           "none", "NASA open data", True, "radar"),
+           "none", "NASA open data; GIBS's acknowledgment is in the credits", True, "radar"),
     Source("usgs_basemap", "USGS The National Map", "https://basemap.nationalmap.gov",
            "Imagery and topo backgrounds for the radar map (when chosen in Settings)",
            "none", "U.S. Government work, public domain", True, "map"),
     Source("osm_tiles", "OpenStreetMap tiles", "https://tile.openstreetmap.org",
            "Street-map background for the radar map (light use only, per the OSM tile policy)",
-           "none", "© OpenStreetMap contributors, ODbL", False, "map"),
+           "none", "© OpenStreetMap contributors, ODbL (openstreetmap.org/copyright); the credit stays on the map",
+           False, "map"),
     Source("piper_voices", "Piper voices (Hugging Face)", "https://huggingface.co/rhasspy/piper-voices/resolve/main",
            "Downloads natural-sounding offline voices for read-aloud",
-           "none", "MIT code; per-voice dataset licenses", True, "voice"),
+           "none", "each voice under its recordings' license, some for non-commercial or research use only "
+           "(Settings > About > Credits lists them)", True, "voice"),
 ]
 
 SOURCE_BY_ID = {s.id: s for s in SOURCES}

@@ -292,6 +292,10 @@ def main():
         press("L")
         snap("local8s", "Local on the 8s (L)", 6.0)
         press("L")
+        press("?")
+        press("c")
+        snap("credits", "Credits (? then c): the data, maps, fonts, code and voices skydrop uses", 1.5)
+        press("c")
     if "demo" in groups:
         press("6")
         script.append((1.5, simulate_outbreak))

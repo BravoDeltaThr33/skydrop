@@ -19,7 +19,7 @@ param(
   [switch]$Yes
 )
 
-$Version = "4.4.0"
+$Version = "4.5.0"
 $ErrorActionPreference = "Continue"
 try { [Console]::OutputEncoding = [System.Text.Encoding]::UTF8 } catch {}
 
@@ -202,7 +202,7 @@ Move-Item $New $AppDir -Force
 if (-not (Test-Path (Join-Path $AppDir "run.py"))) { Die "couldn't move the program into place" }
 Remove-Item -Recurse -Force "$AppDir.old" -ErrorAction SilentlyContinue
 & $Py -m compileall -q (Join-Path $AppDir "skydrop") *> $null
-foreach ($f in @("README.md", "LICENSE", "uninstall.ps1", "uninstall.cmd")) {
+foreach ($f in @("README.md", "LICENSE", "CREDITS.md", "uninstall.ps1", "uninstall.cmd")) {
   $p = Join-Path $Src $f
   if (Test-Path $p) { Copy-Item -Force $p (Join-Path $Data $f) }
 }

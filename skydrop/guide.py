@@ -215,9 +215,10 @@ def guide_lines(width, ascii_only=False, keys=None, own_keys=False):
     return section_lines(sections, width, ascii_only)
 
 
-def section_lines(sections, width, ascii_only=False):
+def section_lines(sections, width, ascii_only=False, hyphens=True):
     """[(heading, [(term, text)])] as styled lines wrapped to width: each heading in capitals, each
-    term in a column with its text beside it (a long term on a line of its own)."""
+    term in a column with its text beside it (a long term on a line of its own). hyphens=False
+    never breaks a line at a hyphen."""
     out = []
     term_w = max(14, min(24, width // 4))
     for heading, rows in sections:
@@ -229,14 +230,14 @@ def section_lines(sections, width, ascii_only=False):
                 term = (term.replace("○", "o").replace("▲", "^").replace("△", "^").replace("◎", "O")
                         .replace("▼", "V").replace("•─•", "*-*"))
             if not term:
-                out += [[(ln[0][0], "panel")] for ln in wrap(text, width, "panel", 0)]
+                out += [[(ln[0][0], "panel")] for ln in wrap(text, width, "panel", 0, hyphens)]
                 continue
             if len(term) > term_w:
                 out.append([(term, "panellabel")])
-                for ln in wrap(text, width - 4, "panel", 0):
+                for ln in wrap(text, width - 4, "panel", 0, hyphens):
                     out.append([("    ", "panel")] + [(t, "panel") for t, _s in ln])
                 continue
-            lines = wrap(text, width - term_w - 1, "panel", 0)
+            lines = wrap(text, width - term_w - 1, "panel", 0, hyphens)
             for k, ln in enumerate(lines or [[("", "panel")]]):
                 head = (term if k == 0 else "").ljust(term_w)[:term_w]
                 out.append([(head + " ", "panellabel" if k == 0 else "panel")] + [(t, "panel") for t, _s in ln])

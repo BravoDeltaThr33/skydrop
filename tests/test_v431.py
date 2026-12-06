@@ -327,7 +327,7 @@ class TestHelpCard(unittest.TestCase):
         cv = Canvas()
         AP.App.draw_help(a, cv, 53, 193)
         self.assertEqual(a.help_page, 0)
-        self.assertIn("any key closes this", "\n".join(cv.rows.values()))
+        self.assertIn("any other key closes this", "\n".join(cv.rows.values()))     # 4.5.0: c, the credits
         a._on_event("j")
         self.assertFalse(a.help)
 
