@@ -86,6 +86,17 @@ def png_facts(path):
     return width, height, len(seen)
 
 
+CREDITS_WANT = ("Weather data by Open-Meteo.com", "OpenStreetMap contributors", "The FreeType Project",
+                "Independent JPEG Group", "RyanSpeech")
+
+
+def missing_credits(out):
+    """The credits --credits should print and didn't. It wraps its text, so a credit can run
+    over a line's end: lines are joined before looking."""
+    flat = " ".join(out.split())
+    return [want for want in CREDITS_WANT if want not in flat]
+
+
 def run(exe, args, env, timeout=120):
     try:
         done = subprocess.run([exe] + args, env=env, stdin=subprocess.DEVNULL, capture_output=True,
@@ -148,10 +159,8 @@ def problems(exe, version):
             found.append(f"--licenses didn't print {want!r}")
 
     rc, out, err = run(exe, ["--credits", "--width", "100"], env)
-    for want in ("Weather data by Open-Meteo.com", "OpenStreetMap contributors", "The FreeType Project",
-                 "Independent JPEG Group", "RyanSpeech"):
-        if want not in out:
-            found.append(f"--credits didn't print {want!r} (exit {rc}) {err.strip()[-300:]}")
+    for want in missing_credits(out):
+        found.append(f"--credits didn't print {want!r} (exit {rc}) {err.strip()[-300:]}")
 
     rc, out, err = run(exe, ["--watch-stop"], env)
     if rc != 0 or "background watch" not in out:

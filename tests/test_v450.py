@@ -101,6 +101,16 @@ class TestRelease(unittest.TestCase):
         self.assertIn('["--credits", "--width", "100"]', check)
         self.assertIn('"Tavmjong Bah"', check)
 
+    def test_the_windows_app_check_passes_the_real_credits(self):
+        # CI's first 4.5.0 run: "The FreeType Project" ran over a line's end at --width 100
+        import check_exe
+        for width in (60, 80, 100, 140):
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                cli.print_credits(width)
+            self.assertEqual(check_exe.missing_credits(out.getvalue()), [], width)
+        self.assertEqual(check_exe.missing_credits("Weather data by\nOpen-Meteo.com"), list(check_exe.CREDITS_WANT[1:]))
+
 
 # ---------------------------------------------------------------------------- what's credited
 class TestTheCredits(unittest.TestCase):
