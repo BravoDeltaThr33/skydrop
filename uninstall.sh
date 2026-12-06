@@ -33,6 +33,9 @@ if [ "$(id -u)" -eq 0 ]; then
 fi
 
 say() { printf '  %s\n' "$*"; }
+# a path under your home folder as ~/...: printed, never expanded (macOS's bash 3.2 keeps the
+# backslash of an escaped ~ in a ${var/...} replacement)
+tilde() { case "$1" in "$HOME"/*) printf '~%s' "${1#"$HOME"}" ;; *) printf '%s' "$1" ;; esac; }
 echo "Removing skydrop..."
 
 # the background tornado watch and its login entry
@@ -72,11 +75,11 @@ if [ "$PURGE" = 1 ]; then
   if [ -n "$(find "$CONF_DIR/music" -type f ! -name README.txt 2>/dev/null | head -n 1)" ]; then
     find "$CONF_DIR" -mindepth 1 -maxdepth 1 ! -name music -exec rm -rf {} + 2>/dev/null
     rm -f "$CONF_DIR/music/README.txt"
-    say "deleted your settings; kept your music in ${CONF_DIR/#$HOME/\~}/music"
+    say "deleted your settings; kept your music in $(tilde "$CONF_DIR")/music"
   else
     rm -rf "$CONF_DIR" && say "deleted your settings"
   fi
 elif [ -d "$CONF_DIR" ]; then
-  say "kept your settings in ${CONF_DIR/#$HOME/\~} (run with --purge to delete them)"
+  say "kept your settings in $(tilde "$CONF_DIR") (run with --purge to delete them)"
 fi
 echo "Done."

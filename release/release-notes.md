@@ -26,9 +26,9 @@ time Windows SmartScreen may say it protected your PC: choose **More info**, the
   Elevator Music 2 and Blue Rain by Alex McCulloch, from OpenGameArt.org), or
   the MP3s you put in your music folder (Settings > Music > *Open music
   folder*), shuffled. It pauses for an alarm and the live stream, and with mpv
-  or Windows' own player goes quieter while skydrop reads aloud. Windows plays it with its own player; mpv,
-  afplay, mpg123, ffplay, PipeWire or PulseAudio play it elsewhere, and
-  `skydrop --music` says which one it found.
+  or Windows' own player goes quieter while skydrop reads aloud. Windows plays
+  it with its own player; mpv, afplay, mpg123, ffplay, PipeWire or PulseAudio
+  play it elsewhere, and `skydrop --music` says which one it found.
 * **4.5.0, the credits**: everyone whose data, maps, fonts, code, voices and
   programs skydrop uses, with the credit each asks for and the terms it comes
   under, on a card over any screen (`?` then `c`, or Settings > About), from

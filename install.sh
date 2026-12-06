@@ -63,7 +63,7 @@ ok()   { printf '  %s✓%s %s\n' "$G" "$N" "$*"; }
 note() { printf '  %s•%s %s\n' "$C" "$N" "$*"; }
 warn() { printf '  %s!%s %s\n' "$R" "$N" "$*"; }
 die()  { printf '\n%sskydrop install stopped:%s %s\n' "$R" "$N" "$*" >&2; exit 1; }
-tilde() { printf '%s' "${1/#$HOME/\~}"; }
+tilde() { case "$1" in "$HOME"/*) printf '~%s' "${1#"$HOME"}" ;; *) printf '%s' "$1" ;; esac; }  # (macOS's bash 3.2 keeps the backslash in a ${var/...} replacement of an escaped ~)
 ask() {  # ask "question?" -> success for yes (the default)
   [ "$ASSUME_YES" = 1 ] && return 0
   [ -t 0 ] || return 0

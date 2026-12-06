@@ -1292,6 +1292,20 @@ class TestUninstall(unittest.TestCase):
         self.assertIn(b'Say "deleted your settings; kept your music in $Music"', ps1)
         self.assertIn(b'Where-Object { $_.Name -ne "README.txt" }', ps1)
 
+    def test_home_shows_as_a_tilde_in_every_bash(self):
+        """macOS's bash 3.2 keeps the backslash of ${p/#$HOME/\\~} (it printed \\~/.config/...):
+        both scripts shorten paths with a case and printf '~%s' instead."""
+        for name in ("install.sh", "uninstall.sh"):
+            sh = read(name)
+            self.assertNotIn("/\\~}", sh, name)
+            self.assertIn("""tilde() { case "$1" in "$HOME"/*) printf '~%s' "${1#"$HOME"}" ;;""", sh, name)
+        if shutil.which("bash"):
+            fn = read("uninstall.sh").split("\n")
+            line = next(ln for ln in fn if ln.startswith("tilde() {"))
+            run = subprocess.run(["bash", "-c", line + '; tilde "$HOME/.config/skydrop"; echo; tilde /etc/x'],
+                                 env=dict(os.environ, HOME="/tmp/h o*me"), capture_output=True, text=True)
+            self.assertEqual(run.stdout.split("\n")[:2], ["~/.config/skydrop", "/etc/x"])
+
     @unittest.skipIf(osdeps.WINDOWS or not shutil.which("bash") or os.geteuid() == 0,
                      "uninstall.sh runs as a normal user on Linux and macOS")
     def test_purge_keeps_your_music(self):

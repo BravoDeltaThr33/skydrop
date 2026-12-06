@@ -25,6 +25,8 @@ Background music, as the old Local on the 8s had, and a folder for your own.
 * The credits (`?` then `c`, `skydrop --credits`, CREDITS.md) name the tracks
   and their composers, `skydrop --licenses` prints their CC0 dedication, and
   the .deb's copyright file lists them.
+* On a Mac, the installer and the uninstaller now show the folders in your
+  home folder as `~/...`, not `\~/...`.
 
 ## 4.5.0
 
