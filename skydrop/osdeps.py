@@ -439,3 +439,46 @@ def font_families(limit=4000):
                 if family:
                     names.setdefault(family.lower(), family)
     return names
+
+
+# ---------------------------------------------------------------------------- programs and links
+def program_dirs():
+    """Where package managers put programs that may be missing from the PATH skydrop was
+    started with (a desktop launcher's PATH is often short): the live stream's players look
+    here too."""
+    home = os.path.expanduser("~")
+    if WINDOWS:
+        local = os.environ.get("LOCALAPPDATA") or os.path.join(home, "AppData", "Local")
+        data = os.environ.get("ProgramData") or r"C:\ProgramData"
+        prog = os.environ.get("ProgramFiles") or r"C:\Program Files"
+        return [os.path.join(local, "Microsoft", "WinGet", "Links"), os.path.join(home, "scoop", "shims"),
+                os.path.join(data, "chocolatey", "bin"), os.path.join(prog, "mpv"), os.path.join(local, "Programs", "mpv"),
+                os.path.join(home, ".deno", "bin")]
+    dirs = [os.path.join(home, ".local", "bin"), os.path.join(home, "bin"), "/usr/local/bin",
+            os.path.join(home, ".deno", "bin")]
+    if MACOS:
+        dirs += ["/opt/homebrew/bin", "/opt/local/bin"]
+    else:
+        dirs += ["/snap/bin"]
+    return dirs
+
+
+def open_url(url):
+    """Open a web address in the default browser, in the background (never in the terminal
+    skydrop draws in): True if a browser was asked to."""
+    url = str(url or "")
+    if not url.startswith(("https://", "http://")):
+        return False
+    try:
+        if WINDOWS:
+            os.startfile(url)              # noqa: the default browser
+            return True
+        exe = shutil.which("open") if MACOS else (shutil.which("xdg-open") or shutil.which("gio"))
+        if not exe:
+            return False
+        args = [exe, "open", url] if os.path.basename(exe) == "gio" else [exe, url]
+        subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                         **background())
+        return True
+    except OSError:
+        return False

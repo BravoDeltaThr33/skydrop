@@ -10,7 +10,9 @@ pixels, so pictures and the buttons' outlines are drawn for them exactly), and s
 view as a PNG plus an index.png contact sheet and a README.txt.
 The warnings-map picture shows a made-up severe weather day, and now-precipitation
 made-up hours of rain turning to ice and snow; both say so. The Scenarios pictures show
-NOAA's HRRR model's simulated radar for the hours ahead, as the screen itself says.
+NOAA's HRRR model's simulated radar for the hours ahead, as the screen itself says. The
+live stream's pop-up (&) plays a made-up test picture that says so, never a real channel's:
+no channel's page is fetched and no player runs.
 
 Needs Linux with Pillow and pyte; the lettering is skydrop's own DejaVu Sans Mono (skydrop/fonts).
 """
@@ -137,19 +139,89 @@ def restore_hours(app, term):
     return []
 
 
+class OnAppThread:
+    """A script step the app takes between two frames, as it takes a key: a change made from
+    the script's own thread could land while a frame is being drawn and leave cells in the
+    last theme's colors."""
+
+    def __init__(self, fn):
+        self.fn = fn
+
+
+def take_steps_between_frames():
+    from skydrop import app as AP
+    own = AP.App._on_event
+
+    def on_event(self, k):
+        if isinstance(k, OnAppThread):
+            k.fn(self)
+            return True
+        return own(self, k)
+    AP.App._on_event = on_event
+
+
 def change(settings, term_mode=None):
     """A script step: change settings as the Settings screen would (and the test
     terminal's picture protocol along with Graphics)."""
     def apply(app, term):
-        app.cfg.update(settings)
-        if term_mode:
-            term.mode = term_mode
-            term.caps.kitty = term_mode == "kitty"
-            term.caps.sixel = term_mode == "sixel"
-        app.apply_display()
-        app.renderer.invalidate()
-        return []
+        def now(app_):
+            app_.cfg.update(settings)
+            if term_mode:
+                term.mode = term_mode
+                term.caps.kitty = term_mode == "kitty"
+                term.caps.sixel = term_mode == "sixel"
+            app_.apply_display()
+            app_.renderer.invalidate()
+        return [OnAppThread(now)]
     return apply
+
+
+def test_card(w, h):
+    """The simulated live stream's picture: color bars over a band that says it's a test."""
+    img = Image.new("RGB", (w, h), (14, 16, 38))
+    d = ImageDraw.Draw(img)
+    top = int(h * 0.64)
+    bars = [(192, 192, 192), (192, 192, 0), (0, 192, 192), (0, 192, 0), (192, 0, 192), (192, 0, 0), (0, 0, 192)]
+    for i, rgb in enumerate(bars):
+        d.rectangle([i * w // 7, 0, (i + 1) * w // 7, top], fill=rgb)
+    fonts = os.path.join(ROOT, "skydrop", "fonts")
+    big = ImageFont.truetype(os.path.join(fonts, "DejaVuSans-Bold.ttf"), max(10, h // 9))
+    small = ImageFont.truetype(os.path.join(fonts, "DejaVuSans.ttf"), max(8, h // 20))
+    d.text((round(w * 0.05), round(top + h * 0.05)), "SIMULATED STREAM", font=big, fill=(255, 214, 0))
+    d.text((round(w * 0.05), round(top + h * 0.2)), "a test picture for these screenshots, not a real broadcast",
+           font=small, fill=(232, 234, 242))
+    return img
+
+
+def simulate_live_stream():
+    """The live stream's pop-up (&) plays test_card: no channel's page is fetched, no player runs."""
+    import time
+    from skydrop import live as LV
+
+    class QuietPlayer:
+        """Stands in for mpv, so the pop-up shows its Mute button: it plays nothing."""
+        can_mute = True
+
+        def mute(self, on):
+            return True
+
+        def volume(self, value):
+            return True
+
+        def stop(self):
+            pass
+
+    class SimulatedStream(LV.LiveStream):
+        def open(self, size=None):
+            if size:
+                self.size = size
+            self.player = QuietPlayer()
+            self.info = LV.LiveInfo(live=True, title="Severe weather coverage (simulated)",
+                                    channel="Simulated stream", started=int(time.time()) - 7200)
+            img = test_card(*self.size)
+            self._picture(img.width, img.height, "RGB", img.tobytes())
+            return self
+    LV.LiveStream = SimulatedStream
 
 
 def contact_sheet(out, names, labels, cols=4, width=420):
@@ -229,6 +301,11 @@ def main():
         script.append((0.5, simulate_precipitation))
         snap("now-precipitation", "Now: rain turning to ice and snow (simulated)", 2.5)
         script.append((0.3, restore_hours))
+        press("4")
+        press("&")
+        snap("live-stream", "Live stream (&): its pop-up over Radar (a simulated test picture)", WAIT["4"])
+        press("&")
+        press("1")
     if "themes" in groups:
         for theme in ("midnight", "retro8s", "star4000", "magnetic"):
             script.append((0.3, change({"theme": theme})))
@@ -254,6 +331,9 @@ def main():
             if name == "sextants":
                 press("4")
                 snap("mode-sextants-radar", "Sextants: the radar", WAIT["4"])
+                press("&")
+                snap("mode-sextants-live", "Sextants: the live stream's pop-up (simulated)", 2.0)
+                press("&")
                 press("1")
                 press("M")
                 snap("mode-sextants-maps", "Sextants: the forecast maps", WAIT["M"])
@@ -262,9 +342,13 @@ def main():
                 snap("mode-sextants-scenarios", "Sextants: the future radar (Scenarios)", 2.0)
                 press("1")
 
-    # the forecast maps and the future radar 240 miles across: the default 450 reaches well into the next states
+    # the forecast maps and the future radar 240 miles across: the default 450 reaches well into the next states;
+    # and no warnings crawl: on a stormy day it lists every county of each watch within 100 miles, the next
+    # states' too
     base = {"graphics": "kitty", "zip": args.zip, "location_name": "", "refresh_seconds": 3600,
-            "maps_span": 240, "scen_span": 240, "sources": {"owm": {"enabled": False}}}
+            "maps_span": 240, "scen_span": 240, "alert_ticker": "off", "sources": {"owm": {"enabled": False}}}
+    take_steps_between_frames()
+    simulate_live_stream()
     app, _term, errors = run_app(base, cols, rows, script, home=home, shots_dir=args.out,
                                  term=GfxTerm(cols, rows, "kitty", cell=(9, 18)), wait_data=40)
     failed = app.store.errors()
@@ -289,7 +373,8 @@ def main():
                  "in it are simulated. now-precipitation.png shows made-up hours of rain turning\n"
                  "to ice and snow, to show the Next 12 hours chart's colors. The scenarios pictures\n"
                  "show NOAA's HRRR model's simulated radar (a forecast) at the hour, of the next 12,\n"
-                 "when the most of its runs bring rain to the ZIP code.\n\n" % args.zip)
+                 "when the most of its runs bring rain to the ZIP code. The live stream's pop-up\n"
+                 "plays a made-up test picture, not a real broadcast.\n\n" % args.zip)
         for name in names:
             fh.write(f"{name}.png  {labels[name]}\n")
         fh.write("index.png  all of them on one sheet\n")

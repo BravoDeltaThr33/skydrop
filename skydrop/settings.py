@@ -394,6 +394,37 @@ FIELDS = [
     ("fld", "local8s_seconds", "Page seconds", "int:5:60", "Seconds per page in Local on the 8s mode."),
     ("btn", "voice_dl", "Download voice", None, "Download the selected Piper voice from Hugging Face."),
     ("btn", "voice_test", "Test voice", None, "Speak a short sample with the current settings."),
+    ("sec", "Live stream"),
+    ("fld", "live_channel", "Channel", "text",
+     "The YouTube channel whose live stream & plays, on any screen: its @handle (such as @RyanHallYall) or its "
+     "address. Empty: Ryan Hall, Y'all, who streams live coverage when severe weather breaks out. When the "
+     "channel isn't live, the pop-up says so, and when its next stream starts if one is set."),
+    ("fld", "live_play", "Play in", "choice:auto,popup,window,browser",
+     "Where the stream plays. popup: in skydrop, in a pop-up over the top-left corner (yt-dlp finds the stream; "
+     "mpv 0.36 or later plays it with its sound, or ffmpeg). window: mpv's own window, kept on top. browser: "
+     "your web browser. auto: the pop-up, or mpv's window where only an older mpv is there."),
+    ("fld", "live_size", "Size", "choice:small,medium,large",
+     "The pop-up's width: small is 30% of the screen's, medium 40% and large 50%. Its picture keeps the stream's "
+     "16:9 shape, as tall as fits under the tabs."),
+    ("fld", "live_quality", "Quality", "choice:360,480,720",
+     "The lines of the stream asked of YouTube. 480 is plenty for the pop-up; 720 is sharper in a large one or "
+     "in mpv's window, and uses more of your connection."),
+    ("fld", "live_fps", "Frames a second", "int:2:30",
+     "Pictures a second in the pop-up. 12 is smooth and light on the terminal. Pictures in text (sextants, half "
+     "blocks, ASCII) are a lot of text a second: lower it if the terminal falls behind."),
+    ("fld", "live_volume", "Volume", "int:0:100",
+     "The stream's volume, in percent (mpv). | mutes it and turns it back on; the pop-up's Mute button does too. "
+     "It goes quiet by itself while skydrop reads aloud or a tornado alarm sounds."),
+    ("fld", "live_ytdlp_path", "yt-dlp", "text",
+     "The yt-dlp program, if skydrop doesn't find it on its own (the PATH, ~/.local/bin, /usr/local/bin, "
+     "Homebrew, WinGet and Scoop's folders). yt-dlp asks YouTube for the stream; YouTube changes often, so keep "
+     "it up to date (yt-dlp -U), and install deno, which it uses for YouTube."),
+    ("fld", "live_mpv_path", "mpv", "text",
+     "The mpv program, if skydrop doesn't find it on its own. mpv 0.36 or later plays the stream in the pop-up "
+     "with its sound; an older one plays it in its own window."),
+    ("fld", "live_ffmpeg_path", "ffmpeg", "text",
+     "The ffmpeg program, if skydrop doesn't find it on its own. Used when mpv isn't there: the pictures in the "
+     "pop-up, and the sound through PulseAudio or ALSA (Linux) or AudioToolbox (macOS); none on Windows."),
     ("sec", "OpenWeather (optional)"),
     ("fld", "owm_api_key", "API key", "secret",
      "Optional: your own free key from openweathermap.org (My API keys). NWS and Open-Meteo cover "
@@ -518,6 +549,9 @@ SECTION_HELP = {
     "Station feed": "How far around the ZIP code live stations are gathered from, and how many.",
     "Voice and sound": "The speech engine, Piper voice and speaking rate, the audio player, and narration for "
                        "Local on the 8s.",
+    "Live stream": "The live stream that & plays in a pop-up over the top-left corner: the channel (Ryan Hall, "
+                   "Y'all unless you name another), where it plays, the pop-up's size, quality, frames a second "
+                   "and volume, and where yt-dlp, mpv and ffmpeg are. skydrop --live checks it all.",
     "OpenWeather (optional)": "Your own OpenWeather key, the One Call version, a daily cap on billed calls and "
                               "the API address.",
     "National Weather Service": "The User-Agent and key sent with NWS requests, feature flags and the API "
@@ -557,6 +591,8 @@ RADAR_KEYS = {"radar_source", "radar_site", "radar_product", "radar_panes", "rad
               "radar_archive_time", "radar_tracks_past", "radar_tracks_fcst", "radar_rotate"}
 MAPS_KEYS = {"maps_element", "maps_span"}
 SCEN_KEYS = {"scen_view", "scen_span"}
+LIVE_KEYS = {"live_channel", "live_play", "live_size", "live_fps", "live_quality", "live_volume", "live_mpv_path",
+             "live_ytdlp_path", "live_ffmpeg_path"}
 PLACE_RE = re.compile(r"[^\W\d_][\w .'-]*(,\s*[^\W\d_][\w .'-]*){0,2}")  # any alphabet: Zürich, Montréal
 BUTTON_ROWS = [("test_alarm",), ("voice_dl", "voice_test"), ("restore",), ("save", "test", "revert")]
 # keyboard shortcuts for the buttons (shown on them), and the keys that also work
@@ -670,7 +706,7 @@ def parse_field(item, raw):
         choices = typ.split(":", 1)[1].split(",")
         val = raw if raw in choices else choices[0]
         if key in ("radar_span", "radar_step", "radar_panes", "radar_min_dbz", "radar_opacity", "gps_baud", "maps_span",
-                   "scen_span"):
+                   "scen_span", "live_quality"):
             return int(val), None
         return val, None
     if typ.startswith("pick:"):
@@ -1729,6 +1765,13 @@ class Settings:
         if changed & SCEN_KEYS and getattr(app, "scen_state", None) is not None:
             from .scenscreen import from_cfg as scen_from_cfg
             scen_from_cfg(app.scen_state, cfg)
+        live = getattr(app, "live", None)
+        if live is not None and changed & LIVE_KEYS:
+            if changed & LIVE_KEYS - {"live_volume", "live_size"}:
+                app.close_live()                  # the stream starts again, as it's set now
+                app.open_live()
+            elif "live_volume" in changed:
+                live.set_volume(live.volume_setting())
         watch_msg = ""
         if "background_watch" in changed and store.persist_enabled:
             from . import watch

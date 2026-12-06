@@ -1,15 +1,15 @@
-skydrop 4.3.1 is a **check of every key, click and command-line option** against what it does, with fixes where they didn't match, and a help (`?`) that scrolls and lists every key. 4.3.0 gave **every row of the toolbox a key** on the Scenarios, Maps and Radar screens, shown beside it, and added **`I`**, a card on the data and technology behind each of those screens' pictures. 4.2.0 added a **Scenarios screen**: future radar from NOAA's HRRR model for your area, hour by hour up to two days ahead, from its last several runs, with the chance of rain and storms at home and when they're likely. 4.1.0 added a **Maps screen**: the National Weather Service's forecast maps for your area, a week ahead, quick to drag and zoom since 4.1.2. Since 3.18.0, skydrop's **Radar screen has become a full radar workstation**: Level 2 data, the airport radars, an archive back to the 1990s, a map that turns and redraws in about a second, up to four panes with their own settings, a toolbox of cards that roll up, and cards for radars, layers, alerts, placefiles, markers, color tables and keys.
+skydrop 4.4.0 adds a **live stream on any screen**: `&` plays Ryan Hall, Y'all's live severe weather coverage from YouTube, with its sound, in a pop-up over the top-left corner, drawn the way skydrop draws its radar; and on Radar, Maps and Scenarios a button you click blinks once. 4.3.1 was a **check of every key, click and command-line option** against what it does, with fixes where they didn't match, and a help (`?`) that scrolls and lists every key. 4.3.0 gave **every row of the toolbox a key** on the Scenarios, Maps and Radar screens, shown beside it, and added **`I`**, a card on the data and technology behind each of those screens' pictures. 4.2.0 added a **Scenarios screen**: future radar from NOAA's HRRR model for your area, hour by hour up to two days ahead, from its last several runs, with the chance of rain and storms at home and when they're likely. 4.1.0 added a **Maps screen**: the National Weather Service's forecast maps for your area, a week ahead, quick to drag and zoom since 4.1.2. Since 3.18.0, skydrop's **Radar screen has become a full radar workstation**: Level 2 data, the airport radars, an archive back to the 1990s, a map that turns and redraws in about a second, up to four panes with their own settings, a toolbox of cards that roll up, and cards for radars, layers, alerts, placefiles, markers, color tables and keys.
 
 ## Downloads
 
 | System | File | Install |
 |---|---|---|
-| Debian, Ubuntu, Mint | `skydrop_4.3.1_all.deb` | `sudo apt install ./skydrop_4.3.1_all.deb` |
-| Any Linux | `skydrop-4.3.1-linux.tar.gz` | `tar xzf skydrop-4.3.1-linux.tar.gz && cd skydrop-4.3.1 && ./install.sh` |
-| macOS | `skydrop-4.3.1-macos.zip` | unzip, then `cd ~/Downloads/skydrop-4.3.1-macos && bash install.sh` |
-| Windows 10 and 11: the app | `skydrop-4.3.1-windows.exe` | download it and double-click it; nothing to install |
-| Windows 10 and 11: in a terminal | `skydrop-4.3.1-windows.zip` | Extract All, then double-click `install.cmd` |
-| Screenshots | `skydrop-4.3.1-screenshots.zip` | every screen, theme, CRT phosphor and drawing mode, sextants included |
+| Debian, Ubuntu, Mint | `skydrop_4.4.0_all.deb` | `sudo apt install ./skydrop_4.4.0_all.deb` |
+| Any Linux | `skydrop-4.4.0-linux.tar.gz` | `tar xzf skydrop-4.4.0-linux.tar.gz && cd skydrop-4.4.0 && ./install.sh` |
+| macOS | `skydrop-4.4.0-macos.zip` | unzip, then `cd ~/Downloads/skydrop-4.4.0-macos && bash install.sh` |
+| Windows 10 and 11: the app | `skydrop-4.4.0-windows.exe` | download it and double-click it; nothing to install |
+| Windows 10 and 11: in a terminal | `skydrop-4.4.0-windows.zip` | Extract All, then double-click `install.cmd` |
+| Screenshots | `skydrop-4.4.0-screenshots.zip` | every screen, theme, CRT phosphor and drawing mode, sextants included |
 
 `SHA256SUMS.txt` has the checksums. skydrop starts with the weather for Dallas,
 TX (75201); press `z` to set your own ZIP code. No account or API key is needed.
@@ -20,6 +20,15 @@ time Windows SmartScreen may say it protected your PC: choose **More info**, the
 
 ## What's new
 
+* **4.4.0, the live stream** (`&`): a pop-up over the top-left corner of any
+  screen plays Ryan Hall, Y'all's YouTube live stream (or the channel you name
+  in Settings > Live stream) with its sound, as real pictures in kitty,
+  Ghostty, iTerm2 and sixel terminals and in block art or ASCII elsewhere,
+  over the screen's own pictures without hiding them. `|` mutes it, *Browser*
+  opens it in the web browser, and it goes quiet while skydrop reads aloud or
+  a tornado alarm sounds. It needs yt-dlp (with deno) and mpv 0.36 or later,
+  or ffmpeg: `skydrop --live` checks them. On Radar, Maps and Scenarios
+  whatever you click now blinks once, so you see the click took.
 * **4.3.1, checked and put right**: `skydrop --daily` prints the forecast
   again; the help (`?`) scrolls where it doesn't fit and lists the keys it
   left out; on Radar, `e` `E` step the tilts in the toolbox's order, your

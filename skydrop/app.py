@@ -6,7 +6,8 @@ import sys
 import threading
 import time
 
-from . import APP, VERSION, gfx, mapscreen, scenscreen, screens, screens2
+from . import APP, VERSION, gfx, mapscreen, osdeps, scenscreen, screens, screens2
+from . import live as LV
 from . import crt as C
 from .canvas import PIXEL_MODES, Canvas, ImageRegistry, Renderer
 from .config import intval, on
@@ -71,6 +72,8 @@ HELP = [
     ("s", "read this screen aloud (s again or Esc stops)"),
     ("[ ]", "previous / next sentence while reading"),
     ("L", "Local on the 8s: ← → pages, space pauses, n narration, s reads, Esc leaves"),
+    ("&", "the live stream: a pop-up in the top-left corner plays Ryan Hall, Y'all's live coverage"),
+    ("", "& again closes it, | mutes it (| again: sound); Settings > Live stream for its size and players"),
     ("z", "weather for another ZIP code or place"),
     ("r, F5", "refresh now"),
     ("u", "switch °F and °C"),
@@ -93,6 +96,7 @@ HELP = [
     ("", "+ - or wheel zoom, drag moves, right-click centers, double-click zooms in (a right double-click out)"),
     ("", "c home, o counties, i roads, n towns, d the home ring, I the data and technology"),
     ("", "each toolbox row shows its key after its caption; click a card's title to roll it up"),
+    ("", "on Radar, Maps and Scenarios a button you click blinks once, so you see the click took"),
     ("Alarm", "any key acknowledges a tornado alarm"),
     ("Stations", "f filter, o sort, + - radius, Enter use station"),
     ("Settings", "↑↓ move, PgUp PgDn sections, Enter opens a section or edits, ← → change, / find"),
@@ -184,7 +188,16 @@ def screen_key(i):
     return TAB_KEYS.get(SCREENS[i][0], "")
 
 
+# a button clicked on the Radar, Maps or Scenarios screen blinks once: drawn reversed this long
+BLINK_SECONDS = 0.2
+
+
 class App(RadarScreen, MapsScreen, ScenariosScreen):
+    live = None                    # the live stream's pop-up (&): see __init__
+    live_shown = live_text = None
+    live_cost = 0.0
+    blink = None                   # the button clicked a moment ago: see click_blink
+
     def __init__(self, term, cfg, store, screen=0, units=None):
         self.term = term
         self.cfg = cfg
@@ -264,6 +277,11 @@ class App(RadarScreen, MapsScreen, ScenariosScreen):
         self.last_ticker_items = 0.0
         self.printing = False
         self.speech_highlight = None
+        self.live = None           # the live stream's pop-up (&): live.LiveStream while it's open
+        self.live_shown = None     # (picture, when) the pop-up shows: a new one waits while drawing is slow
+        self.live_text = None      # (key, lines): its picture in block art or ASCII, as last drawn
+        self.live_cost = 0.0       # seconds a new picture of it took to draw (to send, for sixel)
+        self.blink = None          # a clicked button's blink (click_blink): where it is, till when
         self.apply_display()
 
     # -- properties used by screens ---------------------------------------------
@@ -410,6 +428,7 @@ class App(RadarScreen, MapsScreen, ScenariosScreen):
         self.block_art()
         self.term.set_mouse(on(self.cfg, "mouse"))
         self.cache.clear()
+        self.live_cost = 0.0                 # the live stream's pop-up: drawn another way now
 
     # -- loop -------------------------------------------------------------------
     def run(self):
@@ -422,6 +441,7 @@ class App(RadarScreen, MapsScreen, ScenariosScreen):
         try:
             self._loop()
         finally:
+            self.close_live(wait=True)     # its player stops with skydrop
             watch.ui_gone()                # the background watch takes over again
 
     def _loop(self):
@@ -460,9 +480,13 @@ class App(RadarScreen, MapsScreen, ScenariosScreen):
                     LOG.report("gps", "GPS", f"{type(e).__name__}: {e}")
             if self.local8s is not None and self.model is not None:
                 anim = self.local8s.tick(self.model) or anim
+            if self.live is not None:
+                # quiet while skydrop reads aloud or a tornado alarm sounds
+                self.live.duck(self.speech.active or bool(self.alarm and not self.alarm.get("ack")))
             state = (self.store.version, self.settings.version, self.speech.version, self.idx,
                      (self.radar.version if self.radar else 0), (self.maps.version if self.maps else 0),
-                     (self.scen.version if self.scen else 0))
+                     (self.scen.version if self.scen else 0), (self.live.version if self.live else 0),
+                     self.blink_on(now))
             ticking = (self.cfg.get("ticker") or "paged") != "off"
             period = 0.25 if ticking or self.speech.active else 1.0
             if self.crawl.moving:
@@ -499,6 +523,9 @@ class App(RadarScreen, MapsScreen, ScenariosScreen):
                 wait = max(0.004, min(wait, nxt - time.time()))           # the radar loop's next frame, on time
             if crt.on and crt.wake_at is not None:
                 wait = max(0.004, min(wait, crt.wake_at - time.time()))   # the CRT may only shorten the wait
+            blink_end = self.blink_end()
+            if blink_end is not None:
+                wait = max(0.004, min(wait, blink_end - time.time()))    # a clicked button's blink ends on time
             held = KITTY.pump(time.time())                                  # a kitty reload held back (CRT font size)
             if held is not None:
                 wait = max(0.004, min(wait, held))
@@ -847,6 +874,7 @@ class App(RadarScreen, MapsScreen, ScenariosScreen):
         if k == CTRL_C:
             return False
         if k == CTRL_Z:
+            self.close_live(wait=True)       # its sound mustn't go on while skydrop is stopped
             self.term.suspend()
             self.term.resumed = False
             self.renderer.reset_graphics()  # the terminal dropped our pictures while we were stopped
@@ -878,6 +906,8 @@ class App(RadarScreen, MapsScreen, ScenariosScreen):
             self.help = False
             return True
         if self.local8s is not None:
+            if k in (LV.KEY, LV.MUTE_KEY):
+                return self.live_key(k)
             return self.local8s_key(k)
         # while reading aloud, Esc stops it and [ ] skip, even where the radar has them for the loop's length
         speech_key = self.speech.active and (k == KEY_ESC or (
@@ -888,6 +918,8 @@ class App(RadarScreen, MapsScreen, ScenariosScreen):
             return True                          # and the maps' theirs
         if on_scen and not (k == KEY_ESC and self.speech.active) and self.scen_key(k):
             return True                          # and the future radar's theirs
+        if k in (LV.KEY, LV.MUTE_KEY) and self.live_key(k):
+            return True                          # the live stream's pop-up, on every screen
         if k in ("q", "Q"):
             return False
         if k == "?":
@@ -999,6 +1031,180 @@ class App(RadarScreen, MapsScreen, ScenariosScreen):
         title, text = fn(self.model, self)
         if not self.speech.speak(title, text):
             self.flash(f"Can't speak: {self.speech.error}", 6)
+
+    # -- the live stream's pop-up (&) ---------------------------------------------------
+    def live_key(self, k):
+        """& opens or closes the live stream's pop-up; | mutes it. True if the key was used."""
+        if k == LV.KEY:
+            if self.live is not None:
+                self.close_live()
+            else:
+                self.open_live()
+            return True
+        if k == LV.MUTE_KEY and self.live is not None:
+            p = self.live.player
+            if p is not None and p.can_mute:
+                self.flash("Live stream muted (| for sound)" if self.live.toggle_mute() else "Live stream sound on")
+            else:
+                self.flash("Nothing to mute yet" if p is None else "Mute works with mpv (Settings > Live stream)")
+            return True
+        return False
+
+    def open_live(self):
+        """The pop-up opens: it looks for the channel's live stream and plays it in the top-left
+        corner. Play in: browser opens the channel's live page in the web browser instead."""
+        if str(self.cfg.get("live_play") or "auto").lower() == "browser":
+            url = LV.channel_url(self.cfg.get("live_channel") or "")
+            self.flash("Opened the live stream in your web browser" if osdeps.open_url(url) else
+                       f"Couldn't open a web browser: {url}", 5)
+            return
+        self.live = LV.LiveStream(self.cfg, self.live_fetch, notify=getattr(self.term, "wake", None))
+        self.live_shown = self.live_text = None
+        self.live_cost = 0.0
+        self.live.open(self.live_frame_size())
+
+    def close_live(self, wait=False):
+        lv, self.live = self.live, None
+        self.layout.pop("live", None)
+        self.live_shown = self.live_text = None
+        if lv is not None:
+            lv.close(wait)
+
+    def live_fetch(self, url):
+        """The channel's live page (one request, when the pop-up opens; never kept)."""
+        return self.store.http.fetch(url, ttl=0, min_age=0, keep=False)
+
+    def live_place(self, W, top, bottom):
+        """The pop-up's (width, height, picture rows) in cells, at the top-left corner."""
+        share = LV.SIZE_SHARE.get(str(self.cfg.get("live_size") or "medium").lower(), LV.SIZE_SHARE["medium"])
+        return LV.card_size(W, top, bottom, self.cell, share)
+
+    def live_frame_size(self):
+        """The size the player hands pictures over at: the pop-up's picture in pixels, where the
+        terminal shows pixels (no bigger than 1280 x 720); a small one for pictures in text."""
+        if not self.images.pixels:
+            return LV.PIXEL_SIZE["text"]
+        W, H, _xp, _yp = self.term.size()
+        bw, _bh, vr = self.live_place(W, 2, H - 2)
+        cw, ch = self.cell if self.cell and self.cell[0] and self.cell[1] else (10, 20)
+        w, h = (bw - 4) * cw, vr * ch
+        scale = min(1.0, 1280 / max(1, w), 720 / max(1, h))
+        return max(160, int(w * scale) // 2 * 2), max(90, int(h * scale) // 2 * 2)
+
+    def draw_live(self, canvas, top, bottom, W):
+        """The live stream's pop-up over the top-left corner, under the tabs: in pixel
+        terminals one picture (its edge, title bar, the stream and its buttons) shown over
+        the screen's own pictures; elsewhere text, the stream in block art or ASCII."""
+        lv = self.live
+        if lv is None:
+            self.layout.pop("live", None)
+            return
+        al = self.alarm
+        if al is not None and al.get("kind") == "tornado" and al.get("ack") and not al.get("test") and \
+                not on(self.cfg, "alert_ticker") and top <= 2:
+            top = 3                              # the acknowledged warning's red bar keeps row 2
+        bw, bh, vr = self.live_place(W, top, bottom)
+        if bh > bottom - top or bw > W:
+            self.layout.pop("live", None)
+            return                               # no room for it (it comes back when there is)
+        y0, x0 = top, 0
+        t0 = time.perf_counter()
+        pic = self.live_picture(lv)
+        F = self.fmt
+        theme = self.theme
+        if self.images.pixels and gfx.HAVE_PIL:
+            key = ("live", id(lv), lv.look, pic[0] if pic else 0, bw, vr, theme.name, theme.pal.get("card_bg"))
+
+            def build(kind, w, h):
+                if kind != "pixels":
+                    return None
+                frame = LV.picture_of(pic) if pic is not None else None
+                return LV.picture_card(lv, F, theme, w, h, bw, vr, frame)
+            lines = self.images.block("live", key, bw, bh, build, bg="text", overlay=True)
+            for k, ln in enumerate(lines):
+                canvas.put(y0 + k, x0, ln)
+            hits = LV.button_hits(LV.caption(lv, bw)[1], vr)
+        else:
+            video = None
+            if pic is not None and gfx.HAVE_PIL:
+                inner, cell, art, asc = bw - 4, self.cell, self.images.art, self.ascii
+                key = ("live", id(lv), pic[0], inner, vr, art, asc, self.renderer.crt.on)
+                if self.live_text is not None and self.live_text[0] == key:
+                    video = self.live_text[1]
+                else:
+                    def build(kind, cols, rows):
+                        frame = LV.picture_of(pic)
+                        if kind == "ascii":
+                            return gfx.ascii_lines(LV.fit(frame, (cols, rows), (1, 1), cell), cols, rows)
+                        gx, gy = gfx.BLOCK_ART.get(art, gfx.BLOCK_ART["halves"])[0]
+                        img = LV.fit(frame, (cols * gx, rows * gy), (gx, gy), cell)
+                        return gfx.block_lines(img, cols, rows, art)
+                    video = self.images.block("live", key, inner, vr, build, overlay=True)
+                    self.live_text = (key, video)
+            lines, hits = LV.text_card(lv, F, bw, vr, video, self.ascii)
+            for k, ln in enumerate(lines):
+                canvas.put(y0 + k, x0, ln, bw)
+            self.shadow(canvas, y0, x0, bw, bh)
+        self.layout["live"] = (y0, x0, bw, bh, hits)
+        sh = self.live_shown
+        if sh is not None and sh[2] and not sh[3]:
+            self.live_shown = sh[:3] + (time.perf_counter() - t0,)   # its share of the drawing (text)
+
+    def live_picture(self, lv):
+        """The picture the pop-up shows now: the newest, unless the last one went out less than
+        three times its drawing time ago (sixel pictures take long to make: the pop-up shows
+        fewer a second rather than slow the rest of the screen down), or a frame's time ago."""
+        pic = lv.picture()
+        shown = self.live_shown
+        if pic is None:
+            return None
+        now = time.perf_counter()
+        if shown is not None and shown[0] is not None and shown[0][0] != pic[0]:
+            gap = max(1.0 / max(1, lv.fps()) - 0.02, 3 * self.live_cost)
+            if now - shown[1] < gap:
+                return shown[0]                  # a newer one comes at the next picture after the gap
+        if shown is None or shown[0] is None or shown[0][0] != pic[0]:
+            self.live_shown = (pic, now, True, 0.0)
+        return pic
+
+    def live_mouse(self, ev):
+        """The mouse over the pop-up: a click on a button presses it; the rest of the pop-up
+        takes clicks, the wheel and moves, so nothing under it moves. False: not over it."""
+        lr = self.layout.get("live")
+        if lr is None:
+            return False
+        y0, x0, bw, bh, hits = lr
+        if not (y0 <= ev.y < y0 + bh and x0 <= ev.x < x0 + bw):
+            return False
+        if ev.kind == "move":
+            gone = False
+            for st in (self.radar_state, self.maps_state, self.scen_state):
+                if st.get("hover") is not None:
+                    st["hover"] = None                   # as if the mouse had left the map
+                    gone = True
+            return True if gone else None
+        if ev.kind == "press" and ev.button == 0:
+            for row, c0, c1, action in hits:
+                if ev.y == y0 + row and x0 + c0 <= ev.x < x0 + c1:
+                    self.live_action(action)
+                    break
+        return True
+
+    def live_action(self, action):
+        lv = self.live
+        if lv is None:
+            return
+        if action == "close":
+            self.close_live()
+        elif action == "mute":
+            self.live_key(LV.MUTE_KEY)
+        elif action == "browser":
+            url = lv.link()
+            if osdeps.open_url(url):
+                self.close_live()                # its sound would play twice
+                self.flash("Opened the live stream in your web browser")
+            else:
+                self.flash(f"Couldn't open a web browser: {url}", 5)
 
     def stations_key(self, k):
         from .screens2 import FILTERS, SORTS, station_rows
@@ -1135,6 +1341,11 @@ class App(RadarScreen, MapsScreen, ScenariosScreen):
         side = lay.get("side_x") is not None and ev.x >= lay["side_x"]
         st = self.radar_state if on_radar else {}
         busy = st.get("drag") or st.get("rdrag") or st.get("split_drag")
+        if self.live is not None and not self.help and not (busy or (on_maps and self.maps_state.get("drag")) or
+                                                            (on_scen and self.scen_state.get("drag"))):
+            got = self.live_mouse(ev)
+            if got is not False:
+                return got                       # the pop-up's: nothing under it moves
         if on_radar and (busy or (not side and ev.kind in ("move", "wheel_up", "wheel_down"))):
             return self.radar_mouse(ev)
         mst = self.maps_state if on_maps and self.guide is None else {}
@@ -1351,7 +1562,8 @@ class App(RadarScreen, MapsScreen, ScenariosScreen):
             if n:
                 segs += [(f"{'!' if self.ascii else '⚠'} {n} active error{'s' if n != 1 else ''}", "stbad"),
                          (" (0 Settings)  ", "status")]
-        keys = [("s", "speak"), ("L", "local 8s"), ("z", "ZIP"), ("r", "refresh"), ("?", "help"), ("q", "quit")]
+        keys = [("s", "speak"), ("L", "local 8s"), (LV.KEY, "live"), ("z", "ZIP"), ("r", "refresh"), ("?", "help"),
+                ("q", "quit")]
         more = ""
         if self.more and self.more[1] > self.more[2]:
             top, total, h = self.more
@@ -1454,7 +1666,14 @@ class App(RadarScreen, MapsScreen, ScenariosScreen):
         else:
             canvas = self.compose(W, H)
             self.ring_off = (0, 0)
+        shown = self.live_shown
+        t0 = time.perf_counter()
         self.renderer.present(canvas, self.images, self.cell)
+        if shown is not None and shown[1] >= t0 - 1.0 and self.live_shown is shown and shown[2]:
+            # a new picture went out with this frame: how long the pop-up takes to draw
+            took = time.perf_counter() - t0 + shown[3]
+            self.live_cost = took if not self.live_cost else 0.7 * self.live_cost + 0.3 * took
+            self.live_shown = shown[:2] + (False, 0.0)
 
     def compose(self, W, H):
         """Everything on screen, W x H."""
@@ -1467,8 +1686,10 @@ class App(RadarScreen, MapsScreen, ScenariosScreen):
         if self.model is None:
             self.ensure_model()
         if self.local8s is not None:
+            self.blink = None
             self.images.begin_frame()
             self.local8s.draw(canvas, self.model, W, H)
+            self.draw_live(canvas, 0, H - 1, W)
             return canvas
         self.header(canvas, W)
         self.tabs(canvas, W)
@@ -1495,6 +1716,8 @@ class App(RadarScreen, MapsScreen, ScenariosScreen):
                                                self.ascii), W)
             y += 1
         self.status(canvas, W, H - 1)
+        self.draw_blink(canvas)
+        self.draw_live(canvas, top, bottom, W)
         if self.alarm is not None and self.alarm["kind"] == "tornado":
             self.draw_alarm(canvas, H, W)
         card = self.settings.card if self.idx == SETTINGS_IDX else None
@@ -1502,6 +1725,7 @@ class App(RadarScreen, MapsScreen, ScenariosScreen):
             card = self.card
         if card is not None:
             card.draw(canvas, H, W)
+        self.draw_blink(canvas, True, card)
         if self.prompt is not None and SCREENS[self.idx][0] == "radar":
             self.draw_prompt(canvas, H, W)
         if self.guide is not None:
@@ -1587,6 +1811,57 @@ class App(RadarScreen, MapsScreen, ScenariosScreen):
             if len(side) > height:
                 ind = "▼" if fs + height < len(side) else "▲"
                 canvas.put(top + height - 1, W - 1, [(ind, "dim")])
+
+    # -- a clicked button blinks once --------------------------------------------------------
+    def click_blink(self, y, x0, x1, card=None):
+        """A button clicked on the Radar, Maps or Scenarios screen blinks once, so the click
+        shows: its cells (row y, columns x0 to x1 on the screen) drawn reversed, the button's
+        own two colors swapped, for BLINK_SECONDS from when it's first drawn. A radar card's
+        own button names its card: that blink is drawn over the card, and goes with it."""
+        self.blink = {"idx": self.idx, "y": y, "x0": x0, "x1": x1, "card": card, "until": None}
+
+    def blink_on(self, now=None):
+        """Whether a blink shows now or is about to: the loop draws again when it ends."""
+        b = self.blink
+        if b is None:
+            return False
+        return b["until"] is None or (time.time() if now is None else now) < b["until"]
+
+    def blink_end(self):
+        """When the blink on screen ends (None: none shows)."""
+        b = self.blink
+        return b["until"] if b is not None else None
+
+    def draw_blink(self, canvas, on_card=False, card=None):
+        """The clicked button, reversed for its blink: on the screen's own toolbox and toolbar
+        (before the pop-up and the cards go over them), or, on_card, on the radar card just
+        drawn (`card`, None when none shows). Cells a picture lies over keep it (text styled
+        over one would take its place)."""
+        b = self.blink
+        if b is None or (b["card"] is not None) != on_card:
+            return
+        if on_card and b["card"] is not card:
+            self.blink = None                    # its card has closed: its button went with it
+            return
+        now = time.time()
+        if b["idx"] != self.idx or (b["until"] is not None and now >= b["until"]):
+            self.blink = None
+            return
+        if b["until"] is None:
+            b["until"] = now + BLINK_SECONDS
+        y = b["y"]
+        if not 0 <= y < canvas.h:
+            return
+        pics = set()
+        for rows in canvas.img_rows.values():
+            for py, px, pw, _fill in rows.values():
+                if py == y:
+                    pics.update(range(px, px + pw))
+        row = canvas.styles[y]
+        for x in range(max(0, b["x0"]), min(canvas.w, b["x1"])):
+            if x not in pics:
+                st = row[x]
+                row[x] = st[1] if isinstance(st, tuple) and len(st) == 2 and st[0] == "rev" else ("rev", st)
 
     def scrollbar(self, canvas, x, y0, h, scroll, total):
         """A scroll bar down the right edge of the card that scrolls, over its border: the

@@ -86,6 +86,9 @@ class FakeApp(RadarScreen):
     def save_cfg(self, *keys):
         self.saved += keys
 
+    def click_blink(self, y, x0, x1, card=None):     # the app's (4.4.0): the clicked button blinks
+        self.blinked = (y, x0, x1)
+
 
 def toolbox(app, sw=44):
     return screens2.toolbox(app, app.model, None, sw, LOC, compact=True)

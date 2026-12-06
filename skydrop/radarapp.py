@@ -1121,6 +1121,7 @@ class RadarScreen:
         top = lay.get("body_top")
         for row, x0, x1, action in lay.get("toolbar_hits") or []:
             if ev.y - top == row and x0 <= ev.x < x1:
+                self.click_blink(ev.y, x0, x1)
                 self.radar_action(action)
                 return True
         div = self.divider_at(ev)
@@ -1258,6 +1259,7 @@ class RadarScreen:
         rel = ev.x - lay["side_x"]
         for row, x0, x1, action in st.get("_side_hits") or []:
             if row == line and x0 <= rel < x1:
+                self.click_blink(ev.y, lay["side_x"] + x0, lay["side_x"] + x1)
                 self.radar_action(action)
                 return True
         return True

@@ -531,6 +531,9 @@ def main(argv=None):
     modes.add_argument("--json", action="store_true", help="print the merged data as JSON")
     modes.add_argument("--raw", action="store_true", help="print the raw API responses as JSON")
     modes.add_argument("--check", action="store_true", help="test every enabled data source and exit")
+    modes.add_argument("--live", action="store_true",
+                       help="whether the live stream (& in the app: Ryan Hall, Y'all unless Settings names another "
+                            "channel) is on the air now, and what plays it here; then exit")
     modes.add_argument("--probe", action="store_true",
                        help="show which terminal this is and what it supports, and exit")
     modes.add_argument("--speak", nargs="?", const="now", metavar="SCREEN",
@@ -577,7 +580,7 @@ def main(argv=None):
     if args.licenses:
         sys.stdout.write(licenses_text())
         return 0
-    one_off = (args.once is not None or args.json or args.raw or args.check or args.speak or
+    one_off = (args.once is not None or args.json or args.raw or args.check or args.live or args.speak or
                args.get_voice is not None or args.watch or args.watch_stop or args.test_alarm or
                args.watch_sync or args.write_icon or args.voice_check or args.set or args.snapshot)
     in_window = (args.window or frozen()) and not one_off
@@ -651,6 +654,11 @@ def main(argv=None):
         print(f"info  Voice: {Speaker(cfg).describe()}")
         print(f"info  Pillow (pixel graphics): {'yes' if gfx.HAVE_PIL else 'no - radar and icons fall back to text'}")
         return 1 if bad else 0
+
+    if args.live:
+        from .live import print_live
+        print(print_live(cfg, lambda url: store.http.fetch(url, ttl=0, min_age=0, keep=False)))
+        return 0
 
     if args.speak:
         return speak_once(cfg, store, args.speak, args.units)

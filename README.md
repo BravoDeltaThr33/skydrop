@@ -40,6 +40,9 @@ National Weather Service and other free, open sources cover everything.
 * **Tornado alarm**: the NOAA Weather Radio alarm, a red banner and the warning
   read aloud when a Tornado Warning covers your ZIP code (or the kinds and
   place you pick), even with skydrop closed.
+* **Live storm coverage**: `&` plays Ryan Hall, Y'all's YouTube live stream (or
+  another channel's) with its sound, in a pop-up over the top-left corner of
+  any screen, drawn the way skydrop draws its radar.
 * **Refreshes every 30 seconds** (alerts, radar scans, observations), and
   unchanged data costs almost nothing.
 * **Its best in every terminal**: real pictures where the terminal shows them,
@@ -71,19 +74,20 @@ National Weather Service and other free, open sources cover everything.
 Other terminals get pictures in block characters (see
 [Pictures in every terminal](#pictures-in-every-terminal)). The installers add
 numpy where they can: the future radar's downloads decode about five times
-faster with it, and work without it. Windows Terminal
+faster with it, and work without it. The live stream needs yt-dlp and mpv (see
+[Live stream](#live-stream)). Windows Terminal
 comes with Windows 11 and is in the Microsoft Store for Windows 10. On a Mac,
 `brew install --cask kitty` or `brew install --cask ghostty` gets the full look.
 
 ## Install
 
 Download your system's file from the [release](release) folder (version
-4.3.1). Running an installer again upgrades skydrop and keeps your settings.
+4.4.0). Running an installer again upgrades skydrop and keeps your settings.
 
 ### Debian, Ubuntu and Mint: the .deb
 
 ```bash
-cd ~/Downloads && sudo apt install ./skydrop_4.3.1_all.deb && skydrop --version
+cd ~/Downloads && sudo apt install ./skydrop_4.4.0_all.deb && skydrop --version
 ```
 
 apt adds Pillow, the DejaVu fonts, espeak-ng, an audio player and desktop
@@ -94,7 +98,7 @@ voice. Upgrade with a newer .deb; remove with `sudo apt remove skydrop`.
 ### Any Linux: the installer archive
 
 ```bash
-cd ~/Downloads && tar xzf skydrop-4.3.1-linux.tar.gz && cd skydrop-4.3.1 && ./install.sh && skydrop --version
+cd ~/Downloads && tar xzf skydrop-4.4.0-linux.tar.gz && cd skydrop-4.4.0 && ./install.sh && skydrop --version
 ```
 
 It installs in your home folder (only optional system packages need root): a
@@ -114,11 +118,11 @@ your PATH wins.
 
 ### macOS
 
-Unzip `skydrop-4.3.1-macos.zip` (double-click it if your browser hasn't), then
+Unzip `skydrop-4.4.0-macos.zip` (double-click it if your browser hasn't), then
 in Terminal:
 
 ```bash
-cd ~/Downloads/skydrop-4.3.1-macos && bash install.sh && ~/.local/bin/skydrop --version
+cd ~/Downloads/skydrop-4.4.0-macos && bash install.sh && ~/.local/bin/skydrop --version
 ```
 
 It installs as on Linux, in `~/.local/share/skydrop`, with the command in
@@ -127,13 +131,13 @@ the backup voice and notifications use `afplay`, `say` and Notification Center.
 
 ### Windows: the app
 
-1. Download `skydrop-4.3.1-windows.exe` and put it anywhere: your Desktop,
+1. Download `skydrop-4.4.0-windows.exe` and put it anywhere: your Desktop,
    Documents or a folder of its own.
 2. Double-click it. The app isn't signed with a paid certificate, so
    SmartScreen may say it protected your PC (choose **More info**, then **Run
    anyway**), and some antivirus programs distrust any unsigned PyInstaller
    program (use the installer below instead). To check the file,
-   `certutil -hashfile skydrop-4.3.1-windows.exe SHA256` should print the
+   `certutil -hashfile skydrop-4.4.0-windows.exe SHA256` should print the
    number in `SHA256SUMS.txt`.
 
 It draws skydrop as Ghostty does on Linux (JetBrains Mono, every picture, the
@@ -143,12 +147,12 @@ temporary folder for a second or two (removed when it closes); the window
 reopens at the size and place you left it. Settings > Display sets its font
 (JetBrains Mono or DejaVu Sans Mono) and size; its keys are under [Keys](#keys).
 The one-shot flags work from a Command Prompt or PowerShell
-(`skydrop-4.3.1-windows.exe --now`), but the prompt comes back before the
+(`skydrop-4.4.0-windows.exe --now`), but the prompt comes back before the
 output.
 
 ### Windows: the installer (the terminal version)
 
-1. Download `skydrop-4.3.1-windows.zip`, right-click it and choose **Extract
+1. Download `skydrop-4.4.0-windows.zip`, right-click it and choose **Extract
    All**.
 2. Double-click **install.cmd** in the extracted folder. If SmartScreen stops
    it, choose **More info**, then **Run anyway** (it's a plain script you can
@@ -220,12 +224,13 @@ terminal adds a sidebar with radar, stations, almanac and more.
 | 9 | NWS & Radio | the NOAA Weather Radio script, your NWS office's briefing, stories and headlines, the Hazardous Weather Outlook and the Area Forecast Discussion, in newspaper columns on a wide window |
 | 0 | Settings | every setting, the data sources, connection tests and Active errors |
 | L | Local on the 8s | full-screen WeatherSTAR-style pages; `n` narrates them |
+| & | Live stream | a pop-up over the top-left corner of any screen, playing Ryan Hall, Y'all's live coverage (or another YouTube channel's) with its sound; see [Live stream](#live-stream) |
 
 ### The Settings screen
 
 Its sections (Location, Display, Tornado alarm, Warnings crawl, Radar, Maps,
-Scenarios, Station feed, Voice and sound, OpenWeather, National Weather Service, Data
-sources)
+Scenarios, Station feed, Voice and sound, Live stream, OpenWeather, National
+Weather Service, Data sources)
 start closed, each title counting its settings and unsaved changes; Radar's
 are in 15 groups that open the same way, and its lists (radars, layers,
 placefiles, markers, colors, keys) open as cards. *Save and refresh*, *Test
@@ -400,6 +405,44 @@ stream it: FCC rules (47 CFR 11.45) forbid transmitting EAS codes or the
 attention signal, or a simulation of them, except in a real emergency or an
 authorized test. skydrop is not a replacement for a NOAA Weather Radio, a
 weather radio app or local sirens; use more than one way to get warnings.
+
+## Live stream
+
+`&` on any screen opens a pop-up over the top-left corner, under the tabs, that
+plays a YouTube channel's live stream with its sound: Ryan Hall, Y'all, who
+streams live coverage when severe weather breaks out, unless Settings > Live
+stream names another channel. The pop-up says when the channel isn't live.
+`&` again closes it; `|` or its *Mute* button mutes it, and it goes quiet by
+itself while skydrop reads aloud or a tornado alarm sounds; *Browser* opens
+the stream in your web browser instead.
+
+skydrop draws the stream as it draws the radar: real pictures in kitty,
+Ghostty, iTerm2 and sixel terminals, sextants or half blocks elsewhere, ASCII
+too. Free programs do the rest; none comes with skydrop:
+
+* **yt-dlp** finds the stream, with **deno** for YouTube. Distributions' own
+  yt-dlp is often too old for YouTube: take yt-dlp's own download, and update
+  it with `yt-dlp -U`.
+* **mpv** 0.36 or later plays it and its sound. Without mpv, **ffmpeg** plays
+  it (with sound through PulseAudio or ALSA on Linux and AudioToolbox on macOS,
+  none on Windows); an older mpv plays it in its own window.
+
+```
+# Linux
+sudo apt install mpv
+sudo curl -L https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp -o /usr/local/bin/yt-dlp && sudo chmod a+rx /usr/local/bin/yt-dlp
+curl -fsSL https://deno.land/install.sh | sh
+# macOS
+brew install mpv yt-dlp deno
+# Windows
+winget install shinchiro.mpv yt-dlp.yt-dlp DenoLand.Deno
+```
+
+`skydrop --live` checks it all: whether the channel is live, the stream's
+title, and the programs found. Settings > Live stream sets the channel, where
+it plays (the pop-up, mpv's own window or the browser), the pop-up's size, the
+quality and frames a second, the volume, and where the programs are if skydrop
+doesn't find them.
 
 ## Pictures in every terminal
 
@@ -644,6 +687,8 @@ Windows' own player on Windows.
 | s | read this screen aloud (again, or Esc, to stop) |
 | [ ] | previous / next sentence while reading |
 | L | Local on the 8s (← → change pages, space pauses, n turns narration on or off, s reads the page, Esc leaves) |
+| & | the live stream's pop-up, on any screen (`&` again closes it) |
+| \| | mutes the live stream, and turns its sound back on |
 | z | switch to another ZIP code or place (it's saved; `skydrop --zip` tries one without saving) |
 | r, F5 | refresh now |
 | u | switch between °F and °C |
@@ -672,7 +717,9 @@ turn, middle-click for the nearest NEXRAD, drag a pane divider, and click a
 warning in the sidebar to go to it. On Maps and Scenarios, point at the map to
 read the forecast there, drag it, scroll or double-click to zoom (a right
 double-click zooms out), right-click to center it, and click the time strip, a
-chip, an outlook line or a card's title.
+chip, an outlook line or a card's title. On these three screens whatever you
+click (a button, a card's title, a warning, a mark on the time strip) blinks
+once, its colors swapped for a fifth of a second, so you see the click took.
 
 ## Data sources
 
@@ -705,7 +752,9 @@ key.
 | Piper voices on Hugging Face | downloading voices | MIT code, per-voice licenses |
 | OpenWeather (optional, your own key) | extra current conditions, air quality and, with a One Call subscription, minute-by-minute rain | commercial service with a free tier |
 
-Placefiles you add are fetched from the addresses you give.
+Placefiles you add are fetched from the addresses you give. The live stream
+reaches YouTube only while its pop-up is open: the channel's live page, then
+the stream through yt-dlp and the player.
 
 ## Command line
 
@@ -729,6 +778,7 @@ skydrop --watch            watch for tornado warnings without a window (Settings
 skydrop --watch-stop       stop the background watch
 skydrop --get-voice NAME   download a Piper voice and use it
 skydrop --check            test every data source
+skydrop --live             whether the live stream's channel is on the air, and what plays it here
 skydrop --probe            show which terminal this is and what it supports
 skydrop --graphics MODE    auto, kitty, sixel, iterm, blocks or ascii for this run
 skydrop --block-art ART    auto, sextants or halves (pictures in block characters) for this run
@@ -759,7 +809,7 @@ skydrop --version          the version
 | `%LOCALAPPDATA%\skydrop\` | the program, its private Python, voices, this README and `uninstall.cmd` |
 | `%LOCALAPPDATA%\skydrop\cache\` | cached data, radar scans, the future radar's hours, speech audio, `skydrop.log` and `watch.log` |
 | `%LOCALAPPDATA%\skydrop\bin\skydrop.cmd` | the command |
-| `skydrop-4.3.1-windows.exe`, wherever you put it | the Windows app; while it runs, it is unpacked in a temporary folder (`%TEMP%\_MEI` and some digits) |
+| `skydrop-4.4.0-windows.exe`, wherever you put it | the Windows app; while it runs, it is unpacked in a temporary folder (`%TEMP%\_MEI` and some digits) |
 | the Run key under `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion` | starts the background tornado watch when you log in (only with Watch when closed on) |
 
 ## Troubleshooting
@@ -796,6 +846,11 @@ skydrop --version          the version
   Settings sidebar shows the speech engine and audio player found.
 * **The radar says it has no data**: it may be down for maintenance; press `n`
   for the next nearest radar, or `m` for the national mosaic.
+* **The live stream doesn't play**: `skydrop --live` says whether the channel is
+  live and which programs skydrop found. A yt-dlp error is nearly always an old
+  yt-dlp (`yt-dlp -U`) or a missing deno. If the pop-up stays on "Starting the
+  stream", set Settings > Live stream > Play in to window (mpv's own window) or
+  browser. *Browser* in the pop-up always works.
 * **OpenWeather says "Invalid API key"**: new keys take a few hours to work;
   endpoints that need a paid plan are skipped.
 * **Something in Active errors, or a source keeps failing**: Settings (`0`)
