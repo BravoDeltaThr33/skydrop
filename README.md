@@ -75,13 +75,10 @@ National Weather Service and other free, open sources cover everything.
 | Full pictures | kitty, Ghostty, WezTerm, Konsole, foot | kitty, Ghostty, iTerm2, WezTerm | the app, or Windows Terminal 1.22+ |
 
 Other terminals get pictures in block characters (see
-[Pictures in every terminal](#pictures-in-every-terminal)). The installers add
-numpy where they can: the future radar's downloads decode about five times
-faster with it, and work without it. The live stream needs yt-dlp and mpv (see
-[Live stream](#live-stream)), the music a player such as mpv (see
-[Music](#music)). Windows Terminal
-comes with Windows 11 and is in the Microsoft Store for Windows 10. On a Mac,
-`brew install --cask kitty` or `brew install --cask ghostty` gets the full look.
+[Pictures in every terminal](#pictures-in-every-terminal)). Windows Terminal
+comes with Windows 11 and is in the Microsoft Store for Windows 10. Everything
+else a feature needs, and how to install it, is under
+[Programs skydrop uses](#programs-skydrop-uses).
 
 ## Install
 
@@ -178,6 +175,39 @@ Start it from the Start menu, Windows Terminal's new-tab menu, or `skydrop` in
 a new terminal. Windows Terminal 1.22 or newer shows every picture (as sixel);
 the older console window gets block characters. For the kitty and Ghostty
 look, use the app.
+
+### Programs skydrop uses
+
+skydrop needs only Python and Pillow, which every download brings or installs.
+These programs make each feature work; the installers add Piper and numpy, and
+skydrop says what's missing where a feature needs it (`skydrop --live` for the
+live stream).
+
+| For | Debian, Ubuntu, Mint (`sudo apt install`) | macOS (`brew install`) | Windows (`winget install`) |
+|---|---|---|---|
+| Pictures | kitty (`kitty`), or Ghostty (`ghostty`, Ubuntu 26.04 and later) | kitty or Ghostty (`--cask kitty`, `--cask ghostty`) | the app, or Windows Terminal 1.22+ (`Microsoft.WindowsTerminal`) |
+| Read aloud | Piper (the installer archive adds it); else espeak-ng (`espeak-ng`), pico2wave (`libttspico-utils`), festival's text2wave (`festival`) or spd-say (`speech-dispatcher`) | Piper (the installer); else `say`, built in, or espeak-ng (`espeak-ng`) | Piper (the installer); else Windows' voices, built in |
+| Sound | pw-play (`pipewire-bin`), paplay (`pulseaudio-utils`), aplay (`alsa-utils`) or ffplay (`ffmpeg`) | afplay, built in, or ffplay (`ffmpeg`) | winsound, built in, or ffplay (`Gyan.FFmpeg`) |
+| Desktop pop-ups | notify-send (`libnotify-bin`) | osascript, built in | PowerShell, built in |
+| [Live stream](#live-stream) | yt-dlp and deno (their own downloads, below), mpv 0.36+ (`mpv`) or ffmpeg (`ffmpeg`); xdotool (`xdotool`) places mpv's own window | yt-dlp, deno, mpv or ffmpeg (`yt-dlp`, `deno`, `mpv`, `ffmpeg`) | yt-dlp (`yt-dlp.yt-dlp`), deno (`DenoLand.Deno`), mpv (`shinchiro.mpv`) or ffmpeg (`Gyan.FFmpeg`) |
+| GPS | gpsd (`gpsd`) | gpsd (`gpsd`) | Windows location, built in |
+| `skydrop --window` | tkinter (`python3-tk`) and ImageTk (`python3-pil.imagetk`) | tkinter (`python-tk`, for Homebrew's Python); ImageTk comes with the installer's Pillow | the app |
+| Future radar | numpy, about five times faster: the installer archive adds it, the .deb wants `python3-numpy` | numpy: the installer adds it | numpy: the installer adds it, the app has it |
+
+All of it at once (distributions' own yt-dlp is often too old for YouTube, so
+take yt-dlp's own download and update it with `yt-dlp -U`):
+
+```bash
+# Debian, Ubuntu, Mint
+sudo apt install kitty espeak-ng pipewire-bin libnotify-bin mpv ffmpeg xdotool gpsd python3-tk python3-pil.imagetk python3-numpy
+sudo curl -L https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp -o /usr/local/bin/yt-dlp && sudo chmod a+rx /usr/local/bin/yt-dlp
+curl -fsSL https://deno.land/install.sh | sh
+# macOS (Homebrew)
+brew install --cask ghostty
+brew install yt-dlp deno mpv ffmpeg gpsd python-tk
+# Windows
+winget install Microsoft.WindowsTerminal yt-dlp.yt-dlp DenoLand.Deno shinchiro.mpv Gyan.FFmpeg
+```
 
 ### From a clone of this repository
 
@@ -423,7 +453,8 @@ the stream in your web browser instead.
 
 skydrop draws the stream as it draws the radar: real pictures in kitty,
 Ghostty, iTerm2 and sixel terminals, sextants or half blocks elsewhere, ASCII
-too. Free programs do the rest; none comes with skydrop:
+too. Free programs do the rest; none comes with skydrop (to install them, see
+[Programs skydrop uses](#programs-skydrop-uses)):
 
 * **yt-dlp** finds the stream, with **deno** for YouTube. Distributions' own
   yt-dlp is often too old for YouTube: take yt-dlp's own download, and update
@@ -431,17 +462,6 @@ too. Free programs do the rest; none comes with skydrop:
 * **mpv** 0.36 or later plays it and its sound. Without mpv, **ffmpeg** plays
   it (with sound through PulseAudio or ALSA on Linux and AudioToolbox on macOS,
   none on Windows); an older mpv plays it in its own window.
-
-```
-# Linux
-sudo apt install mpv
-sudo curl -L https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp -o /usr/local/bin/yt-dlp && sudo chmod a+rx /usr/local/bin/yt-dlp
-curl -fsSL https://deno.land/install.sh | sh
-# macOS
-brew install mpv yt-dlp deno
-# Windows
-winget install shinchiro.mpv yt-dlp.yt-dlp DenoLand.Deno
-```
 
 `skydrop --live` checks it all: whether the channel is live, the stream's
 title, and the programs found. Settings > Live stream sets the channel, where
@@ -501,9 +521,8 @@ pictures through, so they're off inside it.
 skydrop's own window (`skydrop.exe`, or `skydrop --window` anywhere) is a small
 terminal that draws like Ghostty with its default font: kitty pictures, the CRT
 glass, and box lines, blocks, sextants and braille drawn to the pixel. On Linux
-and macOS it needs tkinter and Pillow's ImageTk:
-`sudo apt install python3-tk python3-pil.imagetk` on Debian and Ubuntu,
-`brew install python-tk` with Homebrew's Python. `skydrop --window --probe`
+and macOS it needs tkinter and Pillow's ImageTk (see
+[Programs skydrop uses](#programs-skydrop-uses)). `skydrop --window --probe`
 says what the window found.
 
 ## Themes
@@ -865,7 +884,7 @@ skydrop --version          the version
 * **SmartScreen or an antivirus program stops skydrop.exe**: see
   [Windows: the app](#windows-the-app).
 * **`skydrop --window` says it needs tkinter**: see
-  [Pictures in every terminal](#pictures-in-every-terminal), at the end.
+  [Programs skydrop uses](#programs-skydrop-uses).
 * **macOS: the installer asks for the command line developer tools**: that's
   Apple's Python asking to be installed. Accept, or `brew install python`, then
   run `bash install.sh` again.

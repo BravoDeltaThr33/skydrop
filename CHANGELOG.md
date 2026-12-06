@@ -50,6 +50,11 @@ download.
   credit it asks for.
 * The DejaVu fonts' license now has its Arev part, and the .deb's copyright
   file lists the fonts and code from others that skydrop carries.
+* The README's install instructions have a new part, **Programs skydrop
+  uses**: every program a feature needs (pictures, read-aloud, sound, desktop
+  pop-ups, the live stream, GPS, the window, the future radar's speed), with
+  the package that installs it on Debian, Ubuntu and Mint, macOS and Windows,
+  and one block of commands that installs them all.
 
 ## 4.4.0
 
