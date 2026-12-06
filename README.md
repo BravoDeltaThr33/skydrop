@@ -897,4 +897,5 @@ and tzdata, each under its own license (`skydrop.exe --licenses` prints them
 all).
 The look is a tribute to The Weather Channel's WeatherSTAR 4000; skydrop isn't
 affiliated with The Weather Channel, Ghostty, Gibson Ridge or any data
-provider.
+provider, nor with YouTube or Ryan Hall, Y'all, whose live stream `&`
+plays.
