@@ -161,6 +161,15 @@ DEFAULTS = {
     "scen_hover": "on",            # read the forecast under the mouse pointer
     "scen_preload": "on",          # at startup, fetch the runs' hours in the background
     "scen_rolled": "",             # sidebar cards rolled up: outlook, scenario, home, area, layers, mouse, source
+    "live_channel": "",            # the live stream's channel (&): empty is Ryan Hall, Y'all (@RyanHallYall)
+    "live_play": "auto",           # auto | popup | window | browser: where the live stream plays
+    "live_size": "medium",         # small | medium | large: the pop-up's share of the screen's width
+    "live_fps": 12,                # pictures a second in the pop-up (2 to 30)
+    "live_quality": 480,           # 360 | 480 | 720: the stream's lines asked of YouTube
+    "live_volume": 100,            # 0 to 100
+    "live_mpv_path": "",           # mpv, yt-dlp and ffmpeg, where they aren't found on their own
+    "live_ytdlp_path": "",
+    "live_ffmpeg_path": "",
     "gps": "off",                  # off | gpsd | serial | windows
     "gps_host": "localhost:2947",  # gpsd's address
     "gps_device": "",              # a serial GPS: /dev/ttyUSB0, /dev/tty.usbserial..., COM3

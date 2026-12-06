@@ -79,6 +79,7 @@ class ListCard:
         self.note = ""
         self.box = None           # (top, left, height, width) from the last draw
         self.hits = []            # (y, x0, x1, action) from the last draw
+        self.buttons = set()      # (y, x0, x1) of those that are the keys along the foot: they blink
         self.last_click = None
         self.armed = None         # a key pressed once that wants pressing again (remove)
 
@@ -248,6 +249,8 @@ class ListCard:
             return True
         for y, x0, x1, action in self.hits:
             if ev.y == y and x0 <= ev.x < x1:
+                if (y, x0, x1) in self.buttons and hasattr(self.app, "click_blink"):
+                    self.app.click_blink(y, x0, x1, self)      # a key along the foot blinks once
                 action()
                 break
         self.bump()
@@ -378,6 +381,7 @@ class ListCard:
             canvas.put(y, left + 2, ln, inner)
             y += 1
         self.hits = []
+        self.buttons = set()
         for r in range(view):
             index = offset + r
             if index < len(lines):
@@ -401,6 +405,7 @@ class ListCard:
                 if send is not None:
                     self.hits.append((first_key + kl, left + 2 + x0, left + 2 + x1,
                                       lambda s=send: self.key(s)))
+                    self.buttons.add((first_key + kl, left + 2 + x0, left + 2 + x1))
         if self.edit is not None or self.finding:
             ey = ty + len(tail) - 2
             text = (self.edit["text"] if self.edit is not None else self.find)
@@ -1125,6 +1130,7 @@ class AlertsCard(ListCard):
         canvas.put(top + box_height - 2, left + 2, foot, inner)
         self.box = (top, left, box_height, box_width)
         self.hits = []
+        self.buttons = set()
 
 
 # ============================================================================================

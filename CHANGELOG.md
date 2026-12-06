@@ -1,5 +1,35 @@
 # Changelog
 
+## 4.4.0
+
+A live stream on any screen, for the nights with bad weather, and buttons
+that blink when you click them.
+
+* **New**: `&` opens a pop-up over the top-left corner of any screen, under
+  the tabs, that plays Ryan Hall, Y'all's YouTube live stream, his live
+  coverage when severe weather breaks out, with its sound. It says so when the
+  channel isn't live. `&` again closes it; `|` or its *Mute* button mutes it;
+  *Browser* opens the stream in your web browser instead. It goes quiet by
+  itself while skydrop reads aloud or a tornado alarm sounds.
+* skydrop draws the stream as it draws the radar: real pictures in kitty,
+  Ghostty, iTerm2 and sixel terminals, sextants or half blocks in the others,
+  ASCII too. The pop-up lies over the screen's own pictures without hiding
+  them: the radar loop keeps going around it.
+* It needs yt-dlp (with deno, for YouTube) and mpv 0.36 or later, or ffmpeg;
+  none comes with skydrop. Without them the pop-up says what to install, and
+  *Browser* still works. `skydrop --live` says whether the channel is live
+  and which programs it found.
+* **Settings > Live stream**: another channel, where it plays (the pop-up,
+  mpv's own window or the browser), the pop-up's size, the quality, frames a
+  second, the volume, and where yt-dlp, mpv and ffmpeg are if skydrop doesn't
+  find them.
+* **New**: on Radar, Maps and Scenarios whatever you click blinks once, its
+  own colors swapped for a fifth of a second, so you can see the click took:
+  the toolbox's buttons and card titles, the warnings listed there, the
+  buttons and time strip under the map, the panes' title bars, and the keys
+  along the foot of the Radar cards. It works the same in every theme, with
+  pictures, blocks or ASCII.
+
 ## 4.3.1
 
 Every key, click and command-line option checked against what it does, and

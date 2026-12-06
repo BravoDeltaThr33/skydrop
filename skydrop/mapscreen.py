@@ -1149,6 +1149,7 @@ class MapsScreen:
         top = lay.get("body_top") or 0
         for row, x0, x1, action in lay.get("toolbar_hits") or []:
             if ev.y - top == row and x0 <= ev.x < x1:
+                self.click_blink(ev.y, x0, x1)
                 self.maps_action(action)
                 return True
         hit = self.maps_hit(ev)
@@ -1204,6 +1205,7 @@ class MapsScreen:
         rel = ev.x - lay["side_x"]
         for row, x0, x1, action in self.maps_state.get("_side_hits") or []:
             if row == line and x0 <= rel < x1:
+                self.click_blink(ev.y, lay["side_x"] + x0, lay["side_x"] + x1)
                 self.maps_action(action)
                 return True
         return True

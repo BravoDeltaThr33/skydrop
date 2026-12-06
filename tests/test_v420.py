@@ -1559,6 +1559,9 @@ class FakeApp(SS.ScenariosScreen):
     def flash(self, msg, secs=3.5):
         self.flashes.append(msg)
 
+    def click_blink(self, y, x0, x1, card=None):     # the app's (4.4.0): the clicked button blinks
+        self.blinked = (y, x0, x1)
+
     def save_cfg(self, *keys):
         self.saved += keys
 

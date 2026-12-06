@@ -115,8 +115,11 @@ class Canvas:
         """Complete image blocks that nothing was drawn over: [(slot, y, x, cols, rows)].
 
         A block partly covered by later text (the help box, a dialog) is left out, so the
-        text stays visible instead of the picture hiding it."""
-        out = []
+        text stays visible instead of the picture hiding it. An overlay (the live stream's
+        pop-up) is a picture drawn over the others: a block under it stays whole, and the
+        overlays come last, to be shown on top."""
+        out, over = [], []
+        blocks = []
         for slot, rows in self.img_rows.items():
             spec = registry.current.get(slot)
             if not spec:
@@ -125,28 +128,56 @@ class Canvas:
             if not first:
                 continue
             y0, x0, w0, fill = first
-            blank_c, blank_s = [" "] * w0, [fill] * w0
             ok = True
             for r in range(spec.rows):
                 got = rows.get(r)
                 if not got or got[0] != y0 + r or got[1] != x0 or got[2] != w0:
                     ok = False
                     break
-                yy = y0 + r
-                if self.chars[yy][x0:x0 + w0] != blank_c or self.styles[yy][x0:x0 + w0] != blank_s:
-                    ok = False
-                    break
             if ok:
+                blocks.append((slot, spec, y0, x0, w0, fill))
+        # the overlays first: whole ones are the cells the others may lie under
+        tops = []
+        for slot, spec, y0, x0, w0, fill in blocks:
+            if getattr(spec, "overlay", False) and self._blank(y0, x0, w0, spec.rows, fill):
+                tops.append((y0, x0, w0, spec.rows, fill))
+                over.append((slot, y0, x0, spec.cols, spec.rows))
+        for slot, spec, y0, x0, w0, fill in blocks:
+            if not getattr(spec, "overlay", False) and self._blank(y0, x0, w0, spec.rows, fill, tops):
                 out.append((slot, y0, x0, spec.cols, spec.rows))
-        return out
+        return out + over
+
+    def _blank(self, y0, x0, w0, rows, fill, tops=()):
+        """Whether a block's cells are still as it left them (blank, in its fill): where an
+        overlay lies over it, the overlay's own blank cells count too."""
+        blank_c, blank_s = [" "] * w0, [fill] * w0
+        for yy in range(y0, y0 + rows):
+            if yy >= self.h:
+                return False
+            rc, rs = self.chars[yy][x0:x0 + w0], self.styles[yy][x0:x0 + w0]
+            if rc == blank_c and rs == blank_s:
+                continue
+            if not tops:
+                return False
+            for k in range(w0):
+                x = x0 + k
+                want = fill
+                for ty, tx, tw, th, tfill in tops:
+                    if ty <= yy < ty + th and tx <= x < tx + tw:
+                        want = tfill
+                        break
+                if rc[k] != " " or rs[k] != want:
+                    return False
+        return True
 
 
 class ImageSpec:
-    __slots__ = ("slot", "key", "cols", "rows", "builder", "bg", "back")
+    __slots__ = ("slot", "key", "cols", "rows", "builder", "bg", "back", "overlay")
 
-    def __init__(self, slot, key, cols, rows, builder, bg, back=None):
+    def __init__(self, slot, key, cols, rows, builder, bg, back=None, overlay=False):
         self.slot, self.key, self.cols, self.rows, self.builder, self.bg = slot, key, cols, rows, builder, bg
         self.back = back          # the color the picture is drawn on (None: a picture of its own, the radar)
+        self.overlay = overlay    # drawn over the other pictures, and new every frame (the live stream)
 
 
 class ImageRegistry:
@@ -166,6 +197,7 @@ class ImageRegistry:
         self.errors = {}
         self.tint = None                  # img -> img (a CRT phosphor), applied to every picture
         self.tint_key = None
+        self.over_cache = {}              # slot -> ((key, w, h, tint), picture): an overlay's newest only
 
     def _failed(self, slot, e):
         self.errors[slot] = f"{type(e).__name__}: {e}"
@@ -203,20 +235,22 @@ class ImageRegistry:
     def begin_frame(self):
         self.current = {}
 
-    def block(self, slot, key, cols, rows, builder, bg="text", back=None):
+    def block(self, slot, key, cols, rows, builder, bg="text", back=None, overlay=False):
         """Return `rows` lines that draw the picture.
 
         builder(kind, w, h) -> PIL image, or a list of lines for text kinds.
         kind is "pixels" (w,h in pixels), "blocks" (w cols, h rows) or "ascii".
         `back`: the color the builder draws the picture on, when it has one (CRT mode
-        shows it as the tube shows that background)."""
+        shows it as the tube shows that background).
+        overlay: a picture over the others that changes every frame (the live stream): kept
+        out of the caches, and shown on top of the pictures it lies over."""
         cols, rows = max(1, int(cols)), max(1, int(rows))
         if self.pixels and gfx.HAVE_PIL:
-            self.current[slot] = ImageSpec(slot, key, cols, rows, builder, bg, back)
+            self.current[slot] = ImageSpec(slot, key, cols, rows, builder, bg, back, overlay)
             return [[(" " * cols, ("@img", slot, r, bg))] for r in range(rows)]
         kind = "ascii" if self.mode == "ascii" else "blocks"
         ck = (key, kind if kind == "ascii" else self.art, cols, rows)
-        hit = self.text_cache.get(ck)
+        hit = None if overlay else self.text_cache.get(ck)
         if hit is not None:
             self.text_cache.move_to_end(ck)
             return hit
@@ -230,6 +264,8 @@ class ImageRegistry:
             return [[(" " * cols, bg)] for _ in range(rows)]
         hit = res if isinstance(res, list) else gfx.block_lines(res, cols, rows,
                                                                  self.art if kind == "blocks" else "halves")
+        if overlay:
+            return hit
         self.text_cache[ck] = hit
         self.text_cells += cols * rows
         while len(self.text_cache) > 1 and (len(self.text_cache) > 96 or self.text_cells > 250000):
@@ -242,6 +278,10 @@ class ImageRegistry:
         if spec is None:
             return None
         ck = (spec.key, w, h, self.tint_key)
+        if getattr(spec, "overlay", False):
+            got = self.over_cache.get(slot)
+            if got is not None and got[0] == ck:
+                return got[1]
         hit = self.pix_cache.get(ck)
         if hit is not None:
             self.pix_cache.move_to_end(ck)
@@ -267,6 +307,9 @@ class ImageRegistry:
             img = img.convert("RGB")
         if self.tint is not None and self.tint_key is not None:
             img = self.tint(img, spec.key, spec.back)
+        if getattr(spec, "overlay", False):
+            self.over_cache[slot] = (ck, img)
+            return img
         self.pix_cache[ck] = img
         self.pix_bytes += img.size[0] * img.size[1] * 3
         while len(self.pix_cache) > 1 and (len(self.pix_cache) > 64 or self.pix_bytes > 128 * 1024 * 1024):
@@ -276,6 +319,7 @@ class ImageRegistry:
 
     def forget(self):
         self.text_cache.clear()
+        self.over_cache.clear()
         self.text_cells = 0
         self.pix_cache.clear()
         self.pix_bytes = 0
@@ -289,6 +333,11 @@ class _KittyLayer:
     # other frames go blank.
     MAX_PICTURES = 40
     MAX_BYTES = 160 * 1024 * 1024
+    # an overlay (the live stream's pop-up) has two picture numbers of its own, taken in turn:
+    # each frame goes into the one not on screen, is shown, and the other is taken away. It is
+    # shown over the other pictures (z 1; the CRT glass is at 10 and up).
+    OVER_BASE = 500
+    OVER_Z = 1
 
     def __init__(self, caps=None):
         self.ids = OrderedDict()   # (key, w, h) -> image id
@@ -297,6 +346,8 @@ class _KittyLayer:
         self.pids = {}
         self.next_id = 7000
         self.spare = []            # ids the terminal holds a single pixel for, to take new pictures
+        self.over = {}             # an overlay's slot -> (its picture's key, the id it is in)
+        self.over_ids = {}         # an overlay's slot -> its two ids
         # how pictures go: in temporary files when the terminal runs on this computer and
         # reads them (no encoding at all), else compressed pixels or PNG through the terminal
         self.folder = getattr(caps, "kitty_dir", "") or ""
@@ -309,6 +360,7 @@ class _KittyLayer:
             self.ids = OrderedDict()
             self.sizes = {}
             self.spare = []
+            self.over = {}
 
     def _new_id(self, need, busy, out):
         """An id for a picture of `need` bytes: a new one while the terminal keeps few, else the
@@ -355,6 +407,10 @@ class _KittyLayer:
         busy |= {self.ids[ck] for ck in (self._key(s, c, r, registry, cell)[0] for s, _y, _x, c, r in wanted)
                  if ck in self.ids}
         for slot, y, x, cols, rows in wanted:
+            if getattr(registry.current[slot], "overlay", False):
+                if self._overlay(slot, y, x, cols, rows, registry, cell, out):
+                    keep.add(slot)
+                continue
             ck, w, h = self._key(slot, cols, rows, registry, cell)
             iid = self.ids.get(ck)
             if iid is None:
@@ -381,6 +437,32 @@ class _KittyLayer:
         for slot in [s for s in self.placed if s not in keep]:
             old = self.placed.pop(slot)
             out.append(gfx.kitty_delete_placement(old[0], self.pid(slot)))
+
+    def _overlay(self, slot, y, x, cols, rows, registry, cell, out):
+        """Show an overlay's newest picture over the others: True when it is on screen."""
+        ck, w, h = self._key(slot, cols, rows, registry, cell)
+        shown = self.over.get(slot)
+        old = self.placed.get(slot)
+        if shown is None or shown[0] != ck:
+            img = registry.image(slot, w, h)
+            if img is None:
+                return old is not None          # the last picture stays until there's a new one
+            ids = self.over_ids.get(slot)
+            if ids is None:
+                first = self.OVER_BASE + 2 * len(self.over_ids)
+                ids = self.over_ids[slot] = (first, first + 1)
+            iid = ids[1] if shown is not None and shown[1] == ids[0] else ids[0]
+            out.append(gfx.kitty_transmit(iid, img, self.folder, self.z))
+            self.over[slot] = shown = (ck, iid)
+        iid = shown[1]
+        want = (iid, y, x, cols, rows)
+        if old != want:
+            out.append(f"\x1b[{y + 1};{x + 1}H")
+            out.append(gfx.kitty_place(iid, self.pid(slot), cols, rows, self.OVER_Z))
+            if old and old[0] != iid:
+                out.append(gfx.kitty_delete_placement(old[0], self.pid(slot)))
+            self.placed[slot] = want
+        return True
 
 
 class Outlines:
@@ -506,6 +588,7 @@ class _SixelLayer:
     def __init__(self):
         self.shown = {}            # slot -> (key, y, x, cols, rows, w, h)
         self.cache = OrderedDict() # (key, w, h) -> sixel string
+        self.over = {}             # an overlay's slot -> ((key, w, h), its newest sixel string)
 
     def encode(self, img, cols, rows):
         return gfx.sixel_encode(img, 255)
@@ -516,27 +599,39 @@ class _SixelLayer:
     def update(self, wanted, registry, cell, out, force=False):
         cw, ch = cell
         keep = set()
+        drawn = []                 # where pictures were drawn this time: an overlay over one goes again
         for slot, y, x, cols, rows in wanted:
             spec = registry.current[slot]
             w, h = cols * cw, rows * ch
             want = (spec.key, y, x, cols, rows, w, h, registry.tint_key)
             keep.add(slot)
-            if not force and self.shown.get(slot) == want:
+            over = getattr(spec, "overlay", False)
+            under = over and any(y < dy + dr and dy < y + rows and x < dx + dc and dx < x + cols
+                                 for dy, dx, dc, dr in drawn)
+            if not force and not under and self.shown.get(slot) == want:
                 continue
             ck = (spec.key, w, h, registry.tint_key)
-            data = self.cache.get(ck)
+            if over:
+                got = self.over.get(slot)
+                data = got[1] if got is not None and got[0] == ck else None
+            else:
+                data = self.cache.get(ck)
             if data is None:
                 img = registry.image(slot, w, h)
                 if img is None:
                     continue
                 data = self.encode(img, cols, rows)
-                self.cache[ck] = data
+                if over:
+                    self.over[slot] = (ck, data)
+                else:
+                    self.cache[ck] = data
                 while len(self.cache) > 1 and (len(self.cache) > 24 or
                                                sum(len(v) for v in self.cache.values()) > 64 * 1024 * 1024):
                     self.cache.popitem(last=False)
             out.append(f"\x1b[{y + 1};{x + 1}H")
             out.append(data)
             self.shown[slot] = want
+            drawn.append((y, x, cols, rows))
         for slot in [s for s in self.shown if s not in keep]:
             del self.shown[slot]
 
