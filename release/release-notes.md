@@ -16,7 +16,10 @@ TX (75201); press `z` to set your own ZIP code. No account or API key is needed.
 Installing over 3.18.0 keeps your settings, and the Windows app shares them with
 the terminal version. The app isn't signed with a paid certificate, so the first
 time Windows SmartScreen may say it protected your PC: choose **More info**, then
-**Run anyway**.
+**Run anyway**. The programs each feature needs beyond Python and Pillow (the
+live stream's yt-dlp and mpv, a voice, a sound player, gpsd and the rest), with
+the command that installs each on Linux, macOS and Windows, are in the README's
+install instructions under *Programs skydrop uses*.
 
 ## What's new
 
@@ -26,7 +29,8 @@ time Windows SmartScreen may say it protected your PC: choose **More info**, the
   `skydrop --credits` and in `CREDITS.md`, which comes with every download.
   The status line names Open-Meteo.com, the map keeps OpenStreetMap's and
   RainViewer's credits whenever their map or radar shows, and Settings gives
-  each Piper voice's terms.
+  each Piper voice's terms. The README's install instructions list every
+  program skydrop uses, with the command that installs it on each system.
 * **4.4.0, the live stream** (`&`): a pop-up over the top-left corner of any
   screen plays Ryan Hall, Y'all's YouTube live stream (or the channel you name
   in Settings > Live stream) with its sound, as real pictures in kitty,

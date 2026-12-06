@@ -6,7 +6,9 @@ Here: that every data source, voice, font and library in skydrop has its credit,
 exact words its terms ask for; that CREDITS.md is the module's; the card, the help's c, the
 About section and the flag; the map credits OpenStreetMap and RainViewer require, which stay
 on with Map credit off, on the small maps and in text; the status line's Open-Meteo.com; the
-.deb's copyright file and the DejaVu license's Arev part; and the release's texts."""
+.deb's copyright file and the DejaVu license's Arev part; the release's texts; and that the
+README's install instructions name every program skydrop uses (skydrop/programs.py), with its
+package on each system, and that every program the code runs is in that list."""
 
 import contextlib
 import io
@@ -24,7 +26,7 @@ sys.path.insert(0, os.path.join(ROOT, "tools"))
 os.environ.setdefault("XDG_CACHE_HOME", tempfile.mkdtemp(prefix="sd-cache-"))
 os.environ.setdefault("XDG_CONFIG_HOME", tempfile.mkdtemp(prefix="sd-config-"))
 
-from skydrop import VERSION, cli, credits, gfx  # noqa: E402
+from skydrop import VERSION, cli, credits, gfx, programs  # noqa: E402
 from skydrop import app as AP  # noqa: E402
 from skydrop import canvas as CV  # noqa: E402
 from skydrop import radar as R  # noqa: E402
@@ -495,6 +497,99 @@ class TestLicenseFiles(unittest.TestCase):
             for line in lines[1:]:
                 self.assertTrue(re.match(r"^[A-Z][\w-]*: ", line) or line.startswith(" "), line)
                 self.assertNotEqual(line.strip(), "")
+
+
+# ---------------------------------------------------------------------------- the programs it uses
+def install_part():
+    """The README's Install > Programs skydrop uses, up to the next heading."""
+    readme = read("README.md")
+    start = readme.index("### Programs skydrop uses")
+    end = re.compile(r"\n#{2,3} ").search(readme, start + 10).start()    # not the commands' "# macOS"
+    return readme[start:end]
+
+
+def programs_the_code_runs():
+    """Every program skydrop looks for or runs by name, read from its code."""
+    found = set()
+    for name in sorted(os.listdir(os.path.join(ROOT, "skydrop"))):
+        if not name.endswith(".py"):
+            continue
+        src = read("skydrop", name)
+        for rx in (r'shutil\.which\(\s*"([^"]+)"', r'(?<![.\w])find(?:_program)?\(\s*"([^"]+)"',
+                   r'(?:subprocess\.\w+|Popen)\(\s*\[\s*"([^"]+)"'):
+            found.update(re.findall(rx, src))
+        for players in re.findall(r"^\s*PLAYERS\s*=\s*\(([^)]*)\)", src, re.M):
+            found.update(re.findall(r'"([^"]+)"', players))
+    return found
+
+
+class TestTheProgramsItUses(unittest.TestCase):
+    """2026-12-06: the programs that make skydrop fully work are always in the install
+    instructions. A feature that runs a new program fails here until skydrop/programs.py
+    and the README's table name it."""
+
+    def test_the_install_instructions_have_them(self):
+        readme = read("README.md")
+        self.assertIn("### Programs skydrop uses", readme[readme.index("## Install"):readme.index("## First run")])
+        for where in ("## Requirements", "## Live stream", "## Pictures in every terminal"):
+            part = readme[readme.index(where):]
+            self.assertIn("(#programs-skydrop-uses)", part[:part.index("\n## ", 5)], where)
+
+    def test_every_program_the_code_runs_is_listed(self):
+        found = programs_the_code_runs()
+        self.assertTrue({"yt-dlp", "mpv", "deno", "notify-send", "pw-play", "espeak-ng", "say"} <= found, found)
+        names = {p.name for p in programs.PROGRAMS}
+        known = names | set(programs.SYSTEM) | set(programs.ALIASES)
+        self.assertEqual(sorted(found - known), [], "add them to skydrop/programs.py and the README")
+        self.assertTrue(set(programs.ALIASES.values()) <= names)
+
+    def test_the_readme_names_each_program_and_its_packages(self):
+        part = install_part()
+        for p in programs.PROGRAMS:
+            self.assertIn(p.name.lower(), part.lower(), p.name)
+            for how in (p.linux, p.macos, p.windows):
+                if how and how[1]:
+                    self.assertIn(how[1], part, (p.name, how))
+
+    def test_the_table_has_a_row_for_each_feature(self):
+        part = install_part()
+        rows = [line for line in part.splitlines() if line.startswith("| ") and not line.startswith("| For ")]
+        firsts = [re.sub(r"\[([^]]+)\]\([^)]*\)", r"\1", row.split("|")[1]).strip().strip("`") for row in rows]
+        self.assertEqual(firsts, list(programs.FEATURES))
+        self.assertEqual({p.feature for p in programs.PROGRAMS}, set(programs.FEATURES))
+        for row in rows:
+            self.assertEqual(row.count("|"), 5, row)            # a cell for each system
+
+    def test_the_commands_install_only_listed_packages(self):
+        part = install_part()
+        block = part[part.index("```bash"):part.index("```", part.index("```bash") + 3)]
+        lines = block.splitlines()
+        known = {system: {how[1] for how in programs.packages(system)}
+                 for system in ("linux", "macos", "windows")}
+        apt = [w for line in lines if line.startswith("sudo apt install ") for w in line.split()[3:]]
+        brew = [w for line in lines if line.startswith("brew install ") for w in line.split()[2:] if w != "--cask"]
+        win = [w for line in lines if line.startswith("winget install ") for w in line.split()[2:]]
+        self.assertTrue(apt and brew and win)
+        self.assertEqual([w for w in apt if w not in known["linux"]], [])
+        self.assertEqual([w for w in brew if w not in known["macos"]], [])
+        self.assertEqual([w for w in win if w not in known["windows"]], [])
+        self.assertEqual(sorted(set(win)), sorted(known["windows"]))     # every winget package
+        for how in programs.packages("linux"):
+            if how[0] == "web":
+                self.assertIn(how[1], block)                             # yt-dlp's and deno's downloads
+        for name in ("yt-dlp", "deno", "mpv", "ffmpeg"):                 # the live stream on each system
+            self.assertTrue(any(name in w for w in apt + brew + win if w) or name in block, name)
+
+    def test_packages_per_system(self):
+        self.assertIn(("winget", "shinchiro.mpv"), programs.packages("windows"))
+        self.assertIn(("cask", "ghostty"), programs.packages("macos"))
+        self.assertIn(("apt", "libnotify-bin"), programs.packages("linux"))
+        self.assertNotIn(programs.BUILT_IN, programs.packages("macos"))
+        self.assertEqual(len(programs.packages("linux")), len(set(programs.packages("linux"))))
+
+    def test_the_release_texts_point_to_them(self):
+        self.assertIn("Programs skydrop uses", flat(read("CHANGELOG.md").split("## 4.4.0")[0]).replace("*", ""))
+        self.assertIn("*Programs skydrop uses*", flat(read("release", "release-notes.md")))
 
 
 if __name__ == "__main__":
