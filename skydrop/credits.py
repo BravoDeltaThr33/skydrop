@@ -105,12 +105,12 @@ SECTIONS = [
     ]),
     ("Music", [
         ("",
-         "skydrop's own background music (~, and in Local on the 8s) is four tracks from OpenGameArt.org "
-         "(https://opengameart.org), which their composers dedicated to the public domain under CC0 1.0 "
-         "Universal (https://creativecommons.org/publicdomain/zero/1.0/). skydrop made them quieter, all to the "
-         "same loudness, faded or trimmed their ends and encoded them again as MP3; they stay in the public "
-         "domain. The license: skydrop/music/LICENSE-CC0.txt."),
-    ] + [(title, f"by {artist} ({page}).") for _file, title, artist, page in MUSIC] + [
+         "skydrop's own background music (~, and in Local on the 8s) is four smooth jazz tracks by Kevin MacLeod "
+         "(incompetech.com), licensed under Creative Commons: By Attribution 4.0 License "
+         "(https://creativecommons.org/licenses/by/4.0/). skydrop trimmed the silence at their ends, made them "
+         "all the same loudness, with a limiter on the loudest peaks, and encoded them again as MP3. The license "
+         "and the changes: skydrop/music/LICENSE-CC-BY-4.0.txt."),
+    ] + [(title, f"{artist} (incompetech.com), {page}") for _file, title, artist, page in MUSIC] + [
         ("Your own music",
          "what you put in your music folder stays yours. skydrop plays it on your computer, and never copies it "
          "or sends it anywhere."),

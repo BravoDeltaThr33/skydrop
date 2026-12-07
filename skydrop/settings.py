@@ -444,8 +444,8 @@ FIELDS = [
      "alarm sounds or the live stream plays."),
     ("fld", "music_tracks", "Tracks", "choice:" + ",".join(MU.TRACK_SETS),
      "mine: the music in your music folder, and skydrop's own four tracks while it has none. all: yours and "
-     "skydrop's together. skydrop: skydrop's own only. Their composers put skydrop's tracks in the public "
-     "domain; About > Credits names them."),
+     "skydrop's together. skydrop: skydrop's own only. skydrop's own are smooth jazz by Kevin MacLeod "
+     "(incompetech.com), licensed under Creative Commons: By Attribution 4.0; About > Credits has their credits."),
     ("fld", "music_shuffle", "Shuffle", ONOFF, "Play the tracks in a random order; off: in the order of their names."),
     ("fld", "music_folder", "Music folder", "text",
      "Where your own music is: MP3 files, and folders of them (mpv and ffplay play Ogg, FLAC, M4A and WAV files "

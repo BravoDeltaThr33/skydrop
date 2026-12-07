@@ -96,20 +96,21 @@ non-commercial or research use only.
 
 ## Music
 
-skydrop's own background music (~, and in Local on the 8s) is four tracks from
-OpenGameArt.org (https://opengameart.org), which their composers dedicated to
-the public domain under CC0 1.0 Universal
-(https://creativecommons.org/publicdomain/zero/1.0/). skydrop made them quieter,
-all to the same loudness, faded or trimmed their ends and encoded them again as
-MP3; they stay in the public domain. The license: skydrop/music/LICENSE-CC0.txt.
+skydrop's own background music (~, and in Local on the 8s) is four smooth jazz
+tracks by Kevin MacLeod (incompetech.com), licensed under Creative Commons: By
+Attribution 4.0 License (https://creativecommons.org/licenses/by/4.0/). skydrop
+trimmed the silence at their ends, made them all the same loudness, with a
+limiter on the loudest peaks, and encoded them again as MP3. The license and the
+changes: skydrop/music/LICENSE-CC-BY-4.0.txt.
 
-- **Midnight Cruiser**: by Zane Little
-  (https://opengameart.org/content/midnight-cruiser).
-- **Blue Rain**: by Alex McCulloch (Pro Sensory)
-  (https://opengameart.org/content/blue-rain).
-- **Apple Cider**: by Zane Little (https://opengameart.org/content/apple-cider).
-- **Elevator Music 2**: by Alex McCulloch (Pro Sensory)
-  (https://opengameart.org/content/elevator-music-2).
+- **Night in Venice**: Kevin MacLeod (incompetech.com),
+  https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1900056
+- **Airport Lounge**: Kevin MacLeod (incompetech.com),
+  https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1100806
+- **Study And Relax**: Kevin MacLeod (incompetech.com),
+  https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1900030
+- **Bossa Antigua**: Kevin MacLeod (incompetech.com),
+  https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1700069
 - **Your own music**: what you put in your music folder stays yours. skydrop
   plays it on your computer, and never copies it or sends it anywhere.
 
