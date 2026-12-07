@@ -2,4 +2,5 @@
 70c56bc02cedf72ee8df830bef89f286540fdc141996c407b264ec02dbe05cfb  skydrop_4.6.1_all.deb
 ac7644397d0572528d9aed7fb66206e23db7ac91efa82e5275ac7a5f2ae5527d  skydrop-4.6.1-macos.zip
 467bd3c9b52dbebe45dd1dcd6785ecd66a3e33099a990567112240a6ab5bac23  skydrop-4.6.1-windows.zip
+a70e1b5d6cf112b8211fae33e447e347e791f4f0332332f4d9b4eb21c7f4f3bb  skydrop-4.6.1-windows.exe
 a004d593904005af249efd7270fa91a997fd4067d83df68e15bcadc804d56934  skydrop-4.6.0-screenshots.zip
