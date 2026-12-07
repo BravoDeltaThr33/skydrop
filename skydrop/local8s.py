@@ -5,6 +5,7 @@ import datetime as dt
 import time
 
 from . import charts, icons, scripts, ui
+from .music import KEY as MUSIC_KEY
 from .radar import summary_lines
 from .text import big_text, center_line, corners, padto, seglen, wrap_plain
 from .theme import alert_style, blend, pop_style, temp_style
@@ -195,10 +196,22 @@ class Local8s:
             canvas.put(H - 2, 0, padto([(" " + v.flash_msg, "stkey")], W, "status"))
         else:
             canvas.put(H - 2, 0, v.ticker.render(W, "crawl" if (v.cfg.get("ticker") == "crawl") else "paged"))
-        hint = " Esc/L exit   ← → page   space " + ("resume" if self.paused else "pause") + \
-               "   s " + ("stop" if sp.active else "read this page") + "   n narration " + \
-               ("on" if str(v.cfg.get("narrate")) == "on" else "off") + " "
-        canvas.put(H - 1, 0, padto([(hint, "status")], W, "status"))
+        canvas.put(H - 1, 0, padto([(self.hint(v, sp, W), "status")], W, "status"))
+
+    def hint(self, v, sp, W):
+        """The keys along the foot, closer together (and "read" for "read this page") where W is
+        narrow."""
+        music = getattr(v, "music", None)
+        items = [("Esc/L", "exit"), ("← →", "page"), ("space", "resume" if self.paused else "pause"),
+                 ("s", "stop" if sp.active else "read this page"),
+                 ("n", "narration " + ("on" if str(v.cfg.get("narrate")) == "on" else "off")),
+                 (MUSIC_KEY, "music " + ("on" if music is not None and music.want else "off"))]
+        hint = ""
+        for gap, read in (("   ", "read this page"), ("  ", "read this page"), ("  ", "read")):
+            hint = " " + gap.join(f"{k} {read if w == 'read this page' else w}" for k, w in items) + " "
+            if len(hint) <= W:
+                break
+        return hint
 
     def body(self, m, page, w, h):
         large = h >= 22 and w >= 90

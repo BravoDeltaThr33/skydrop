@@ -11,14 +11,15 @@ import sys
 import textwrap
 
 from .guide import section_lines
+from .music import TRACKS as MUSIC
 
 TITLE = "Credits"
 
 INTRO = ("skydrop is free software under the MIT License, copyright (c) 2026 BravoDeltaThr33. It is built on "
-         "the work of many others: the data and maps it shows, the fonts and code it carries, the voices it "
-         "downloads and the programs it works with. Each is credited here, with the terms it comes under. The "
-         "license texts are in LICENSE and skydrop/fonts beside the program, and skydrop --licenses prints them "
-         "all (skydrop.exe's too).")
+         "the work of many others: the data and maps it shows, the fonts, code and music it carries, the voices "
+         "it downloads and the programs it works with. Each is credited here, with the terms it comes under. The "
+         "license texts are in LICENSE, skydrop/fonts and skydrop/music beside the program, and skydrop "
+         "--licenses prints them all (skydrop.exe's too).")
 
 # [(heading, [(who, what they give and the terms)])]: an empty who is a paragraph of its own
 SECTIONS = [
@@ -102,6 +103,18 @@ SECTIONS = [
                   "(MIT License). skydrop's installers add it to skydrop's own Python on your computer; none of "
                   "skydrop's downloads carries it."),
     ]),
+    ("Music", [
+        ("",
+         "skydrop's own background music (~, and in Local on the 8s) is four tracks from OpenGameArt.org "
+         "(https://opengameart.org), which their composers dedicated to the public domain under CC0 1.0 "
+         "Universal (https://creativecommons.org/publicdomain/zero/1.0/). skydrop made them quieter, all to the "
+         "same loudness, faded or trimmed their ends and encoded them again as MP3; they stay in the public "
+         "domain. The license: skydrop/music/LICENSE-CC0.txt."),
+    ] + [(title, f"by {artist} ({page}).") for _file, title, artist, page in MUSIC] + [
+        ("Your own music",
+         "what you put in your music folder stays yours. skydrop plays it on your computer, and never copies it "
+         "or sends it anywhere."),
+    ]),
     ("Fonts and code in skydrop", [
         ("DejaVu fonts",
          "DejaVu Sans, Sans Condensed and Sans Mono 2.37: Bitstream Vera Fonts copyright (c) 2003 Bitstream, "
@@ -152,6 +165,9 @@ SECTIONS = [
         ("Speech and sound",
          "eSpeak NG, SVOX Pico, Festival, speech-dispatcher, the macOS and Windows voices, and the players: "
          "PipeWire's, PulseAudio's or ALSA's, afplay or ffplay."),
+        ("Music players",
+         "mpv, mpg123, FFmpeg's ffplay, PipeWire's pw-play or PulseAudio's paplay (each under its own GPL, LGPL "
+         "or MIT license), afplay on a Mac, or Windows' own player."),
         ("Desktop",
          "notify-send (libnotify) for pop-ups on Linux, gpsd for a GPS, and the terminals' picture protocols: "
          "the kitty graphics protocol, sixel and iTerm2's inline images."),
@@ -217,7 +233,8 @@ def markdown(width=80):
                              break_long_words=False)
 
     out = [f"# {TITLE}", ""]
-    out += para(INTRO.replace("LICENSE and skydrop/fonts", "[LICENSE](LICENSE) and [skydrop/fonts](skydrop/fonts)")
+    out += para(INTRO.replace("LICENSE, skydrop/fonts and skydrop/music",
+                              "[LICENSE](LICENSE), [skydrop/fonts](skydrop/fonts) and [skydrop/music](skydrop/music)")
                 .replace("skydrop --licenses", "`skydrop --licenses`").replace("skydrop.exe's", "`skydrop.exe`'s"))
     out.append("")
     for heading, rows in SECTIONS:

@@ -29,6 +29,7 @@ DISK_CACHE_DIR = os.path.join(CACHE_DIR, "http")
 TTS_DIR = os.path.join(CACHE_DIR, "speech")
 DATA_DIR = os.path.join(_DATA_HOME, APP)
 VOICES_DIR = os.path.join(DATA_DIR, "voices")
+MUSIC_DIR = os.path.join(CONFIG_DIR, "music")      # your own music (Settings > Music)
 LOG_PATH = os.path.join(CACHE_DIR, "skydrop.log")
 
 

@@ -8,6 +8,7 @@ import time
 
 from . import APP, VERSION, gfx, mapscreen, osdeps, scenscreen, screens, screens2
 from . import live as LV
+from . import music as MU
 from . import crt as C
 from .canvas import PIXEL_MODES, Canvas, ImageRegistry, Renderer
 from .config import intval, on
@@ -71,9 +72,10 @@ HELP = [
     ("J K", "scroll the detail pane or sidebar"),
     ("s", "read this screen aloud (s again or Esc stops)"),
     ("[ ]", "previous / next sentence while reading"),
-    ("L", "Local on the 8s: ← → pages, space pauses, n narration, s reads, Esc leaves"),
+    ("L", "Local on the 8s: ← → pages, space pauses, n narration, s reads, ~ music, Esc leaves"),
     ("&", "the live stream: a pop-up in the top-left corner plays Ryan Hall, Y'all's live coverage"),
     ("", "& again closes it, | mutes it (| again: sound); Settings > Live stream for its size and players"),
+    (MU.KEY, "music, on any screen (Local on the 8s plays it); your own MP3s: Settings > Music"),
     ("z", "weather for another ZIP code or place"),
     ("r, F5", "refresh now"),
     ("u", "switch °F and °C"),
@@ -197,6 +199,9 @@ class App(RadarScreen, MapsScreen, ScenariosScreen):
     live_shown = live_text = None
     live_cost = 0.0
     blink = None                   # the button clicked a moment ago: see click_blink
+    music = None                   # the background music (~): see __init__
+    music_auto = music_manual = None
+    music_seen = 0
 
     def __init__(self, term, cfg, store, screen=0, units=None):
         self.term = term
@@ -283,6 +288,10 @@ class App(RadarScreen, MapsScreen, ScenariosScreen):
         self.live_text = None      # (key, lines): its picture in block art or ASCII, as last drawn
         self.live_cost = 0.0       # seconds a new picture of it took to draw (to send, for sixel)
         self.blink = None          # a clicked button's blink (click_blink): where it is, till when
+        self.music = MU.Music(cfg, notify=getattr(term, "wake", None))   # the background music (~)
+        self.music_auto = None     # whether Play music wants it now; ~ has its say until that changes
+        self.music_manual = None   # True or False since ~ was pressed; None: Play music decides
+        self.music_seen = 0        # the music's version the status line last told of
         self.apply_display()
 
     # -- properties used by screens ---------------------------------------------
@@ -443,6 +452,8 @@ class App(RadarScreen, MapsScreen, ScenariosScreen):
             self._loop()
         finally:
             self.close_live(wait=True)     # its player stops with skydrop
+            if self.music is not None:
+                self.music.shutdown()      # and the music's
             watch.ui_gone()                # the background watch takes over again
 
     def _loop(self):
@@ -484,10 +495,11 @@ class App(RadarScreen, MapsScreen, ScenariosScreen):
             if self.live is not None:
                 # quiet while skydrop reads aloud or a tornado alarm sounds
                 self.live.duck(self.speech.active or bool(self.alarm and not self.alarm.get("ack")))
+            self.music_tick()
             state = (self.store.version, self.settings.version, self.speech.version, self.idx,
                      (self.radar.version if self.radar else 0), (self.maps.version if self.maps else 0),
                      (self.scen.version if self.scen else 0), (self.live.version if self.live else 0),
-                     self.blink_on(now))
+                     self.blink_on(now), self.music.version if self.music is not None else 0)
             ticking = (self.cfg.get("ticker") or "paged") != "off"
             period = 0.25 if ticking or self.speech.active else 1.0
             if self.crawl.moving:
@@ -876,7 +888,11 @@ class App(RadarScreen, MapsScreen, ScenariosScreen):
             return False
         if k == CTRL_Z:
             self.close_live(wait=True)       # its sound mustn't go on while skydrop is stopped
+            if self.music is not None:
+                self.music.suspend(True)     # nor the music
             self.term.suspend()
+            if self.music is not None:
+                self.music.suspend(False)    # back: it goes on where it was
             self.term.resumed = False
             self.renderer.reset_graphics()  # the terminal dropped our pictures while we were stopped
             self.cache.clear()
@@ -911,6 +927,8 @@ class App(RadarScreen, MapsScreen, ScenariosScreen):
         if self.local8s is not None:
             if k in (LV.KEY, LV.MUTE_KEY):
                 return self.live_key(k)
+            if k == MU.KEY:
+                return self.music_key()
             return self.local8s_key(k)
         # while reading aloud, Esc stops it and [ ] skip, even where the radar has them for the loop's length
         speech_key = self.speech.active and (k == KEY_ESC or (
@@ -923,6 +941,8 @@ class App(RadarScreen, MapsScreen, ScenariosScreen):
             return True                          # and the future radar's theirs
         if k in (LV.KEY, LV.MUTE_KEY) and self.live_key(k):
             return True                          # the live stream's pop-up, on every screen
+        if k == MU.KEY:
+            return self.music_key()              # the music, on every screen
         if k in ("q", "Q"):
             return False
         if k == "?":
@@ -1052,6 +1072,45 @@ class App(RadarScreen, MapsScreen, ScenariosScreen):
                 self.flash("Nothing to mute yet" if p is None else "Mute works with mpv (Settings > Live stream)")
             return True
         return False
+
+    # -- the music (~) ---------------------------------------------------------------------
+    def music_tick(self):
+        """What the music should do now: Play music's say (Local on the 8s, always, never), or ~'s
+        until Play music's answer changes; quieter while skydrop reads aloud; paused while an alarm
+        or a warning's chime sounds (until a tornado alarm is acknowledged and done) and while the
+        live stream plays. A track that starts is named on the status line. A problem in any of it
+        goes to the status line: the app goes on."""
+        try:
+            self._music_tick()
+        except Exception as e:  # the music mustn't take the app down
+            LOG.report("music", "Music", f"{type(e).__name__}: {e}")
+
+    def _music_tick(self):
+        mu = self.music
+        if mu is None:
+            return
+        auto = MU.auto_wanted(self.cfg, self.local8s is not None)
+        if auto != self.music_auto:
+            self.music_auto, self.music_manual = auto, None
+        want = auto if self.music_manual is None else self.music_manual
+        al = self.alarm
+        hold = bool(al and (not al.get("ack") or al.get("phase") in ("tone", "voice", "eom"))) \
+            or self.speech.playing() or bool(self.live is not None and self.live.sounding())
+        mu.update(want, duck=self.speech.active, hold=hold)
+        if mu.version != self.music_seen:
+            self.music_seen = mu.version
+            if mu.news and mu.want:
+                self.flash(mu.news, 5)
+
+    def music_key(self):
+        """~ plays the music, or stops it, on any screen."""
+        if self.music is None:
+            return True
+        self.music_auto = MU.auto_wanted(self.cfg, self.local8s is not None)   # so the tick keeps ~'s say
+        self.music_manual = not self.music.want
+        self.music_tick()
+        self.flash(f"Music on ({MU.KEY} stops it)" if self.music_manual else f"Music off ({MU.KEY} plays it)")
+        return True
 
     def open_live(self):
         """The pop-up opens: it looks for the channel's live stream and plays it in the top-left
@@ -1570,8 +1629,8 @@ class App(RadarScreen, MapsScreen, ScenariosScreen):
             if n:
                 segs += [(f"{'!' if self.ascii else '⚠'} {n} active error{'s' if n != 1 else ''}", "stbad"),
                          (" (0 Settings)  ", "status")]
-        keys = [("s", "speak"), ("L", "local 8s"), (LV.KEY, "live"), ("z", "ZIP"), ("r", "refresh"), ("?", "help"),
-                ("q", "quit")]
+        keys = [("s", "speak"), ("L", "local 8s"), (LV.KEY, "live"), (MU.KEY, "music"), ("z", "ZIP"), ("r", "refresh"),
+                ("?", "help"), ("q", "quit")]
         more = ""
         if self.more and self.more[1] > self.more[2]:
             top, total, h = self.more
@@ -1615,6 +1674,7 @@ class App(RadarScreen, MapsScreen, ScenariosScreen):
                   time.time() - (st.get("hover_t") or 0) >= 0.3) if key_name == "radar" else None)
                 if key_name in ("radar", "now", "alerts", "stations") else None,
                 self.speech.version if key_name in ("office", "settings") else 0,
+                self.music.version if key_name == "settings" and self.music is not None else 0,
                 (LOG.version, self.speech.download) if key_name == "settings" else 0,
                 # the forecast map: everything chosen, where the mouse is, and what's been drawn
                 (tuple(sorted((k, repr(v)) for k, v in self.maps_state.items()

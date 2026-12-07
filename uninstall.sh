@@ -2,7 +2,8 @@
 # Remove skydrop from your home folder.
 #
 #   ~/.local/share/skydrop/uninstall.sh           remove the program; keep your settings
-#   ~/.local/share/skydrop/uninstall.sh --purge   also delete your settings (ZIP code, keys)
+#   ~/.local/share/skydrop/uninstall.sh --purge   also delete your settings (ZIP code, keys);
+#                                                 your music folder stays if it holds music
 #
 # Works on Linux and macOS. System packages the installer may have added on Linux
 # (python3-venv, espeak-ng, alsa-utils, libnotify-bin) are left alone because other
@@ -32,6 +33,9 @@ if [ "$(id -u)" -eq 0 ]; then
 fi
 
 say() { printf '  %s\n' "$*"; }
+# a path under your home folder as ~/...: printed, never expanded (macOS's bash 3.2 keeps the
+# backslash of an escaped ~ in a ${var/...} replacement)
+tilde() { case "$1" in "$HOME"/*) printf '~%s' "${1#"$HOME"}" ;; *) printf '%s' "$1" ;; esac; }
 echo "Removing skydrop..."
 
 # the background tornado watch and its login entry
@@ -67,8 +71,15 @@ rm -rf "$CACHE_DIR" && say "removed cached maps, radar frames and speech files"
 rm -rf "$DATA" && say "removed the program, its private Python and the downloaded voices"
 
 if [ "$PURGE" = 1 ]; then
-  rm -rf "$CONF_DIR" && say "deleted your settings"
+  # your own music stays: anything in the music folder but skydrop's README.txt
+  if [ -n "$(find "$CONF_DIR/music" -type f ! -name README.txt 2>/dev/null | head -n 1)" ]; then
+    find "$CONF_DIR" -mindepth 1 -maxdepth 1 ! -name music -exec rm -rf {} + 2>/dev/null
+    rm -f "$CONF_DIR/music/README.txt"
+    say "deleted your settings; kept your music in $(tilde "$CONF_DIR")/music"
+  else
+    rm -rf "$CONF_DIR" && say "deleted your settings"
+  fi
 elif [ -d "$CONF_DIR" ]; then
-  say "kept your settings in ${CONF_DIR/#$HOME/\~} (run with --purge to delete them)"
+  say "kept your settings in $(tilde "$CONF_DIR") (run with --purge to delete them)"
 fi
 echo "Done."

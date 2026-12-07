@@ -170,7 +170,7 @@ class TestRelease(unittest.TestCase):
         readme = flat(read("README.md"))
         for words in ("## Live stream", "skydrop --live", "| & | Live stream |", "Ryan Hall, Y'all",
                       "yt-dlp", "deno", "**mpv** 0.36 or later", "| \\| | mutes the live stream",
-                      "Settings > Live stream", "Voice and sound, Live stream, OpenWeather"):
+                      "Settings > Live stream", "Voice and sound, Live stream,"):    # Music follows since 4.6.0
             self.assertIn(words, readme)
         self.assertIn("4.4.0, the live stream", read("release", "release-notes.md"))
 

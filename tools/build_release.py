@@ -25,17 +25,22 @@ import io
 import os
 import re
 import shutil
+import struct
 import subprocess
 import sys
 import tarfile
 import tempfile
 import time
 import zipfile
+import zlib
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DOCS = ("README.md", "LICENSE", "CHANGELOG.md", "CREDITS.md")
 UNIX_SCRIPTS = ("install.sh", "uninstall.sh")
 WINDOWS_SCRIPTS = ("install.cmd", "install.ps1", "uninstall.cmd", "uninstall.ps1")
+# already compressed: the archives keep their bytes as they are (stored in the zips, stored
+# blocks in the gzip streams), since compressing them again saves next to nothing
+STORED = (".mp3",)
 
 RUN_PY = '''"""Starts skydrop from its install folder (keeps the current folder out of sys.path)."""
 import os
@@ -106,10 +111,38 @@ def windows_entries(top):
     return entries
 
 
+def gzip_bytes(data, mtime, stored=()):
+    """data gzipped at level 9, except the (start, end) byte ranges in stored, which go in
+    stored blocks (one gzip member, as gzip makes, read by every gunzip). The header carries
+    the release's time, so the same data always makes the same file."""
+    cuts, pos = [], 0
+    for a, b in sorted(stored):
+        if a > pos:
+            cuts.append((pos, a, 9))
+        cuts.append((a, b, 0))
+        pos = b
+    if pos < len(data) or not cuts:
+        cuts.append((pos, len(data), 9))
+    out = [b"\x1f\x8b\x08\x00" + struct.pack("<I", int(mtime) & 0xFFFFFFFF) + b"\x02\xff"]
+    for i, (a, b, level) in enumerate(cuts):
+        # each part starts afresh, so none looks back into another; all but the last end on a
+        # byte with no "last block" mark, so the stream reads straight on into the next
+        c = zlib.compressobj(level, zlib.DEFLATED, -zlib.MAX_WBITS, zlib.DEF_MEM_LEVEL, 0)
+        out.append(c.compress(data[a:b]) + c.flush(zlib.Z_FINISH if i == len(cuts) - 1 else zlib.Z_FULL_FLUSH))
+    out.append(struct.pack("<II", zlib.crc32(data) & 0xFFFFFFFF, len(data) & 0xFFFFFFFF))
+    return b"".join(out)
+
+
+def stored_ranges(tar_bytes):
+    """Where the STORED files' bytes sit in a tar."""
+    with tarfile.open(fileobj=io.BytesIO(tar_bytes)) as tar:
+        return [(m.offset_data, m.offset_data + m.size) for m in tar.getmembers()
+                if m.isfile() and m.name.endswith(STORED)]
+
+
 def write_tar(path, entries, mtime):
-    # the gzip header carries a time too: the release's, so the same tree builds the same file
-    with open(path, "wb") as raw, gzip.GzipFile(filename="", mode="wb", fileobj=raw, mtime=int(mtime)) as gz, \
-            tarfile.open(fileobj=gz, mode="w", format=tarfile.PAX_FORMAT) as tar:
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w", format=tarfile.PAX_FORMAT) as tar:
         made = set()
         for name, data, mode in entries:
             parts = name.split("/")
@@ -127,6 +160,9 @@ def write_tar(path, entries, mtime):
             info.uid = info.gid = 0
             info.uname = info.gname = "root"
             tar.addfile(info, io.BytesIO(data))
+    data = buf.getvalue()
+    with open(path, "wb") as fh:
+        fh.write(gzip_bytes(data, mtime, stored_ranges(data)))
 
 
 def write_zip(path, entries, mtime):
@@ -146,7 +182,7 @@ def write_zip(path, entries, mtime):
             zi = zipfile.ZipInfo(name, stamp)
             zi.external_attr = ((0o100000 | mode) << 16)
             zi.create_system = 3                       # Unix: keeps the scripts executable
-            zi.compress_type = zipfile.ZIP_DEFLATED
+            zi.compress_type = zipfile.ZIP_STORED if name.endswith(STORED) else zipfile.ZIP_DEFLATED
             zf.writestr(zi, data)
 
 
@@ -241,11 +277,23 @@ License: MIT
 Comment: The cell size and the box-drawing, block and braille characters follow
  Ghostty's font code (https://github.com/ghostty-org/ghostty), rewritten in Python.
 
+Files: skydrop/music/*
+Copyright: {music_who}
+License: CC0-1.0
+Comment: Background music from OpenGameArt.org, which its composers dedicated
+ to the public domain under CC0 1.0 Universal:
+{music_tracks}
+ skydrop made the tracks quieter, all to the same loudness, faded or trimmed
+ their ends and encoded them again as MP3 (tools/make_music.py).
+
 License: MIT
 {mit}
 
 License: OFL-1.1
 {ofl}
+
+License: CC0-1.0
+{cc0}
 """
 
 
@@ -258,7 +306,17 @@ def copyright_file():
     mit = mit[mit.index("Permission is hereby granted"):]            # the terms, without whose copyright
     ofl = read(os.path.join(ROOT, "skydrop", "fonts", "OFL-JetBrainsMono.txt")).decode("utf-8")
     ofl = ofl[ofl.index("SIL OPEN FONT LICENSE Version 1.1"):]
-    return COPYRIGHT.format(mit=field(mit), ofl=field(ofl))
+    cc0 = read(os.path.join(ROOT, "skydrop", "music", "LICENSE-CC0.txt")).decode("utf-8")
+    cc0 = cc0[cc0.index("Creative Commons Legal Code"):]
+    sys.path.insert(0, ROOT)
+    from skydrop.music import TRACKS
+    who = []
+    for _file, _title, artist, _page in TRACKS:
+        if artist not in who:
+            who.append(artist)
+    tracks = "\n".join(f"  {title}, by {artist}:\n    {page}" for _file, title, artist, page in TRACKS)
+    return COPYRIGHT.format(mit=field(mit), ofl=field(ofl), cc0=field(cc0), music_who="\n ".join(who),
+                            music_tracks=tracks)
 
 
 def icon_png(size=256):
@@ -267,6 +325,35 @@ def icon_png(size=256):
     buf = io.BytesIO()
     icons.raindrop_icon(size).save(buf, "PNG")
     return buf.getvalue()
+
+
+def ar_members(data):
+    """[(header, name, body)] of an ar archive (a .deb)."""
+    if data[:8] != b"!<arch>\n":
+        raise ValueError("not an ar archive")
+    out, pos = [], 8
+    while pos + 60 <= len(data):
+        head = data[pos:pos + 60]
+        size = int(head[48:58])
+        out.append((head, head[:16].decode("ascii").strip(), data[pos + 60:pos + 60 + size]))
+        pos += 60 + size + (size & 1)
+    return out
+
+
+def gzip_deb(path, mtime):
+    """The .deb dpkg-deb made with -Znone, again with control.tar.gz and data.tar.gz: gzip at
+    level 9, with the music's bytes in stored blocks (STORED)."""
+    with open(path, "rb") as fh:
+        members = ar_members(fh.read())
+    out = [b"!<arch>\n"]
+    for head, name, body in members:
+        if name in ("control.tar", "data.tar"):
+            body = gzip_bytes(body, mtime, stored_ranges(body) if name == "data.tar" else ())
+            name += ".gz"
+        head = name.encode("ascii").ljust(16) + head[16:48] + str(len(body)).encode("ascii").ljust(10) + head[58:]
+        out.append(head + body + (b"\n" if len(body) % 2 else b""))
+    with open(path, "wb") as fh:
+        fh.write(b"".join(out))
 
 
 def build_deb(out_dir, ver):
@@ -314,8 +401,9 @@ def build_deb(out_dir, ver):
                 os.utime(os.path.join(folder, name), (when, when))
         os.utime(stage, (when, when))
         out = os.path.join(out_dir, f"skydrop_{ver}_all.deb")
-        subprocess.run(["dpkg-deb", "--root-owner-group", "-Zxz", "--build", stage, out], check=True,
+        subprocess.run(["dpkg-deb", "--root-owner-group", "-Znone", "--build", stage, out], check=True,
                        stdout=subprocess.DEVNULL)
+        gzip_deb(out, when)
         return out
     finally:
         shutil.rmtree(stage, ignore_errors=True)

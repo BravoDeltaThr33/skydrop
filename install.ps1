@@ -19,7 +19,7 @@ param(
   [switch]$Yes
 )
 
-$Version = "4.5.0"
+$Version = "4.6.0"
 $ErrorActionPreference = "Continue"
 try { [Console]::OutputEncoding = [System.Text.Encoding]::UTF8 } catch {}
 
@@ -337,6 +337,9 @@ Write-Host "  Graphics:   full-color pictures in Windows Terminal 1.22 or newer 
 Write-Host "              in the older console; chosen automatically (Settings, key 0, to change)"
 Write-Host "  CRT mode:   Settings, Display, CRT effect; the skydrop CRT profile adds Windows Terminal's scanlines"
 Write-Host "  Alarm:      a new Tornado Warning for your ZIP code sounds the NOAA alarm; test it with skydrop --test-alarm"
+Write-Host "  Music:      press ~ on any screen; your own MP3s go in $(Tilde $ConfDir)\music"
+Write-Host "  Programs:   skydrop --check says what each feature found here (sound, music, live stream...) and"
+Write-Host "              how to install the rest; the README has them all, under ""Programs skydrop uses"""
 Write-Host "  Help:       press ? inside the app, or see $(Tilde $Data)\README.md"
 Write-Host "  Uninstall:  $(Tilde $Data)\uninstall.cmd"
 Write-Host ""

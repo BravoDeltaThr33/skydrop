@@ -1,5 +1,38 @@
 # Changelog
 
+## 4.6.0
+
+Background music, as the old Local on the 8s had, and a folder for your own.
+
+* **New**: Local on the 8s plays background music, and `~` plays it, or
+  stops it, on any screen. Four tracks come with skydrop, all in the public
+  domain: Midnight Cruiser and Apple Cider by Zane Little, Elevator Music 2
+  and Blue Rain by Alex McCulloch (Pro Sensory), from OpenGameArt.org. The
+  status line names each track as it starts.
+* **Your own music**: put MP3s in your music folder (`~/.config/skydrop/music`,
+  or `%APPDATA%\skydrop\music` on Windows) and skydrop plays them instead,
+  shuffled. Settings > Music > *Open music folder* makes it and opens it. Your
+  music stays on your computer, and `uninstall --purge` keeps it.
+* The music pauses for an alarm, a warning's chime and the live stream, then
+  goes on where it was; with mpv or Windows' own player it also goes quieter
+  while skydrop reads aloud.
+* **Settings > Music**: when it plays (in Local on the 8s, always, or only with
+  `~`), the volume, which tracks (yours, skydrop's or both), shuffle, another
+  folder, and the player: Windows' own on Windows; mpv where it's installed;
+  afplay on a Mac; mpg123, ffplay, PipeWire's or PulseAudio's on Linux.
+  *Play or stop* and *Next track* try it out, and the panel beside the
+  settings shows what's playing. `skydrop --music` says what it found.
+* The credits (`?` then `c`, `skydrop --credits`, CREDITS.md) name the tracks
+  and their composers, `skydrop --licenses` prints their CC0 dedication, and
+  the .deb's copyright file lists them.
+* `skydrop --check` now also says what each feature found here (the sound
+  player, the music's, desktop pop-ups, the live stream's programs, the
+  window's and numpy) and the command that installs what it lacks; the
+  installers' last words point to it, and to your music folder. The README's
+  *Programs skydrop uses* has a row for the music.
+* On a Mac, the installer and the uninstaller now show the folders in your
+  home folder as `~/...`, not `\~/...`.
+
 ## 4.5.0
 
 Credits for everyone whose work skydrop uses, in the app and in every

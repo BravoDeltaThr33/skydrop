@@ -6,6 +6,7 @@ with these packages, and every program the code looks for is here: tests/test_v4
 both, so a feature that needs a new program can't ship without its install line.
 """
 
+import sys
 from collections import namedtuple
 
 BUILT_IN = ("built in", "")        # part of the system
@@ -36,7 +37,7 @@ def web(address):
 # FEATURES; linux, macos, windows: how to get it there, or None where it isn't used.
 Program = namedtuple("Program", "name feature linux macos windows")
 
-FEATURES = ("Pictures", "Read aloud", "Sound", "Desktop pop-ups", "Live stream", "GPS",
+FEATURES = ("Pictures", "Read aloud", "Sound", "Music", "Desktop pop-ups", "Live stream", "GPS",
             "skydrop --window", "Future radar")
 
 PROGRAMS = (
@@ -56,6 +57,14 @@ PROGRAMS = (
     Program("ffplay", "Sound", apt("ffmpeg"), brew("ffmpeg"), winget("Gyan.FFmpeg")),
     Program("afplay", "Sound", None, BUILT_IN, None),
     Program("winsound", "Sound", None, None, BUILT_IN),
+    # the music plays with the first of these found here (music.ORDER), or the one Settings > Music names
+    Program("Windows' own player", "Music", None, None, BUILT_IN),
+    Program("mpv", "Music", apt("mpv"), brew("mpv"), winget("shinchiro.mpv")),
+    Program("mpg123", "Music", apt("mpg123"), brew("mpg123"), None),
+    Program("ffplay", "Music", apt("ffmpeg"), brew("ffmpeg"), winget("Gyan.FFmpeg")),
+    Program("pw-play", "Music", apt("pipewire-bin"), None, None),       # with libsndfile 1.1 or later
+    Program("paplay", "Music", apt("pulseaudio-utils"), None, None),    # the same
+    Program("afplay", "Music", None, BUILT_IN, None),
     Program("notify-send", "Desktop pop-ups", apt("libnotify-bin"), None, None),
     Program("osascript", "Desktop pop-ups", None, BUILT_IN, None),
     Program("PowerShell", "Desktop pop-ups", None, None, BUILT_IN),
@@ -77,6 +86,43 @@ PROGRAMS = (
 SYSTEM = ("ps", "open", "xdg-open", "gio", "fc-list", "mode")
 # Other names the code looks for, and the program above they belong to.
 ALIASES = {"espeak": "espeak-ng", "powershell": "PowerShell", "pwsh": "PowerShell"}
+
+
+def here():
+    """This system as the list names it: "linux", "macos" or "windows"."""
+    if sys.platform.startswith("win"):
+        return "windows"
+    return "macos" if sys.platform == "darwin" else "linux"
+
+
+COMMANDS = {"apt": "sudo apt install {}", "brew": "brew install {}", "cask": "brew install --cask {}",
+            "winget": "winget install {}"}
+
+
+def web_command(address):
+    """The command that installs a program from its own download, as the README gives it."""
+    if address.endswith(".sh"):
+        return f"curl -fsSL {address} | sh"
+    name = address.rstrip("/").rsplit("/", 1)[-1]
+    return f"sudo curl -L {address} -o /usr/local/bin/{name} && sudo chmod a+rx /usr/local/bin/{name}"
+
+
+def install_command(name, system=None):
+    """How to get one program on a system (this one unless named): "sudo apt install mpv", "brew
+    install --cask kitty", "winget install shinchiro.mpv", its own download's command, or "run
+    skydrop's installer again"; "" where it's built in, or isn't used."""
+    name = ALIASES.get(name, name)
+    for p in PROGRAMS:
+        if p.name == name:
+            how = getattr(p, system or here())
+            if not how or how == BUILT_IN:
+                return ""
+            if how == INSTALLERS:
+                return "run skydrop's installer again"
+            if how[0] == "web":
+                return web_command(how[1])
+            return COMMANDS[how[0]].format(how[1])
+    return ""
 
 
 def packages(system):

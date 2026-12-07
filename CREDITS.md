@@ -2,10 +2,11 @@
 
 skydrop is free software under the MIT License, copyright (c) 2026
 BravoDeltaThr33. It is built on the work of many others: the data and maps it
-shows, the fonts and code it carries, the voices it downloads and the programs
-it works with. Each is credited here, with the terms it comes under. The license
-texts are in [LICENSE](LICENSE) and [skydrop/fonts](skydrop/fonts) beside the
-program, and `skydrop --licenses` prints them all (`skydrop.exe`'s too).
+shows, the fonts, code and music it carries, the voices it downloads and the
+programs it works with. Each is credited here, with the terms it comes under.
+The license texts are in [LICENSE](LICENSE), [skydrop/fonts](skydrop/fonts) and
+[skydrop/music](skydrop/music) beside the program, and `skydrop --licenses`
+prints them all (`skydrop.exe`'s too).
 
 ## Weather data
 
@@ -93,6 +94,25 @@ non-commercial or research use only.
   it), with ONNX Runtime (MIT License). skydrop's installers add it to skydrop's
   own Python on your computer; none of skydrop's downloads carries it.
 
+## Music
+
+skydrop's own background music (~, and in Local on the 8s) is four tracks from
+OpenGameArt.org (https://opengameart.org), which their composers dedicated to
+the public domain under CC0 1.0 Universal
+(https://creativecommons.org/publicdomain/zero/1.0/). skydrop made them quieter,
+all to the same loudness, faded or trimmed their ends and encoded them again as
+MP3; they stay in the public domain. The license: skydrop/music/LICENSE-CC0.txt.
+
+- **Midnight Cruiser**: by Zane Little
+  (https://opengameart.org/content/midnight-cruiser).
+- **Blue Rain**: by Alex McCulloch (Pro Sensory)
+  (https://opengameart.org/content/blue-rain).
+- **Apple Cider**: by Zane Little (https://opengameart.org/content/apple-cider).
+- **Elevator Music 2**: by Alex McCulloch (Pro Sensory)
+  (https://opengameart.org/content/elevator-music-2).
+- **Your own music**: what you put in your music folder stays yours. skydrop
+  plays it on your computer, and never copies it or sends it anywhere.
+
 ## Fonts and code in skydrop
 
 - **DejaVu fonts**: DejaVu Sans, Sans Condensed and Sans Mono 2.37: Bitstream
@@ -147,6 +167,9 @@ the installers add the Python packages to skydrop's own Python.
 - **Speech and sound**: eSpeak NG, SVOX Pico, Festival, speech-dispatcher, the
   macOS and Windows voices, and the players: PipeWire's, PulseAudio's or ALSA's,
   afplay or ffplay.
+- **Music players**: mpv, mpg123, FFmpeg's ffplay, PipeWire's pw-play or
+  PulseAudio's paplay (each under its own GPL, LGPL or MIT license), afplay on a
+  Mac, or Windows' own player.
 - **Desktop**: notify-send (libnotify) for pop-ups on Linux, gpsd for a GPS, and
   the terminals' picture protocols: the kitty graphics protocol, sixel and
   iTerm2's inline images.

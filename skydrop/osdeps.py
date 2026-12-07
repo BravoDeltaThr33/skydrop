@@ -482,3 +482,46 @@ def open_url(url):
         return True
     except OSError:
         return False
+
+
+def open_folder(path):
+    """Show a folder in the file manager (Explorer, Finder or the desktop's own), in the
+    background: True if one was asked to."""
+    path = str(path or "")
+    if not os.path.isdir(path):
+        return False
+    try:
+        if WINDOWS:
+            os.startfile(path)             # noqa: Explorer
+            return True
+        exe = shutil.which("open") if MACOS else (shutil.which("xdg-open") or shutil.which("gio"))
+        if not exe:
+            return False
+        args = [exe, "open", path] if os.path.basename(exe) == "gio" else [exe, path]
+        subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                         **background())
+        return True
+    except OSError:
+        return False
+
+
+# ---------------------------------------------------------------------------- Windows' own player
+def mci_send(command):
+    """One command to Windows' own player (winmm's mciSendString): (0, its answer), or (error
+    code, the error in words). Elsewhere it's (1, why)."""
+    if not WINDOWS:
+        return 1, "Windows' own player is on Windows only"
+    try:
+        import ctypes
+        winmm = ctypes.windll.winmm
+        winmm.mciSendStringW.argtypes = [ctypes.c_wchar_p, ctypes.c_wchar_p, ctypes.c_uint, ctypes.c_void_p]
+        winmm.mciSendStringW.restype = ctypes.c_uint
+        buf = ctypes.create_unicode_buffer(512)
+        code = winmm.mciSendStringW(str(command), buf, 511, None)
+        if code:
+            err = ctypes.create_unicode_buffer(512)
+            winmm.mciGetErrorStringW(code, err, 511)
+            return int(code), err.value or f"MCI error {code}"
+        return 0, buf.value
+    except (OSError, AttributeError, ValueError) as e:
+        return 1, str(e)
