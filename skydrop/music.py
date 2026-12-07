@@ -1,10 +1,10 @@
 """Background music (~): skydrop's own tracks and the music in your music folder, while Local
 on the 8s runs, all the time, or whenever ~ asks for it.
 
-skydrop's own tracks (skydrop/music) are pieces their composers dedicated to the public domain
-(CC0 1.0); TRACKS and the credits name them. Your own files stay where they are: skydrop only
-reads them, from the music folder (Settings > Music > Music folder; empty is the folder
-`music` beside skydrop's settings, which skydrop makes).
+skydrop's own tracks (skydrop/music) are smooth jazz by Kevin MacLeod (incompetech.com), under the
+Creative Commons Attribution 4.0 license, which asks for the credit TRACKS and the credits give. Your
+own files stay where they are: skydrop only reads them, from the music folder (Settings > Music >
+Music folder; empty is the folder `music` beside skydrop's settings, which skydrop makes).
 
 The players, the first found here plays: mpv (it goes quieter under the voice), Windows' own
 player (MCI, inside skydrop), afplay (macOS's own), mpg123, ffplay (FFmpeg's) and PipeWire's
@@ -27,17 +27,21 @@ KEY = "~"                                      # plays or stops the music, on ev
 MODES = ("off", "local8s", "always")           # Play music: when it plays on its own
 TRACK_SETS = ("mine", "all", "skydrop")        # Tracks: which ones
 OWN_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "music")
-LICENSE = "CC0 1.0 Universal (public domain)"
-LICENSE_URL = "https://creativecommons.org/publicdomain/zero/1.0/"
+LICENSE = "Creative Commons Attribution 4.0 International (CC BY 4.0)"
+LICENSE_URL = "https://creativecommons.org/licenses/by/4.0/"
+LICENSE_FILE = "LICENSE-CC-BY-4.0.txt"
 
 # skydrop's own tracks: (file, title, composer, where it was published), in the order they
 # play with Shuffle off. Their ID3 tags say the same (a test checks).
 TRACKS = [
-    ("midnight-cruiser.mp3", "Midnight Cruiser", "Zane Little", "https://opengameart.org/content/midnight-cruiser"),
-    ("blue-rain.mp3", "Blue Rain", "Alex McCulloch (Pro Sensory)", "https://opengameart.org/content/blue-rain"),
-    ("apple-cider.mp3", "Apple Cider", "Zane Little", "https://opengameart.org/content/apple-cider"),
-    ("elevator-music-2.mp3", "Elevator Music 2", "Alex McCulloch (Pro Sensory)",
-     "https://opengameart.org/content/elevator-music-2"),
+    ("night-in-venice.mp3", "Night in Venice", "Kevin MacLeod",
+     "https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1900056"),
+    ("airport-lounge.mp3", "Airport Lounge", "Kevin MacLeod",
+     "https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1100806"),
+    ("study-and-relax.mp3", "Study And Relax", "Kevin MacLeod",
+     "https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1900030"),
+    ("bossa-antigua.mp3", "Bossa Antigua", "Kevin MacLeod",
+     "https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1700069"),
 ]
 
 DUCK = 0.35          # the share of the volume left while skydrop reads aloud (mpv, Windows' own player)
@@ -947,6 +951,6 @@ def print_music(cfg, finder=find):
     if len(tracks) > 20:
         lines.append(f"  … and {len(tracks) - 20} more")
     if any(t.own for t in tracks):
-        lines.append("skydrop's own tracks are in the public domain (CC0 1.0); skydrop --credits names their "
-                     "composers.")
+        lines.append("skydrop's own tracks: Kevin MacLeod (incompetech.com), licensed under Creative Commons: "
+                     "By Attribution 4.0 (CC BY 4.0); skydrop --credits says more.")
     return "\n".join(lines)

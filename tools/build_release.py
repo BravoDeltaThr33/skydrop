@@ -279,12 +279,14 @@ Comment: The cell size and the box-drawing, block and braille characters follow
 
 Files: skydrop/music/*
 Copyright: {music_who}
-License: CC0-1.0
-Comment: Background music from OpenGameArt.org, which its composers dedicated
- to the public domain under CC0 1.0 Universal:
+License: CC-BY-4.0
+Comment: Background music, smooth jazz by Kevin MacLeod (incompetech.com),
+ licensed under Creative Commons: By Attribution 4.0 License
+ (https://creativecommons.org/licenses/by/4.0/):
 {music_tracks}
- skydrop made the tracks quieter, all to the same loudness, faded or trimmed
- their ends and encoded them again as MP3 (tools/make_music.py).
+ skydrop trimmed the silence at their ends, made them all the same loudness,
+ with a limiter on the loudest peaks, and encoded them again as MP3
+ (tools/make_music.py). skydrop/music/LICENSE-CC-BY-4.0.txt says the same.
 
 License: MIT
 {mit}
@@ -292,8 +294,8 @@ License: MIT
 License: OFL-1.1
 {ofl}
 
-License: CC0-1.0
-{cc0}
+License: CC-BY-4.0
+{ccby}
 """
 
 
@@ -306,16 +308,17 @@ def copyright_file():
     mit = mit[mit.index("Permission is hereby granted"):]            # the terms, without whose copyright
     ofl = read(os.path.join(ROOT, "skydrop", "fonts", "OFL-JetBrainsMono.txt")).decode("utf-8")
     ofl = ofl[ofl.index("SIL OPEN FONT LICENSE Version 1.1"):]
-    cc0 = read(os.path.join(ROOT, "skydrop", "music", "LICENSE-CC0.txt")).decode("utf-8")
-    cc0 = cc0[cc0.index("Creative Commons Legal Code"):]
+    ccby = read(os.path.join(ROOT, "skydrop", "music", "LICENSE-CC-BY-4.0.txt")).decode("utf-8")
+    ccby = ccby.replace("\r\n", "\n")                                # a checkout with CRLF lines too
+    ccby = ccby[ccby.index("Attribution 4.0 International\n"):]      # its legal code
     sys.path.insert(0, ROOT)
     from skydrop.music import TRACKS
     who = []
     for _file, _title, artist, _page in TRACKS:
-        if artist not in who:
-            who.append(artist)
+        if f"{artist} (incompetech.com)" not in who:
+            who.append(f"{artist} (incompetech.com)")
     tracks = "\n".join(f"  {title}, by {artist}:\n    {page}" for _file, title, artist, page in TRACKS)
-    return COPYRIGHT.format(mit=field(mit), ofl=field(ofl), cc0=field(cc0), music_who="\n ".join(who),
+    return COPYRIGHT.format(mit=field(mit), ofl=field(ofl), ccby=field(ccby), music_who="\n ".join(who),
                             music_tracks=tracks)
 
 

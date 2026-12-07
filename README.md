@@ -53,8 +53,8 @@ National Weather Service and other free, open sources cover everything.
 * **Local on the 8s**, a full-screen WeatherSTAR-style show with optional
   narration, and **read aloud** (`s`) in an offline Piper voice.
 * **Background music** in Local on the 8s, or on any screen with `~`:
-  skydrop's own public-domain tracks, or the MP3s you put in your music
-  folder (see [Music](#music)).
+  skydrop's own smooth jazz, or the MP3s you put in your music folder (see
+  [Music](#music)).
 * **Five themes**, and **CRT mode**: a power-on, a POST screen, phosphor colors
   and, in kitty or Ghostty, real glass, with 21 adjustable effects and
   bitmap-style fonts.
@@ -83,12 +83,12 @@ else a feature needs, and how to install it, is under
 ## Install
 
 Download your system's file from the [release](release) folder (version
-4.6.0). Running an installer again upgrades skydrop and keeps your settings.
+4.6.1). Running an installer again upgrades skydrop and keeps your settings.
 
 ### Debian, Ubuntu and Mint: the .deb
 
 ```bash
-cd ~/Downloads && sudo apt install ./skydrop_4.6.0_all.deb && skydrop --version
+cd ~/Downloads && sudo apt install ./skydrop_4.6.1_all.deb && skydrop --version
 ```
 
 apt adds Pillow, the DejaVu fonts, espeak-ng, an audio player and desktop
@@ -99,7 +99,7 @@ voice. Upgrade with a newer .deb; remove with `sudo apt remove skydrop`.
 ### Any Linux: the installer archive
 
 ```bash
-cd ~/Downloads && tar xzf skydrop-4.6.0-linux.tar.gz && cd skydrop-4.6.0 && ./install.sh && skydrop --version
+cd ~/Downloads && tar xzf skydrop-4.6.1-linux.tar.gz && cd skydrop-4.6.1 && ./install.sh && skydrop --version
 ```
 
 It installs in your home folder (only optional system packages need root): a
@@ -119,11 +119,11 @@ your PATH wins.
 
 ### macOS
 
-Unzip `skydrop-4.6.0-macos.zip` (double-click it if your browser hasn't), then
+Unzip `skydrop-4.6.1-macos.zip` (double-click it if your browser hasn't), then
 in Terminal:
 
 ```bash
-cd ~/Downloads/skydrop-4.6.0-macos && bash install.sh && ~/.local/bin/skydrop --version
+cd ~/Downloads/skydrop-4.6.1-macos && bash install.sh && ~/.local/bin/skydrop --version
 ```
 
 It installs as on Linux, in `~/.local/share/skydrop`, with the command in
@@ -132,13 +132,13 @@ the backup voice and notifications use `afplay`, `say` and Notification Center.
 
 ### Windows: the app
 
-1. Download `skydrop-4.6.0-windows.exe` and put it anywhere: your Desktop,
+1. Download `skydrop-4.6.1-windows.exe` and put it anywhere: your Desktop,
    Documents or a folder of its own.
 2. Double-click it. The app isn't signed with a paid certificate, so
    SmartScreen may say it protected your PC (choose **More info**, then **Run
    anyway**), and some antivirus programs distrust any unsigned PyInstaller
    program (use the installer below instead). To check the file,
-   `certutil -hashfile skydrop-4.6.0-windows.exe SHA256` should print the
+   `certutil -hashfile skydrop-4.6.1-windows.exe SHA256` should print the
    number in `SHA256SUMS.txt`.
 
 It draws skydrop as Ghostty does on Linux (JetBrains Mono, every picture, the
@@ -148,12 +148,12 @@ temporary folder for a second or two (removed when it closes); the window
 reopens at the size and place you left it. Settings > Display sets its font
 (JetBrains Mono or DejaVu Sans Mono) and size; its keys are under [Keys](#keys).
 The one-shot flags work from a Command Prompt or PowerShell
-(`skydrop-4.6.0-windows.exe --now`), but the prompt comes back before the
+(`skydrop-4.6.1-windows.exe --now`), but the prompt comes back before the
 output.
 
 ### Windows: the installer (the terminal version)
 
-1. Download `skydrop-4.6.0-windows.zip`, right-click it and choose **Extract
+1. Download `skydrop-4.6.1-windows.zip`, right-click it and choose **Extract
    All**.
 2. Double-click **install.cmd** in the extracted folder. If SmartScreen stops
    it, choose **More info**, then **Run anyway** (it's a plain script you can
@@ -473,13 +473,13 @@ doesn't find them.
 ## Music
 
 Local on the 8s plays background music, and `~` plays it, or stops it, on any
-screen. Four tracks come with skydrop, all in the public domain (CC0): Midnight
-Cruiser and Apple Cider by Zane Little, Elevator Music 2 and Blue Rain by Alex
-McCulloch, from OpenGameArt.org. Put your own MP3s in your music folder
-(`~/.config/skydrop/music`, or `%APPDATA%\skydrop\music` on Windows; Settings >
-Music > *Open music folder* makes it and opens it) and skydrop plays them
-instead, shuffled. They stay on your computer; skydrop never sends or copies
-them.
+screen. Four smooth jazz tracks come with skydrop: Night in Venice, Airport
+Lounge, Study And Relax and Bossa Antigua, by Kevin MacLeod (incompetech.com),
+licensed under Creative Commons: By Attribution 4.0 (CC BY 4.0). Put your own
+MP3s in your music folder (`~/.config/skydrop/music`, or
+`%APPDATA%\skydrop\music` on Windows; Settings > Music > *Open music folder*
+makes it and opens it) and skydrop plays them instead, shuffled. They stay on
+your computer; skydrop never sends or copies them.
 
 Windows' own player plays it on Windows. Elsewhere mpv does where it's
 installed, else afplay on a Mac, or on Linux mpg123, ffplay, or PipeWire's or
@@ -862,7 +862,7 @@ skydrop --version          the version
 | `%LOCALAPPDATA%\skydrop\` | the program, its private Python, voices, this README, the credits and `uninstall.cmd` |
 | `%LOCALAPPDATA%\skydrop\cache\` | cached data, radar scans, the future radar's hours, speech audio, `skydrop.log` and `watch.log` |
 | `%LOCALAPPDATA%\skydrop\bin\skydrop.cmd` | the command |
-| `skydrop-4.6.0-windows.exe`, wherever you put it | the Windows app; while it runs, it is unpacked in a temporary folder (`%TEMP%\_MEI` and some digits) |
+| `skydrop-4.6.1-windows.exe`, wherever you put it | the Windows app; while it runs, it is unpacked in a temporary folder (`%TEMP%\_MEI` and some digits) |
 | the Run key under `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion` | starts the background tornado watch when you log in (only with Watch when closed on) |
 
 ## Troubleshooting
@@ -949,8 +949,9 @@ skydrop's window works out its cell and draws box lines, blocks and braille the
 way Ghostty does (MIT License, Mitchell Hashimoto and Ghostty contributors), in
 JetBrains Mono (SIL Open Font License 1.1) or DejaVu Sans Mono, with the 💧 from
 Noto Color Emoji (SIL Open Font License 1.1); the licenses are in
-`skydrop/fonts`. The music is by Zane Little and Alex McCulloch (Pro Sensory)
-from OpenGameArt.org, in the public domain (CC0 1.0, in `skydrop/music`).
+`skydrop/fonts`. The music is by Kevin MacLeod (incompetech.com), licensed
+under Creative Commons: By Attribution 4.0 (its credits, what skydrop changed
+and the license are in `skydrop/music`).
 skydrop.exe is built with PyInstaller and carries Python, Tcl/Tk, Pillow, numpy
 and tzdata, each under its own license (`skydrop.exe --licenses` prints them
 all).

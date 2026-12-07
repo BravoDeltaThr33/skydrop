@@ -1,5 +1,25 @@
 # Changelog
 
+## 4.6.1
+
+Smooth jazz in place of the music skydrop came with.
+
+* **New music**: the four tracks that come with skydrop are now soft, smooth
+  jazz by Kevin MacLeod (incompetech.com): Night in Venice (alto sax and
+  electric piano), Airport Lounge (electric piano and vibraphone), Study And
+  Relax (saxophones and piano) and Bossa Antigua (bossa nova guitar). They
+  play at the same loudness as the old ones, so your volume setting stays
+  right. Your own music folder and every Settings > Music choice work as
+  before.
+* They come under the Creative Commons Attribution 4.0 license, which asks
+  for a credit: the credits (`?` then `c`, `skydrop --credits`, CREDITS.md),
+  `skydrop --music` and the .deb's copyright file give it, and
+  `skydrop --licenses` prints the license, with what skydrop changed (it
+  trimmed the silence at their ends, evened out their loudness and made them
+  MP3s again).
+* The downloads are about 6 MB bigger: the new tracks run 17 minutes, the
+  old ones 9.
+
 ## 4.6.0
 
 Background music, as the old Local on the 8s had, and a folder for your own.

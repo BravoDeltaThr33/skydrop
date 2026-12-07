@@ -1,5 +1,6 @@
 """4.6.0: background music. Local on the 8s plays it and ~ plays or stops it on any screen:
-skydrop's own four tracks (CC0, from OpenGameArt.org) or the music in your music folder.
+skydrop's own four tracks (since 4.6.1 smooth jazz by Kevin MacLeod, CC BY 4.0: test_v461 checks
+their credit and license) or the music in your music folder.
 Settings > Music, skydrop --music, the credits and licenses, and the release files that carry
 the tracks.
 
@@ -122,13 +123,13 @@ class TestTheTracks(unittest.TestCase):
             path = os.path.join(ROOT, "skydrop", "music", file)
             self.assertTrue(os.path.isfile(path), file)
             self.assertEqual(MU.tags(path), (title, artist), file)
-            self.assertTrue(page.startswith("https://opengameart.org/content/"), page)
+            self.assertTrue(page.startswith("https://"), page)
         self.assertEqual([t.title for t in MU.own_tracks()], [t[1] for t in MU.TRACKS])
         self.assertTrue(all(t.own for t in MU.own_tracks()))
 
     def test_nothing_else_in_the_folder(self):
         names = sorted(os.listdir(os.path.join(ROOT, "skydrop", "music")))
-        self.assertEqual(names, sorted([t[0] for t in MU.TRACKS] + ["LICENSE-CC0.txt"]))
+        self.assertEqual(names, sorted([t[0] for t in MU.TRACKS] + [MU.LICENSE_FILE]))
 
     def test_mp3s_at_44_1_khz_and_their_tags_hold_nothing_more(self):
         for file, title, artist, page in MU.TRACKS:
@@ -156,16 +157,14 @@ class TestTheTracks(unittest.TestCase):
 
     def test_the_size_they_add(self):
         total = sum(os.path.getsize(os.path.join(ROOT, "skydrop", "music", t[0])) for t in MU.TRACKS)
-        self.assertLess(total, 8 * 1024 * 1024)       # every download carries them: keep them small
+        self.assertLess(total, 16 * 1024 * 1024)      # every download carries them: keep them small
 
     def test_the_license_file(self):
-        text = read("skydrop", "music", "LICENSE-CC0.txt")
+        text = read("skydrop", "music", MU.LICENSE_FILE)
         for _file, title, artist, page in MU.TRACKS:
             self.assertIn(title, text)
             self.assertIn(artist, text)
             self.assertIn(page, text)
-        self.assertIn("Creative Commons Legal Code\n\nCC0 1.0 Universal", text)
-        self.assertIn("Statement of Purpose", text)
         self.assertIn("tools/make_music.py", text)
         text.encode("ascii")
 
@@ -173,7 +172,7 @@ class TestTheTracks(unittest.TestCase):
         import make_music
         self.assertEqual([(t[0], t[1], t[2], t[3]) for t in make_music.TRACKS], MU.TRACKS)
         src = read("tools", "make_music.py")
-        for words in ("-fflags", "+bitexact", "-map_metadata", "libmp3lame", "-id3v2_version", "opengameart.org"):
+        for words in ("-fflags", "+bitexact", "-map_metadata", "libmp3lame", "-id3v2_version"):
             self.assertIn(words, src)
 
 
@@ -183,10 +182,10 @@ class TestCredits(unittest.TestCase):
         rows = dict(credits.SECTIONS)["Music"]
         words = flat(" ".join(w + " " + t for w, t in rows))
         for _file, title, artist, page in MU.TRACKS:
-            self.assertIn(f"{title} by {artist} ({page})", words)
-        for said in ("CC0 1.0 Universal (https://creativecommons.org/publicdomain/zero/1.0/)",
-                     "skydrop/music/LICENSE-CC0.txt", "OpenGameArt.org", "they stay in the public domain",
-                     "never copies it or sends it anywhere"):
+            self.assertIn(title, words)
+            self.assertIn(artist, words)
+            self.assertIn(page, words)
+        for said in (f"skydrop/music/{MU.LICENSE_FILE}", "never copies it or sends it anywhere"):
             self.assertIn(said, words)
         programs = flat(" ".join(w + " " + t for w, t in dict(credits.SECTIONS)["Programs skydrop works with"]))
         for player in ("mpv", "mpg123", "ffplay", "pw-play", "paplay", "afplay", "Windows' own player"):
@@ -198,17 +197,15 @@ class TestCredits(unittest.TestCase):
         self.assertIn("## Music", read("CREDITS.md"))
         self.assertIn("[skydrop/music](skydrop/music)", md)
         lic = cli.licenses_text()
-        self.assertIn("CC0 1.0 Universal", lic)
-        self.assertIn("Zane Little", lic)
+        self.assertIn(MU.TRACKS[0][1], lic)
+        self.assertIn(MU.TRACKS[0][2], lic)
         self.assertIn("Copyright (c) 2026 BravoDeltaThr33", lic)      # skydrop's own still first
 
     def test_the_debs_copyright_file(self):
         text = BR.copyright_file()
-        self.assertIn("Files: skydrop/music/*\nCopyright: Zane Little\n Alex McCulloch (Pro Sensory)\n"
-                      "License: CC0-1.0\n", text)
+        self.assertIn("Files: skydrop/music/*\nCopyright: ", text)
         for _file, title, artist, page in MU.TRACKS:
             self.assertIn(f"  {title}, by {artist}:\n    {page}\n", text)
-        self.assertIn("\nLicense: CC0-1.0\n Creative Commons Legal Code\n .\n CC0 1.0 Universal\n", text)
         for line in text.splitlines():                     # DEP-5: a field, or a line of one
             self.assertTrue(line == "" or line[0] == " " or re.match(r"[A-Z][\w-]*: ?", line), line)
 
@@ -941,9 +938,9 @@ class TestTheApp(unittest.TestCase):
         a = bare_app(music=FakeMusic())
         a.cfg["music_play"] = "always"
         a.music_tick()
-        a.music.version, a.music.news = 1, "♫ Blue Rain · Alex McCulloch (Pro Sensory)"
+        a.music.version, a.music.news = 1, "♫ Night in Venice · Kevin MacLeod"
         a.music_tick()
-        self.assertEqual(a.flashes, ["♫ Blue Rain · Alex McCulloch (Pro Sensory)"])
+        self.assertEqual(a.flashes, ["♫ Night in Venice · Kevin MacLeod"])
         a.music_tick()
         self.assertEqual(len(a.flashes), 1)                 # once
         a.music.version, a.music.want = 2, False
@@ -1042,7 +1039,7 @@ class TestSettings(unittest.TestCase):
         self.assertEqual(ST.FIELD_BY_KEY["music_play"][3], "choice:off,local8s,always")
         self.assertEqual(ST.FIELD_BY_KEY["music_player"][3], "choice:" + ",".join(MU.PLAYER_CHOICES))
         self.assertIn("never copies or sends your music", ST.FIELD_BY_KEY["music_folder"][4])
-        self.assertIn("public domain", ST.FIELD_BY_KEY["music_tracks"][4])
+        self.assertIn("Kevin MacLeod", ST.FIELD_BY_KEY["music_tracks"][4])
 
     def test_defaults(self):
         self.assertEqual({k: DEFAULTS[k] for k in DEFAULTS if k.startswith("music_")},
@@ -1150,8 +1147,8 @@ class TestCommandLine(unittest.TestCase):
         self.assertTrue(lines[2].endswith("(1 track)"))
         self.assertEqual(lines[3], "Plays your music and skydrop's, in order:")
         self.assertTrue(lines[4].startswith("  My Song · Me  ("))
-        self.assertIn("  Midnight Cruiser · Zane Little", lines)
-        self.assertIn("public domain (CC0 1.0)", lines[-1])
+        self.assertIn(f"  {MU.TRACKS[0][1]} · {MU.TRACKS[0][2]}", lines)
+        self.assertIn("(CC BY 4.0)", lines[-1])
 
     def test_no_player_and_windows(self):
         out = MU.print_music(cfg_with(music_play="off"), lambda cfg, name: None)
@@ -1178,9 +1175,9 @@ class TestCommandLine(unittest.TestCase):
         raw = io.BytesIO()
         out = io.TextIOWrapper(raw, encoding="ascii")
         with mock.patch.object(sys, "stdout", out):
-            cli.print_safely("♫ Blue Rain · Alex … done")
+            cli.print_safely("♫ Bossa Antigua · Kevin … done")
             out.flush()
-        self.assertEqual(raw.getvalue().decode("ascii").strip(), "? Blue Rain - Alex ... done")
+        self.assertEqual(raw.getvalue().decode("ascii").strip(), "? Bossa Antigua - Kevin ... done")
 
 
 # ---------------------------------------------------------------------------- programs for every feature
@@ -1420,7 +1417,7 @@ class TestArchives(unittest.TestCase):
         self.assertIn('"--add-data", f"{music}{os.pathsep}skydrop/music"', src)
         check = read("tools", "check_exe.py")
         self.assertIn('run(exe, ["--music"], env)', check)
-        self.assertIn('"CC0 1.0 Universal"', check)
+        self.assertIn('"Attribution 4.0 International"', check)
 
     def test_an_installed_copy_has_them(self):
         import check_install
@@ -1508,7 +1505,7 @@ class TestRelease(unittest.TestCase):
         for words in ("## Music", "| ~ | plays the background music, or stops it, on any screen",
                       "skydrop --music", "`~/.config/skydrop/music/`", "`%APPDATA%\\skydrop\\music\\`",
                       "Live stream, Music, OpenWeather", "which keeps the music you put in its music folder",
-                      "s reads the page, ~ music, Esc leaves", "Zane Little and Alex McCulloch (Pro Sensory)",
+                      "s reads the page, ~ music, Esc leaves", "Kevin MacLeod (incompetech.com)",
                       "[Music](#music)"):
             self.assertIn(words, readme)
         self.assertIn("4.6.0, background music", read("release", "release-notes.md"))

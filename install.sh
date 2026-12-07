@@ -14,7 +14,7 @@
 if [ -z "${BASH_VERSION:-}" ]; then exec bash "$0" "$@"; fi
 set -u
 
-VERSION="4.6.0"
+VERSION="4.6.1"
 SRC="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SHARE="${XDG_DATA_HOME:-$HOME/.local/share}"
 DATA="$SHARE/skydrop"
@@ -63,7 +63,7 @@ ok()   { printf '  %s✓%s %s\n' "$G" "$N" "$*"; }
 note() { printf '  %s•%s %s\n' "$C" "$N" "$*"; }
 warn() { printf '  %s!%s %s\n' "$R" "$N" "$*"; }
 die()  { printf '\n%sskydrop install stopped:%s %s\n' "$R" "$N" "$*" >&2; exit 1; }
-tilde() { case "$1" in "$HOME"/*) printf '~%s' "${1#"$HOME"}" ;; *) printf '%s' "$1" ;; esac; }  # (macOS's bash 3.2 keeps an escaped ~'s backslash in a ${var/...} replacement)
+tilde() { case "$1" in "$HOME"/*) printf '~%s' "${1#"$HOME"}" ;; *) printf '%s' "$1" ;; esac; }  # (bash 3.2 on macOS keeps the backslash in a ${var/...} replacement of an escaped ~)
 ask() {  # ask "question?" -> success for yes (the default)
   [ "$ASSUME_YES" = 1 ] && return 0
   [ -t 0 ] || return 0

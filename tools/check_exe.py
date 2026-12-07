@@ -88,7 +88,7 @@ def png_facts(path):
 
 
 CREDITS_WANT = ("Weather data by Open-Meteo.com", "OpenStreetMap contributors", "The FreeType Project",
-                "Independent JPEG Group", "RyanSpeech")
+                "Independent JPEG Group", "RyanSpeech", "Kevin MacLeod (incompetech.com)")
 
 
 def missing_credits(out):
@@ -98,7 +98,7 @@ def missing_credits(out):
     return [want for want in CREDITS_WANT if want not in flat]
 
 
-MUSIC_WANT = ("Player: Windows' own player", "Midnight Cruiser", "Blue Rain", "Apple Cider", "Elevator Music 2")
+MUSIC_WANT = ("Player: Windows' own player", "Night in Venice", "Airport Lounge", "Study And Relax", "Bossa Antigua")
 
 
 def missing_music(out):
@@ -165,7 +165,7 @@ def problems(exe, version):
     rc, out, err = run(exe, ["--licenses"], env)
     for want in ("Copyright (c) 2026 BravoDeltaThr33", "Ghostty contributors", "SIL OPEN FONT LICENSE",
                  "Bitstream", "Tavmjong Bah", "PYTHON SOFTWARE FOUNDATION LICENSE", "Pillow", "NumPy",
-                 "Apache License", "PyInstaller", "CC0 1.0 Universal"):
+                 "Apache License", "PyInstaller", "Attribution 4.0 International"):
         if want not in out:
             found.append(f"--licenses didn't print {want!r}")
 
