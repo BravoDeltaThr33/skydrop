@@ -1517,4 +1517,4 @@ class TestScreenshots(unittest.TestCase):
     def test_the_readme_says_so(self):
         text = flat(read("tools", "screenshots.py"))
         self.assertIn("nothing played while the pictures were taken", text)
-        self.assertIn("fonts, code, music and voices", text)
+        self.assertIn("fonts, code, music, voices and programs", text)
