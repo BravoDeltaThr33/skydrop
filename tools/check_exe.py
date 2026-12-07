@@ -6,7 +6,7 @@
 The .exe passes when it is a window program (no console window of its own), says it
 is VERSION (the version in skydrop/__init__.py when not given), finds its fonts, its
 time zones and Tk inside itself, opens its window's terminal, draws skydrop's Now
-screen with live weather and saves it as a PNG, prints the licenses it carries, and
+screen with live weather and saves it as a PNG, prints the licenses it carries and its credits, and
 takes the flags skydrop starts it with for sounds and the background watch. It runs with settings and a cache of
 its own, in a new folder, so it changes nothing of the PC's. Needs nothing but
 Python. CI runs it on the .exe it builds, and on the one in release/.
@@ -86,6 +86,17 @@ def png_facts(path):
     return width, height, len(seen)
 
 
+CREDITS_WANT = ("Weather data by Open-Meteo.com", "OpenStreetMap contributors", "The FreeType Project",
+                "Independent JPEG Group", "RyanSpeech")
+
+
+def missing_credits(out):
+    """The credits --credits should print and didn't. It wraps its text, so a credit can run
+    over a line's end: lines are joined before looking."""
+    flat = " ".join(out.split())
+    return [want for want in CREDITS_WANT if want not in flat]
+
+
 def run(exe, args, env, timeout=120):
     try:
         done = subprocess.run([exe] + args, env=env, stdin=subprocess.DEVNULL, capture_output=True,
@@ -142,10 +153,14 @@ def problems(exe, version):
 
     rc, out, err = run(exe, ["--licenses"], env)
     for want in ("Copyright (c) 2026 BravoDeltaThr33", "Ghostty contributors", "SIL OPEN FONT LICENSE",
-                 "Bitstream", "PYTHON SOFTWARE FOUNDATION LICENSE", "Pillow", "NumPy", "Apache License",
-                 "PyInstaller"):
+                 "Bitstream", "Tavmjong Bah", "PYTHON SOFTWARE FOUNDATION LICENSE", "Pillow", "NumPy",
+                 "Apache License", "PyInstaller"):
         if want not in out:
             found.append(f"--licenses didn't print {want!r}")
+
+    rc, out, err = run(exe, ["--credits", "--width", "100"], env)
+    for want in missing_credits(out):
+        found.append(f"--credits didn't print {want!r} (exit {rc}) {err.strip()[-300:]}")
 
     rc, out, err = run(exe, ["--watch-stop"], env)
     if rc != 0 or "background watch" not in out:

@@ -6,7 +6,7 @@ import time
 from . import charts, gfx, icons, nexrad, palettes
 from .canvas import PIXEL_MODES
 from .radar import MAP_ROLES, View as RadarView
-from .radar import summary_lines, LEGEND, color_dbz
+from .radar import summary_lines, LEGEND, color_dbz, credit_text, required_credits
 from .store import SOURCE_LABELS
 from .text import big_text, card, clip, on_panel, padto, seglen, wrap
 from .theme import blend, pop_style, temp_style
@@ -858,6 +858,14 @@ def radar_text(res, frame_img, cols, rows, mode, show_labels=True, inspect=None)
     if inspect is not None:
         ix, iy = view.to_px(*inspect)
         _stamp(grid, int(iy / ydiv), int(ix / (view.w / cols)), "✛" if mode == "blocks" else "+", (255, 255, 255))
+    # the credits OpenStreetMap and RainViewer require stay on the map in text too (the picture
+    # modes draw them with the rest of the map credit)
+    need = required_credits((getattr(res, "base_src", ""), getattr(res, "radar_src", "")))
+    if need and grid:
+        cred = credit_text(need, ascii_only=mode != "blocks")
+        if len(cred) > cols:
+            cred = credit_text(need, short=True, ascii_only=mode != "blocks")
+        _stamp(grid, len(grid) - 1, max(0, cols - len(cred)), cred[:cols], (215, 222, 245), bold=False)
     return _grid_to_lines(grid)
 
 

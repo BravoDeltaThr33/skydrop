@@ -477,6 +477,18 @@ def licenses_text():
     return ("\n\n" + "=" * 78 + "\n\n").join(parts) + "\n"
 
 
+def print_credits(width=None, ascii_only=False):
+    """skydrop --credits: the credits card as plain text, as wide as the terminal (100 at most)."""
+    from . import credits
+    width = width or min(100, shutil.get_terminal_size((80, 24)).columns - 1)
+    out = credits.text(max(40, width), ascii_only)
+    try:
+        sys.stdout.write(out)
+    except UnicodeEncodeError:              # a console that can't show the ©
+        sys.stdout.write(credits.plain(out))
+    return 0
+
+
 def screen_arg(text):
     """--screen: a screen's key, 0 to 9, M (Maps) or F (Scenarios, the future radar)."""
     t = str(text).strip()
@@ -553,6 +565,9 @@ def main(argv=None):
                        help="change settings without opening the app (the names in config.json), then exit")
     modes.add_argument("--licenses", action="store_true",
                        help="print the licenses of skydrop and of the fonts and code it includes")
+    modes.add_argument("--credits", action="store_true",
+                       help="print the credits: the data, maps, fonts, code, voices and programs skydrop uses, "
+                            "and the terms of each")
     modes.add_argument("--snapshot", metavar="FILE", help=argparse.SUPPRESS)   # the window, as a PNG
     modes.add_argument("--play-wav", metavar="FILE", help=argparse.SUPPRESS)   # skydrop.exe's sounds
     ap.add_argument("--window", action="store_true",
@@ -580,6 +595,8 @@ def main(argv=None):
     if args.licenses:
         sys.stdout.write(licenses_text())
         return 0
+    if args.credits:
+        return print_credits(args.width, args.graphics == "ascii")
     one_off = (args.once is not None or args.json or args.raw or args.check or args.live or args.speak or
                args.get_voice is not None or args.watch or args.watch_stop or args.test_alarm or
                args.watch_sync or args.write_icon or args.voice_check or args.set or args.snapshot)

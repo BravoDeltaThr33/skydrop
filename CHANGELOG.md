@@ -1,5 +1,33 @@
 # Changelog
 
+## 4.5.0
+
+Credits for everyone whose work skydrop uses, in the app and in every
+download.
+
+* **New**: the credits: every data source, map, font, voice, library and
+  program skydrop uses, with the credit each asks for and the terms it comes
+  under. `?` then `c` shows them over any screen, Settings has them under its
+  new *About* section (with the version), `skydrop --credits` prints them, and
+  `CREDITS.md` comes with every download and the repository.
+* The status line says **Open-Meteo.com**, the credit Open-Meteo asks for
+  wherever its forecast shows, and **OpenWeather free** where it said OWM free.
+* The map keeps **© OpenStreetMap contributors** (when you've turned
+  OpenStreetMap on) and **RainViewer** (when its radar fills in) in its corner
+  even with *Map credit* off, on the small maps too and in blocks and ASCII:
+  both ask for their credit wherever their map or radar shows.
+* Settings says each Piper voice's terms: ryan, the default, and the hfc
+  voices are for non-commercial use, lessac for research, alan not for
+  commercial use. Each data source's terms in Settings and the README name the
+  credit it asks for.
+* The DejaVu fonts' license now has its Arev part, and the .deb's copyright
+  file lists the fonts and code from others that skydrop carries.
+* The README's install instructions have a new part, **Programs skydrop
+  uses**: every program a feature needs (pictures, read-aloud, sound, desktop
+  pop-ups, the live stream, GPS, the window, the future radar's speed), with
+  the package that installs it on Debian, Ubuntu and Mint, macOS and Windows,
+  and one block of commands that installs them all.
+
 ## 4.4.0
 
 A live stream on any screen, for the nights with bad weather, and buttons

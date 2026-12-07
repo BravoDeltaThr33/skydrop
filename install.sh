@@ -14,7 +14,7 @@
 if [ -z "${BASH_VERSION:-}" ]; then exec bash "$0" "$@"; fi
 set -u
 
-VERSION="4.4.0"
+VERSION="4.5.0"
 SRC="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SHARE="${XDG_DATA_HOME:-$HOME/.local/share}"
 DATA="$SHARE/skydrop"
@@ -252,7 +252,7 @@ EOF
 mv "$APPDIR.new" "$APPDIR" || die "couldn't move the program into place"
 rm -rf "$APPDIR.old"
 "$PY" -m compileall -q "$APPDIR/skydrop" >/dev/null 2>&1 || true
-for f in README.md LICENSE uninstall.sh; do
+for f in README.md LICENSE CREDITS.md uninstall.sh; do
   [ -f "$SRC/$f" ] && cp "$SRC/$f" "$DATA/$f"
 done
 chmod +x "$DATA/uninstall.sh" 2>/dev/null

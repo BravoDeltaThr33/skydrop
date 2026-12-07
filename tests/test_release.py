@@ -37,7 +37,7 @@ class TestReleaseFiles(unittest.TestCase):
         with tarfile.open(self.path(f"skydrop-{VERSION}-linux.tar.gz")) as tar:
             members = {m.name: m for m in tar.getmembers()}
         top = f"skydrop-{VERSION}"
-        for name in ("install.sh", "uninstall.sh", "README.md", "LICENSE", "skydrop/__main__.py",
+        for name in ("install.sh", "uninstall.sh", "README.md", "LICENSE", "CREDITS.md", "skydrop/__main__.py",
                      "skydrop/osdeps.py", "skydrop/fonts/DejaVuSans-Bold.ttf", "skydrop/fonts/LICENSE-DejaVu.txt"):
             self.assertIn(f"{top}/{name}", members)
         self.assertEqual(members[f"{top}/install.sh"].mode, 0o755)
@@ -61,6 +61,7 @@ class TestReleaseFiles(unittest.TestCase):
                 self.assertNotIn(b"\n", data.replace(b"\r\n", b""), name)     # every line ends in CRLF
                 data.decode("ascii")                                         # PowerShell 5.1 reads ANSI
             self.assertIn(f"{top}/skydrop/fonts/DejaVuSans.ttf", names)
+            self.assertIn(f"{top}/CREDITS.md", names)
             self.assertNotIn(f"{top}/install.sh", names)
 
     def test_checksums(self):
@@ -81,6 +82,7 @@ class TestReleaseFiles(unittest.TestCase):
         listing = subprocess.run(["dpkg-deb", "-c", deb], capture_output=True, text=True, check=True).stdout
         self.assertIn("./usr/bin/skydrop", listing)
         self.assertIn("./usr/lib/skydrop/skydrop/osdeps.py", listing)
+        self.assertIn("./usr/share/doc/skydrop/CREDITS.md.gz", listing)
         self.assertNotIn("fonts/DejaVuSans", listing)            # the system's (fonts-dejavu-core)
         self.assertNotIn("__pycache__", listing)
 

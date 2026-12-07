@@ -112,6 +112,30 @@ def _fsize(view, size):
     k = {"small": 0.85, "large": 1.25}.get(view.opt("text", "normal"), 1.0)
     return max(8, int(round(size * k)))
 
+
+# the credits their providers ask to keep on the map wherever their tiles or radar show
+# (OpenStreetMap's attribution guidelines, RainViewer's terms): they stay with Settings > Radar >
+# Map credit off and show on the small maps too, in their short form where the long one won't fit
+REQUIRED_CREDITS = {"© OpenStreetMap contributors": "© OpenStreetMap", "RainViewer": "RainViewer"}
+
+
+def required_credits(parts):
+    """Of a map's credits (its background's and its radar's, each a comma-separated list), the
+    ones that must stay on it."""
+    out = []
+    for part in parts:
+        for piece in str(part or "").split(", "):
+            if piece in REQUIRED_CREDITS and piece not in out:
+                out.append(piece)
+    return out
+
+
+def credit_text(pieces, short=False, ascii_only=False):
+    """A map credit's words: the pieces with · between them (their short forms if short)."""
+    pieces = [REQUIRED_CREDITS.get(p, p) if short else p for p in pieces]
+    text = " · ".join(pieces)
+    return text.replace("©", "(c)").replace(" · ", " - ") if ascii_only else text
+
 class View:
     """What to draw: center, width in miles, output size in pixels and how
     tall each pixel is relative to its width (2.0 for one-pixel-per-cell ASCII).
@@ -1551,16 +1575,21 @@ class RadarManager:
         gfx.draw_text(d, (nx, ny), "N", fnt, (255, 255, 255, 255), anchor="mm", stroke=2, stroke_fill=(0, 0, 0, 255))
 
     def _attribution(self, img, view, res):
-        """The map data credit in the corner (Settings > Radar > Map > Attribution)."""
-        if not view.opt("attrib", True) or view.mini:
-            return
+        """The map data credit in the corner (Settings > Radar > Map > Map credit). The credits
+        their providers require (OpenStreetMap's, RainViewer's) stay with it off, and show on the
+        small maps too."""
         parts = [p for p in (res.base_src, res.radar_src) if p]
+        if not view.opt("attrib", True) or view.mini:
+            parts = required_credits(parts)
         if not parts:
             return
         d = gfx.ImageDraw.Draw(img, "RGBA")
         fnt = gfx.font(_fsize(view, 10 if view.w > 900 else 9), bold=False)
         text = " · ".join(parts)
         tw = gfx.text_width(d, text, fnt)
+        if tw > view.w - 16 and required_credits(parts):
+            text = credit_text(required_credits(parts), short=True)   # a small map: the credits it must keep
+            tw = gfx.text_width(d, text, fnt)
         x1, y1 = view.w - 4, view.h - 3
         d.rectangle([x1 - tw - 8, y1 - 14, x1, y1], fill=(0, 0, 20, 120))
         gfx.draw_text(d, (x1 - 4, y1 - 2), text, fnt, (215, 222, 245, 230), anchor="rb")
