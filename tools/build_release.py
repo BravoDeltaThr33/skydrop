@@ -309,7 +309,8 @@ def copyright_file():
     ofl = read(os.path.join(ROOT, "skydrop", "fonts", "OFL-JetBrainsMono.txt")).decode("utf-8")
     ofl = ofl[ofl.index("SIL OPEN FONT LICENSE Version 1.1"):]
     ccby = read(os.path.join(ROOT, "skydrop", "music", "LICENSE-CC-BY-4.0.txt")).decode("utf-8")
-    ccby = ccby[ccby.index("Attribution 4.0 International\n"):]
+    ccby = ccby.replace("\r\n", "\n")                                # a checkout with CRLF lines too
+    ccby = ccby[ccby.index("Attribution 4.0 International\n"):]      # its legal code
     sys.path.insert(0, ROOT)
     from skydrop.music import TRACKS
     who = []

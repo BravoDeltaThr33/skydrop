@@ -4,6 +4,7 @@
 *.sh  text eol=lf
 *.py  text eol=lf
 *.md  text eol=lf
+*.txt text eol=lf
 *.ttf binary
 *.png binary
 *.mp3 binary

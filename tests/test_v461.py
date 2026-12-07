@@ -15,6 +15,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
@@ -130,6 +131,12 @@ class TestTheLicenseFile(unittest.TestCase):
         self.assertNotIn(b"\r", data)
         self.assertNotIn(b"CC0 1.0 Universal", data)                      # 4.6.0's dedication
 
+    def test_git_checks_it_out_with_unix_lines_on_windows_too(self):
+        # without a rule, Git for Windows (core.autocrlf) gives .txt files CRLF lines: CI's Windows
+        # runners did, and the Windows app would carry the license with other lines than the downloads
+        rules = [line.split() for line in read(".gitattributes").splitlines()]
+        self.assertIn(["*.txt", "text", "eol=lf"], rules)
+
     def test_skydrop_licenses_prints_it(self):
         lic = cli.licenses_text()
         self.assertIn('"Night in Venice" Kevin MacLeod (incompetech.com)', lic)
@@ -194,6 +201,12 @@ class TestTheCredits(unittest.TestCase):
         self.assertIn(" Creative Commons may be contacted at creativecommons.org.\n", text)
         self.assertNotIn("CC0-1.0", text)                                  # 4.6.0's
         self.assertEqual(text.count("\nLicense: CC-BY-4.0\n"), 2)        # the music's, and the license's text
+
+    def test_the_debs_copyright_file_from_a_checkout_with_crlf_lines(self):
+        want = BR.copyright_file()
+        real = BR.read
+        with mock.patch.object(BR, "read", lambda path, crlf=False: real(path, crlf=True)):
+            self.assertEqual(BR.copyright_file(), want)
 
 
 # ---------------------------------------------------------------------------- the tools
