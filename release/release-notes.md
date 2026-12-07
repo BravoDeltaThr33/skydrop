@@ -9,7 +9,7 @@ skydrop 4.5.0 adds the **credits**: every data source, map, font, voice, library
 | macOS | `skydrop-4.5.0-macos.zip` | unzip, then `cd ~/Downloads/skydrop-4.5.0-macos && bash install.sh` |
 | Windows 10 and 11: the app | `skydrop-4.5.0-windows.exe` | download it and double-click it; nothing to install |
 | Windows 10 and 11: in a terminal | `skydrop-4.5.0-windows.zip` | Extract All, then double-click `install.cmd` |
-| Screenshots | `skydrop-4.5.0-screenshots.zip` | every screen, theme, CRT phosphor and drawing mode, sextants included |
+| Screenshots | `skydrop-4.4.0-screenshots.zip` | every screen, theme, CRT phosphor and drawing mode, sextants included, taken with 4.4.0 (before the credits card) |
 
 `SHA256SUMS.txt` has the checksums. skydrop starts with the weather for Dallas,
 TX (75201); press `z` to set your own ZIP code. No account or API key is needed.

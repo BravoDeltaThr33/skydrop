@@ -294,7 +294,7 @@ def main():
         press("L")
         press("?")
         press("c")
-        snap("credits", "Credits (? then c): the data, maps, fonts, code and voices skydrop uses", 1.5)
+        snap("credits", "Credits (? then c): the data, maps, fonts, code, voices and programs skydrop uses", 1.5)
         press("c")
     if "demo" in groups:
         press("6")
