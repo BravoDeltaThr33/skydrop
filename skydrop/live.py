@@ -1032,9 +1032,9 @@ class LiveStream:
         p = self.player
         if p is None or self.state not in ("starting", "playing", "window"):
             return False
-        if p.kind == "ffmpeg" and not getattr(self.tools, "ffmpeg_sound", None):
+        if getattr(p, "kind", "") == "ffmpeg" and not getattr(self.tools, "ffmpeg_sound", None):
             return False                      # ffmpeg with no way to play sound here (Windows)
-        return not (self.muted and p.can_mute)
+        return not (self.muted and getattr(p, "can_mute", False))
 
     def link(self):
         """The address the browser opens: the stream, or the channel's live page."""

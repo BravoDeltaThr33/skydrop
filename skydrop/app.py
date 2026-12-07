@@ -1078,7 +1078,14 @@ class App(RadarScreen, MapsScreen, ScenariosScreen):
         """What the music should do now: Play music's say (Local on the 8s, always, never), or ~'s
         until Play music's answer changes; quieter while skydrop reads aloud; paused while an alarm
         or a warning's chime sounds (until a tornado alarm is acknowledged and done) and while the
-        live stream plays. A track that starts is named on the status line."""
+        live stream plays. A track that starts is named on the status line. A problem in any of it
+        goes to the status line: the app goes on."""
+        try:
+            self._music_tick()
+        except Exception as e:  # the music mustn't take the app down
+            LOG.report("music", "Music", f"{type(e).__name__}: {e}")
+
+    def _music_tick(self):
         mu = self.music
         if mu is None:
             return

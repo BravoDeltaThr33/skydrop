@@ -857,6 +857,23 @@ class FakeMusic:
 
 
 class TestTheApp(unittest.TestCase):
+    def test_a_problem_in_the_music_goes_to_the_status_line(self):
+        """2026-12-07's nightly check: an error in the music code ended the full-screen app."""
+        from skydrop.errlog import LOG
+
+        class Broken(FakeMusic):
+            def update(self, want, duck=False, hold=False):
+                raise AttributeError("'QuietPlayer' object has no attribute 'kind'")
+
+        LOG.resolve("music")
+        self.addCleanup(LOG.resolve, "music")
+        a = bare_app(music=Broken())
+        a.music_tick()                                   # no exception: the app goes on
+        self.assertIn("AttributeError", LOG.items["music"]["msg"])
+        self.assertEqual(LOG.items["music"]["label"], "Music")
+        self.assertTrue(a.music_key())                   # ~ too
+        self.assertEqual(LOG.items["music"]["count"], 2)
+
     def test_local_on_the_8s_plays_it(self):
         a = bare_app(music=FakeMusic())
         a.music_tick()
@@ -1106,6 +1123,15 @@ class TestLiveSounding(unittest.TestCase):
         self.assertFalse(self.stream("playing", muted=True).sounding())
         self.assertTrue(self.stream("playing", muted=True, can_mute=False).sounding())
         self.assertFalse(self.stream("playing", kind="ffmpeg", ffmpeg_sound=None).sounding())
+
+    def test_a_player_that_says_little(self):
+        """2026-12-07's nightly check: the screenshots' stand-in player had no kind, and the
+        music's question ended the app. A player without one counts as mpv."""
+        s = self.stream("playing")
+        s.player = types.SimpleNamespace()
+        self.assertTrue(s.sounding())
+        s.muted = True
+        self.assertTrue(s.sounding())                    # it can't be muted, so it still sounds
 
 
 # ---------------------------------------------------------------------------- the command line
@@ -1517,4 +1543,25 @@ class TestScreenshots(unittest.TestCase):
     def test_the_readme_says_so(self):
         text = flat(read("tools", "screenshots.py"))
         self.assertIn("nothing played while the pictures were taken", text)
-        self.assertIn("fonts, code, music, voices and programs", text)
+        self.assertIn('snap("credits", "Credits (? then c): everyone whose work skydrop uses"', text)
+
+    def test_the_stand_ins_are_whole(self):
+        """2026-12-07's nightly check: the live stream's stand-in player had no kind, so the
+        session ended after live-stream.png; and the credits caption ran into the next one."""
+        import screenshots as SS
+        saved = LV.LiveStream
+        self.addCleanup(setattr, LV, "LiveStream", saved)
+        SS.simulate_live_stream()
+        sim = LV.LiveStream
+        self.assertIsNot(sim, saved)
+        import inspect
+        src = inspect.getsource(SS.simulate_live_stream)
+        self.assertIn('kind = "mpv"', src)
+        from PIL import Image, ImageDraw, ImageFont
+        d = ImageDraw.Draw(Image.new("RGB", (10, 10)))
+        font = ImageFont.truetype(os.path.join(ROOT, "skydrop", "fonts", "DejaVuSans.ttf"), 13)
+        self.assertEqual(SS.fit_label(d, "Theme: midnight", font, 420), "Theme: midnight")
+        long = "Credits (? then c): the data, maps, fonts, code, music, voices and programs skydrop uses"
+        cut = SS.fit_label(d, long, font, 420)
+        self.assertTrue(cut.endswith("…") and d.textlength(cut, font=font) <= 420, cut)
+        self.assertTrue(long.startswith(cut[:-1]))

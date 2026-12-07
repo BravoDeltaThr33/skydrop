@@ -201,6 +201,7 @@ def simulate_live_stream():
 
     class QuietPlayer:
         """Stands in for mpv, so the pop-up shows its Mute button: it plays nothing."""
+        kind = "mpv"            # what the live stream and the music ask of a player (live.Player)
         can_mute = True
 
         def mute(self, on):
@@ -266,6 +267,13 @@ def simulate_music():
     MU.Music = SimulatedMusic
 
 
+def fit_label(draw, label, font, width):
+    """A caption cut short (…) where it would run into the next picture's."""
+    while len(label) > 2 and draw.textlength(label, font=font) > width:
+        label = label[:-2].rstrip(" ,:;") + "…"
+    return label
+
+
 def contact_sheet(out, names, labels, cols=4, width=420):
     tiles = []
     for name in names:
@@ -288,7 +296,7 @@ def contact_sheet(out, names, labels, cols=4, width=420):
     for i, (name, tile) in enumerate(tiles):
         x = pad + (i % cols) * (width + pad)
         y = pad + (i // cols) * (th + cap + pad)
-        d.text((x, y), labels.get(name, name), font=font, fill=(225, 228, 238))
+        d.text((x, y), fit_label(d, labels.get(name, name), font, width), font=font, fill=(225, 228, 238))
         sheet.paste(tile, (x, y + cap))
     sheet.save(os.path.join(out, "index.png"), optimize=True)
 
@@ -336,7 +344,7 @@ def main():
         press("L")
         press("?")
         press("c")
-        snap("credits", "Credits (? then c): the data, maps, fonts, code, music, voices and programs skydrop uses", 1.5)
+        snap("credits", "Credits (? then c): everyone whose work skydrop uses", 1.5)
         press("c")
     if "demo" in groups:
         press("6")
