@@ -262,7 +262,8 @@ class TestRelease(unittest.TestCase):
 
     def test_release_notes(self):
         notes = read("release", "release-notes.md")
-        self.assertTrue(notes.startswith("skydrop 4.6.1 brings **smooth jazz**"))
+        self.assertRegex(notes.splitlines()[0], r"^skydrop 4\.6\.\d+ .*4\.6\.1 brought \*\*smooth jazz\*\*|"
+                                                r"^skydrop 4\.6\.1 brings \*\*smooth jazz\*\*")
         self.assertIn("* **4.6.1, smooth jazz**", notes)
         self.assertIn("| Screenshots | `skydrop-4.6.0-screenshots.zip` |", notes)   # 4.6.0's, kept
         self.assertIn("taken with 4.6.0 (before the smooth jazz)", notes)

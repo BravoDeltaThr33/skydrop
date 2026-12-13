@@ -1,5 +1,25 @@
 # Changelog
 
+## 4.6.2
+
+The live stream's yt-dlp for Linux Mint 21 and Ubuntu 22.04, and the voice
+ready for Piper 2.0.
+
+* **The live stream's yt-dlp**: yt-dlp's versions after 2026.10.21 need
+  Python 3.11 or later, and Linux Mint 21 and Ubuntu 22.04 have 3.10, so the
+  yt-dlp the README's command put in place didn't start there. The README and
+  `skydrop --check` now give yt-dlp's own build for Linux, which brings its
+  own Python (`yt-dlp_linux`, or `yt-dlp_linux_aarch64` on 64-bit ARM).
+* When yt-dlp says its Python is too old, the live stream's pop-up says so and
+  points to `skydrop --live`, which gives the command that puts yt-dlp's own
+  build in its place; it no longer suggests `yt-dlp -U`, which can't help
+  there.
+* **The voice**: Piper 1.9 renamed its Python package, and Piper 2.0 drops
+  the old name, which skydrop used. skydrop now uses the new name (and the old
+  one with Piper 1.3 to 1.8), and no longer takes the piper package of a mouse
+  settings tool for Piper. The installers keep Piper below 2.0 until skydrop
+  has been checked with it.
+
 ## 4.6.1
 
 Smooth jazz in place of the music skydrop came with.

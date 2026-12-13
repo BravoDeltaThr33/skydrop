@@ -14,7 +14,7 @@
 if [ -z "${BASH_VERSION:-}" ]; then exec bash "$0" "$@"; fi
 set -u
 
-VERSION="4.6.1"
+VERSION="4.6.2"
 SRC="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SHARE="${XDG_DATA_HOME:-$HOME/.local/share}"
 DATA="$SHARE/skydrop"
@@ -202,7 +202,7 @@ if [ -x "$VENV/bin/python" ] && "$VENV/bin/python" -m pip --version >/dev/null 2
   fi
   if [ "$WANT_VOICE" = 1 ]; then
     note "installing Piper, an offline neural text-to-speech engine (about 70 MB, one time)"
-    if pipi --only-binary=:all: "piper-tts>=1.3"; then
+    if pipi --only-binary=:all: "piper-tts>=1.3,<2"; then
       ok "Piper voice engine"
       PIPER=1
     elif [ "$IS_MAC" = 1 ]; then

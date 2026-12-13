@@ -19,7 +19,7 @@ param(
   [switch]$Yes
 )
 
-$Version = "4.6.1"
+$Version = "4.6.2"
 $ErrorActionPreference = "Continue"
 try { [Console]::OutputEncoding = [System.Text.Encoding]::UTF8 } catch {}
 
@@ -170,7 +170,7 @@ if (Pip-Install @("--only-binary=:all:", "numpy>=1.17")) {
 $Piper = $false
 if (-not $NoVoice) {
   Note "installing Piper, an offline neural text-to-speech engine (about 70 MB, one time)"
-  if (Pip-Install @("--only-binary=:all:", "piper-tts>=1.3")) {
+  if (Pip-Install @("--only-binary=:all:", "piper-tts>=1.3,<2")) {
     Ok "Piper voice engine"
     $Piper = $true
   } else {

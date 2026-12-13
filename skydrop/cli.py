@@ -268,7 +268,7 @@ def voice_check(cfg):
     computer whose CPU can't run it falls back to another engine instead of crashing the app)."""
     import io
     import wave
-    from .speech import Speaker, _piper_available, voice_path
+    from .speech import Speaker, _piper_available, piper_module, voice_path
     sp = Speaker(cfg)
     if not _piper_available():
         print("Piper isn't installed")
@@ -277,8 +277,7 @@ def voice_check(cfg):
     if not os.path.exists(path):
         print(f"voice {sp.voice_name()} isn't downloaded")
         return 1
-    from piper import PiperVoice
-    voice = PiperVoice.load(path)
+    voice = piper_module().PiperVoice.load(path)
     buf = io.BytesIO()
     with wave.open(buf, "wb") as wf:
         if hasattr(voice, "synthesize_wav"):      # piper-tts 1.3+

@@ -81,19 +81,39 @@ VOICE_CHOICES = ["en_US-ryan-medium", "en_US-lessac-medium", "en_US-amy-medium",
                  "en_US-hfc_female-medium", "en_US-ryan-high", "en_US-lessac-high", "en_GB-alan-medium"]
 
 
-_PIPER = None
+_PIPER = None           # the name piper-tts's package goes by here; "" when it isn't installed
+
+
+def _piper_name():
+    """The name piper-tts's package goes by here, found without importing it (and onnxruntime):
+    piper_tts (piper-tts 1.9 and later), else piper (1.2 to 1.8; 1.9 keeps that name as an alias
+    that piper 2.0 drops). libratbag's mouse tool installs a package named piper too, so the one
+    found must have Piper's voice.py. "" when piper-tts isn't installed."""
+    global _PIPER
+    if _PIPER is None:
+        _PIPER = ""
+        import importlib.util
+        for name in ("piper_tts", "piper"):
+            try:
+                spec = importlib.util.find_spec(name)
+            except (ImportError, ValueError):
+                continue
+            places = (spec.submodule_search_locations or ()) if spec is not None else ()
+            if any(os.path.isfile(os.path.join(str(d), "voice.py")) for d in places):
+                _PIPER = name
+                break
+    return _PIPER
 
 
 def _piper_available():
     """Is the piper-tts package installed? (checked without importing onnxruntime)"""
-    global _PIPER
-    if _PIPER is None:
-        try:
-            import importlib.util
-            _PIPER = importlib.util.find_spec("piper") is not None
-        except (ImportError, ValueError):
-            _PIPER = False
-    return _PIPER
+    return bool(_piper_name())
+
+
+def piper_module():
+    """piper-tts's package, by the name it goes by here (importing it loads onnxruntime)."""
+    import importlib
+    return importlib.import_module(_piper_name() or "piper_tts")
 
 
 def _clean_old_audio(max_age=86400):
@@ -494,8 +514,7 @@ class Speaker:
     def _load_piper(self, name):
         if self._voice is not None and self._voice_name == name:
             return self._voice
-        from piper import PiperVoice
-        self._voice = PiperVoice.load(voice_path(name))
+        self._voice = piper_module().PiperVoice.load(voice_path(name))
         self._voice_name = name
         return self._voice
 
@@ -511,12 +530,11 @@ class Speaker:
                     return None
                 voice = self._load_piper(self.voice_name(utt.cfg))
                 with wave.open(path, "wb") as wf:
-                    try:
-                        from piper import SynthesisConfig  # piper-tts 1.3+
-                    except ImportError:  # piper-tts 1.2 (Python 3.8)
+                    config = getattr(piper_module(), "SynthesisConfig", None)     # piper-tts 1.3+
+                    if config is None:                                          # piper-tts 1.2 (Python 3.8)
                         voice.synthesize(text, wf, length_scale=1.0 / rate)
                     else:
-                        voice.synthesize_wav(text, wf, syn_config=SynthesisConfig(length_scale=1.0 / rate))
+                        voice.synthesize_wav(text, wf, syn_config=config(length_scale=1.0 / rate))
         elif engine == "pico":
             subprocess.run(["pico2wave", "-l", "en-US", "-w", path, text], stdout=subprocess.DEVNULL,
                            stderr=subprocess.DEVNULL, timeout=30, check=True)
