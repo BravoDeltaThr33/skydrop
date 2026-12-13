@@ -1,6 +1,5 @@
-4d0f88b8031a30ef814df0b65b945316395363f6dec099af251c955b12abdde7  skydrop-4.6.1-linux.tar.gz
-70c56bc02cedf72ee8df830bef89f286540fdc141996c407b264ec02dbe05cfb  skydrop_4.6.1_all.deb
-ac7644397d0572528d9aed7fb66206e23db7ac91efa82e5275ac7a5f2ae5527d  skydrop-4.6.1-macos.zip
-467bd3c9b52dbebe45dd1dcd6785ecd66a3e33099a990567112240a6ab5bac23  skydrop-4.6.1-windows.zip
-a70e1b5d6cf112b8211fae33e447e347e791f4f0332332f4d9b4eb21c7f4f3bb  skydrop-4.6.1-windows.exe
+d44584001231859e5c55bfb4a4c07cfab6b8bfdc892d5bfca20dbe73259c5b9b  skydrop-4.6.2-linux.tar.gz
+b3f8bc66cfadbc3cf1f9c8defd1b96e1c0a2d191bab8bf07cfa34f7982ee3c65  skydrop_4.6.2_all.deb
+ce1440aae00a2321b27c04b503e247ee6979c80e86e87ddfd56951918cae7cd9  skydrop-4.6.2-macos.zip
+b289c794878bd7b3442df0417e57faa15b6420a186790d665d1c528b20288878  skydrop-4.6.2-windows.zip
 a004d593904005af249efd7270fa91a997fd4067d83df68e15bcadc804d56934  skydrop-4.6.0-screenshots.zip

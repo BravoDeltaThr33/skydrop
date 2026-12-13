@@ -253,9 +253,16 @@ class Tools:
         self.mpv_kitty = False
         self.ffmpeg_sound = None
         self.versions = {}
+        self.ytdlp_problem = ""               # why yt-dlp didn't run, when it didn't
+        self.ytdlp_python = ""                # the Python it says it needs, when this one is too old
         if self.ytdlp:
-            code, out, _err = run([self.ytdlp, "--version"], 20)
-            self.versions["yt-dlp"] = out.strip().splitlines()[0] if code == 0 and out.strip() else "?"
+            code, out, err = run([self.ytdlp, "--version"], 20)
+            if code == 0 and out.strip():
+                self.versions["yt-dlp"] = out.strip().splitlines()[0]
+            else:
+                self.versions["yt-dlp"] = "?"
+                self.ytdlp_problem = (ytdlp_error(err) if code is not None else err) or f"exit code {code}"
+            self.ytdlp_python = ytdlp_python(err)
         if self.mpv:
             code, out, _err = run([self.mpv, "--version"], 10)
             self.mpv_version = mpv_version(out)
@@ -315,8 +322,20 @@ def ytdlp_args(tools, url, quality):
     return args + [url]
 
 
+def ytdlp_python(stderr):
+    """The Python yt-dlp says it needs when the one it runs on is too old for it: "3.11" from its
+    refusal to start (a yt-dlp after 2026.10.21 on Python 3.10) or from its warning that it won't
+    update there (2026.10.21 itself, the last for 3.10); else ""."""
+    m = re.search(r"Only Python versions (\d+(?:\.\d+)+) and above|Please update to Python (\d+(?:\.\d+)+) or above",
+                  stderr or "")
+    return (m.group(1) or m.group(2)) if m else ""
+
+
 def ytdlp_error(stderr):
-    """yt-dlp's last ERROR line, shortened for the pop-up."""
+    """yt-dlp's last ERROR line, shortened for the pop-up (or why it didn't start)."""
+    if "unsupported version of Python" in (stderr or ""):
+        need = ytdlp_python(stderr)
+        return f"this yt-dlp needs Python {need} or later" if need else "this yt-dlp needs a newer Python"
     lines = [ln.strip() for ln in (stderr or "").splitlines() if ln.strip()]
     errs = [ln for ln in lines if ln.startswith("ERROR")] or lines[-1:]
     if not errs:
@@ -806,6 +825,7 @@ class LiveStream:
         self._closed = threading.Event()
         self.size = PIXEL_SIZE["pixels"]
         self.thread = None
+        self.ytdlp_python = ""                # the Python yt-dlp said it needs, when it failed on an old one
 
     # -- settings
     def channel(self):
@@ -927,6 +947,7 @@ class LiveStream:
             return
         if code != 0:
             msg = ytdlp_error(err) if code is not None else f"yt-dlp {err}"
+            self.ytdlp_python = ytdlp_python(err)
             if code is not None and offline_reason(msg):
                 self.info.live = False
                 self._set("offline", "")
@@ -1126,7 +1147,9 @@ def status_lines(live, fmt, ascii_only=False):
         return [("The stream stopped.", "value"), (msg[:160], "dim"), ("& twice starts it again.", "dim")]
     if st == "error":
         lines = [("Couldn't play the stream.", "bad"), (msg[:160], "dim")]
-        if msg.startswith("yt-dlp"):
+        if getattr(live, "ytdlp_python", ""):              # yt-dlp -U can't help on an old Python
+            lines.append(("yt-dlp's own build brings the Python it needs: skydrop --live gives the command.", "dim"))
+        elif msg.startswith("yt-dlp"):
             lines.append(("A new yt-dlp fixes most of these (yt-dlp -U).", "dim"))
         return lines + [("Browser opens it in your web browser.", "dim")]
     return [(msg.replace("…", dots), "text")] if msg else []
@@ -1182,9 +1205,39 @@ def print_live(cfg, fetch, width=80):
                "window": "mpv, in its own window (& on any screen)"}.get(kind, "the web browser")
     lines.append(f"Plays with {how}.")
     lines.append(f"Found: {found}.")
+    lines += ytdlp_python_lines(tools)
     if tools.ytdlp and not tools.deno:
         lines.append("yt-dlp works best for YouTube with deno installed (deno.com).")
     return "\n".join(lines)
+
+
+def ytdlp_python_lines(tools, run=None):
+    """--live: what's wrong when the yt-dlp found didn't run, or runs on a Python too old for its
+    updates (yt-dlp after 2026.10.21 needs Python 3.11 or later), and the command that puts its
+    own build, which brings its own Python, in its place. [] when it's fine."""
+    from . import programs
+    run = run or _run
+    path = tools.ytdlp
+    problem = getattr(tools, "ytdlp_problem", "")
+    need = getattr(tools, "ytdlp_python", "")
+    if not path:
+        return []
+    if not problem and not need:                         # it runs: does it warn about its Python?
+        need = ytdlp_python(run([path, "--ignore-config"], 20)[2])
+    lines = []
+    if problem:
+        lines.append(f"yt-dlp didn't run ({path}): {problem}.")
+    elif need:
+        ver = tools.versions.get("yt-dlp") or "?"
+        lines.append(("This yt-dlp" if ver == "?" else f"yt-dlp {ver}")
+                     + f" won't update on this Python: newer ones need Python {need} or later.")
+    if need or "Exec format error" in problem:            # too old a Python, or another machine's build
+        if programs.here() == "linux":
+            lines.append(f"yt-dlp's own build for this machine brings its own Python; to put it in place of {path}:")
+            lines.append("  " + programs.web_command(programs.ytdlp_download(), path))
+        else:
+            lines.append("To get a yt-dlp that runs here: " + programs.install_command("yt-dlp"))
+    return lines
 
 
 # -- drawing the pop-up ----------------------------------------------------------------------------

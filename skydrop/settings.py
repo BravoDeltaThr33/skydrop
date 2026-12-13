@@ -426,7 +426,8 @@ FIELDS = [
     ("fld", "live_ytdlp_path", "yt-dlp", "text",
      "The yt-dlp program, if skydrop doesn't find it on its own (the PATH, ~/.local/bin, /usr/local/bin, "
      "Homebrew, WinGet and Scoop's folders). yt-dlp asks YouTube for the stream; YouTube changes often, so keep "
-     "it up to date (yt-dlp -U), and install deno, which it uses for YouTube."),
+     "it up to date (yt-dlp -U), and install deno, which it uses for YouTube. On Linux, take yt-dlp's own build, "
+     "which brings the Python it needs (3.11 or later); skydrop --live says when yours can't run or update."),
     ("fld", "live_mpv_path", "mpv", "text",
      "The mpv program, if skydrop doesn't find it on its own. mpv 0.36 or later plays the stream in the pop-up "
      "with its sound; an older one plays it in its own window."),

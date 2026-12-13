@@ -1,14 +1,14 @@
-skydrop 4.6.1 brings **smooth jazz**: the four tracks that come with skydrop are now soft, smooth jazz by Kevin MacLeod (incompetech.com). 4.6.0 added **background music**: Local on the 8s plays it, and `~` plays it on any screen, from skydrop's own tracks or from the MP3s you put in your own music folder. 4.5.0 added the **credits**: every data source, map, font, voice, library and program skydrop uses, with the credit each asks for and its terms, in the app (`?` then `c`, or Settings > About), from `skydrop --credits` and in `CREDITS.md`. 4.4.0 added a **live stream on any screen**: `&` plays Ryan Hall, Y'all's live severe weather coverage from YouTube, with its sound, in a pop-up over the top-left corner, drawn the way skydrop draws its radar; and on Radar, Maps and Scenarios a button you click blinks once. 4.3.1 was a **check of every key, click and command-line option** against what it does, with fixes where they didn't match, and a help (`?`) that scrolls and lists every key. 4.3.0 gave **every row of the toolbox a key** on the Scenarios, Maps and Radar screens, shown beside it, and added **`I`**, a card on the data and technology behind each of those screens' pictures. 4.2.0 added a **Scenarios screen**: future radar from NOAA's HRRR model for your area, hour by hour up to two days ahead, from its last several runs, with the chance of rain and storms at home and when they're likely. 4.1.0 added a **Maps screen**: the National Weather Service's forecast maps for your area, a week ahead, quick to drag and zoom since 4.1.2. Since 3.18.0, skydrop's **Radar screen has become a full radar workstation**: Level 2 data, the airport radars, an archive back to the 1990s, a map that turns and redraws in about a second, up to four panes with their own settings, a toolbox of cards that roll up, and cards for radars, layers, alerts, placefiles, markers, color tables and keys.
+skydrop 4.6.2 fixes the **live stream's yt-dlp on Linux Mint 21 and Ubuntu 22.04**: the README and `skydrop --check` give yt-dlp's own build for Linux, which brings its own Python, and the voice is ready for Piper 2.0. 4.6.1 brought **smooth jazz**: the four tracks that come with skydrop are now soft, smooth jazz by Kevin MacLeod (incompetech.com). 4.6.0 added **background music**: Local on the 8s plays it, and `~` plays it on any screen, from skydrop's own tracks or from the MP3s you put in your own music folder. 4.5.0 added the **credits**: every data source, map, font, voice, library and program skydrop uses, with the credit each asks for and its terms, in the app (`?` then `c`, or Settings > About), from `skydrop --credits` and in `CREDITS.md`. 4.4.0 added a **live stream on any screen**: `&` plays Ryan Hall, Y'all's live severe weather coverage from YouTube, with its sound, in a pop-up over the top-left corner, drawn the way skydrop draws its radar; and on Radar, Maps and Scenarios a button you click blinks once. 4.3.1 was a **check of every key, click and command-line option** against what it does, with fixes where they didn't match, and a help (`?`) that scrolls and lists every key. 4.3.0 gave **every row of the toolbox a key** on the Scenarios, Maps and Radar screens, shown beside it, and added **`I`**, a card on the data and technology behind each of those screens' pictures. 4.2.0 added a **Scenarios screen**: future radar from NOAA's HRRR model for your area, hour by hour up to two days ahead, from its last several runs, with the chance of rain and storms at home and when they're likely. 4.1.0 added a **Maps screen**: the National Weather Service's forecast maps for your area, a week ahead, quick to drag and zoom since 4.1.2. Since 3.18.0, skydrop's **Radar screen has become a full radar workstation**: Level 2 data, the airport radars, an archive back to the 1990s, a map that turns and redraws in about a second, up to four panes with their own settings, a toolbox of cards that roll up, and cards for radars, layers, alerts, placefiles, markers, color tables and keys.
 
 ## Downloads
 
 | System | File | Install |
 |---|---|---|
-| Debian, Ubuntu, Mint | `skydrop_4.6.1_all.deb` | `sudo apt install ./skydrop_4.6.1_all.deb` |
-| Any Linux | `skydrop-4.6.1-linux.tar.gz` | `tar xzf skydrop-4.6.1-linux.tar.gz && cd skydrop-4.6.1 && ./install.sh` |
-| macOS | `skydrop-4.6.1-macos.zip` | unzip, then `cd ~/Downloads/skydrop-4.6.1-macos && bash install.sh` |
-| Windows 10 and 11: the app | `skydrop-4.6.1-windows.exe` | download it and double-click it; nothing to install |
-| Windows 10 and 11: in a terminal | `skydrop-4.6.1-windows.zip` | Extract All, then double-click `install.cmd` |
+| Debian, Ubuntu, Mint | `skydrop_4.6.2_all.deb` | `sudo apt install ./skydrop_4.6.2_all.deb` |
+| Any Linux | `skydrop-4.6.2-linux.tar.gz` | `tar xzf skydrop-4.6.2-linux.tar.gz && cd skydrop-4.6.2 && ./install.sh` |
+| macOS | `skydrop-4.6.2-macos.zip` | unzip, then `cd ~/Downloads/skydrop-4.6.2-macos && bash install.sh` |
+| Windows 10 and 11: the app | `skydrop-4.6.2-windows.exe` | download it and double-click it; nothing to install |
+| Windows 10 and 11: in a terminal | `skydrop-4.6.2-windows.zip` | Extract All, then double-click `install.cmd` |
 | Screenshots | `skydrop-4.6.0-screenshots.zip` | every screen, theme, CRT phosphor and drawing mode, sextants included, taken with 4.6.0 (before the smooth jazz) |
 
 `SHA256SUMS.txt` has the checksums. skydrop starts with the weather for Dallas,
@@ -23,6 +23,13 @@ install instructions under *Programs skydrop uses*.
 
 ## What's new
 
+* **4.6.2, the live stream's yt-dlp and the voice**: yt-dlp's versions after
+  2026.10.21 need Python 3.11 or later, which Linux Mint 21 and Ubuntu 22.04
+  don't have, so the README and `skydrop --check` now give yt-dlp's own build
+  for Linux, which brings its own Python; when a yt-dlp says its Python is too
+  old, the pop-up says so and `skydrop --live` gives the command that replaces
+  it. The voice uses Piper's new package name (Piper 2.0 drops the old one),
+  and the installers keep Piper below 2.0 for now.
 * **4.6.1, smooth jazz**: the four tracks that come with skydrop are now soft,
   smooth jazz by Kevin MacLeod (incompetech.com): Night in Venice, Airport
   Lounge, Study And Relax and Bossa Antigua, at the same loudness as before.
